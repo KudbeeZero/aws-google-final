@@ -21,9 +21,19 @@ import { LightningRushArena } from "./components/LightningRushArena";
 import { NewAgeSlotMachine } from "./components/NewAgeSlotMachine";
 import { BlueprintLessonView } from "./components/BlueprintLessonView";
 import { calculateComprehensiveReadiness, ExamConfidenceReport } from "./services/readinessService";
+import {
+  CUSTOM_FLASHCARDS_UPDATED_EVENT,
+  FSRS_UPDATED_EVENT,
+  loadCustomFlashcards,
+  loadFsrsSchedules,
+  recordFsrsReview,
+  saveFsrsSchedules,
+} from "./services/fsrsService";
+import { FsrsRating, ProfessorDrillIntent } from "./types/studyLoop";
 import { ExamPassingConfidenceModal } from "./components/ExamPassingConfidenceModal";
 import { GlobalAudioPlayer } from "./components/GlobalAudioPlayer";
 import { AIAudioTourStudio } from "./components/AIAudioTourStudio";
+import { FloatingSpotlightTour } from "./components/FloatingSpotlightTour";
 import { AIQuestionBankView } from "./components/AIQuestionBankView";
 import { MobileAgentBubbles } from "./components/MobileAgentBubbles";
 import { useAudioLesson } from "./contexts/AudioLessonContext";
@@ -86,6 +96,8 @@ import {
   getProgressFromCloud,
   getInterviewSessionsFromCloud,
   syncStreakToLeaderboard,
+  syncFlashcardFsrsToFirestore,
+  getFlashcardsFsrsFromFirestore,
   getAuthDiagnostics,
   FirebaseAuthError
 } from "./lib/firebase";
@@ -100,9 +112,25 @@ export default function App() {
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => getHapticsEnabled());
   const [quickStartStep, setQuickStartStep] = useState<number>(1);
   const [showMobileMoreMenu, setShowMobileMoreMenu] = useState<boolean>(false);
+  const [customFlashcards, setCustomFlashcards] = useState<Flashcard[]>(() => loadCustomFlashcards());
+  const [fsrsRevision, setFsrsRevision] = useState<number>(0);
+  const [professorDrillIntent, setProfessorDrillIntent] = useState<ProfessorDrillIntent | null>(null);
+  const [blueprintTargetChapterId, setBlueprintTargetChapterId] = useState<string | undefined>(undefined);
+  const [architectureTargetScenarioId, setArchitectureTargetScenarioId] = useState<string | undefined>(undefined);
   const mainRef = React.useRef<HTMLElement>(null);
-  const { setIsDrawerOpen, isPlaying: isAudioPlaying, cacheStats, isTourModalOpen, setIsTourModalOpen } = useAudioLesson();
+  const { setIsDrawerOpen, isPlaying: isAudioPlaying, cacheStats, isTourModalOpen, setIsTourModalOpen, registerTourNavigation } = useAudioLesson();
   const { activeCertTrack, memory: workforceMemory, dispatchStudyEvent } = useAgentWorkforce();
+
+  useEffect(() => {
+    const refreshCards = () => setCustomFlashcards(loadCustomFlashcards());
+    const refreshFsrs = () => setFsrsRevision((n) => n + 1);
+    window.addEventListener(CUSTOM_FLASHCARDS_UPDATED_EVENT, refreshCards);
+    window.addEventListener(FSRS_UPDATED_EVENT, refreshFsrs);
+    return () => {
+      window.removeEventListener(CUSTOM_FLASHCARDS_UPDATED_EVENT, refreshCards);
+      window.removeEventListener(FSRS_UPDATED_EVENT, refreshFsrs);
+    };
+  }, []);
 
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -386,7 +414,24 @@ export default function App() {
           // Load interview sessions history
           const interviewSessions = await handleCloudOperation("getInterviewSessionsFromCloud", () => getInterviewSessionsFromCloud(), []);
           setInterviewHistory(interviewSessions);
-          
+
+          // Hydrate FSRS spaced-repetition card state from Firestore (non-blocking merge)
+          getFlashcardsFsrsFromFirestore(currentUser.uid)
+            .then((remoteCards) => {
+              if (!remoteCards || Object.keys(remoteCards).length === 0) return;
+              const localSchedules = loadFsrsSchedules();
+              let changed = false;
+              for (const [cid, rRec] of Object.entries(remoteCards)) {
+                const lRec = localSchedules[cid];
+                if (!lRec || (rRec.lastReviewedAt && rRec.lastReviewedAt > lRec.lastReviewedAt)) {
+                  localSchedules[cid] = rRec;
+                  changed = true;
+                }
+              }
+              if (changed) saveFsrsSchedules(localSchedules);
+            })
+            .catch(() => {});
+
           setLastSyncTime(new Date());
         } catch (error) {
           console.error("Postgres load & merge error:", error);
@@ -433,6 +478,23 @@ export default function App() {
       mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
+
+  useEffect(() => {
+    registerTourNavigation({
+      onNavigateToTab: (tab: string) => {
+        setActiveTab(tab);
+        setShowMobileMoreMenu(false);
+        if (typeof window !== "undefined" && window.innerWidth < 768) {
+          setSidebarOpen(false);
+        }
+        if (mainRef.current) {
+          mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      },
+      onOpenConfidenceHub: () => setShowExamConfidenceModal(true),
+      onCloseConfidenceHub: () => setShowExamConfidenceModal(false),
+    });
+  }, [registerTourNavigation]);
 
   const handleAlgorandLogin = async (walletAddress: string, displayName: string) => {
     try {
@@ -652,13 +714,42 @@ export default function App() {
     setTodayStudyMinutes(0);
   };
 
-  // Handle flashcard feedback + dispatch into Cross-Aware AI Agent Workforce
-  const handleMarkCard = (cardId: string, status: "known" | "review") => {
+  // Unified Cross-Module Professor Drill Launcher
+  const launchProfessorDrill = (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => {
+    triggerHaptic("medium");
+    setShowExamConfidenceModal(false);
+    setIsTourModalOpen(false);
+    setProfessorDrillIntent({
+      ...intent,
+      id: `drill-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+    });
+    setActiveTab("professor");
+  };
+
+  const openBlueprintChapter = (chapterId: string) => {
+    setBlueprintTargetChapterId(chapterId);
+    handleTabChange("blueprint-lesson");
+  };
+
+  const openArchitectureScenario = (scenarioId: string) => {
+    setArchitectureTargetScenarioId(scenarioId);
+    handleTabChange("visual-architecture");
+  };
+
+  // Handle flashcard FSRS feedback + Firestore sync + Cross-Aware AI Agent Workforce
+  const handleMarkCard = (cardId: string, status: "known" | "review", rating?: FsrsRating) => {
     setStudyHistory((prev) => ({
       ...prev,
       [cardId]: status,
     }));
-    const card = initialFlashcards.find((c) => c.id === cardId);
+    const effectiveRating: FsrsRating = rating || (status === "known" ? "good" : "again");
+    const nextFsrs = recordFsrsReview(cardId, effectiveRating);
+    if (user && auth.currentUser?.uid === user.uid) {
+      syncFlashcardFsrsToFirestore(user.uid, nextFsrs).catch(() => {});
+    }
+
+    const card = [...customFlashcards, ...initialFlashcards].find((c) => c.id === cardId);
     if (card) {
       dispatchStudyEvent({
         sourceTab: "flashcards",
@@ -718,20 +809,29 @@ export default function App() {
     setActiveTab("flashcards");
   };
 
-  // Comprehensive Exam Readiness Calculation using official domain weights & multi-tool metrics
-  const totalCards = initialFlashcards.length;
+  // Comprehensive Exam Readiness Calculation using official domain weights, FSRS retention & multi-tool metrics
+  const allFlashcards = React.useMemo(
+    () => [...customFlashcards, ...initialFlashcards],
+    [customFlashcards]
+  );
+  const totalCards = allFlashcards.length;
   const knownCards = Object.values(studyHistory).filter((v) => v === "known").length;
   const correctQuizzes = Object.values(quizHistory).filter((v) => v === true).length;
 
-  const readinessReport: ExamConfidenceReport = calculateComprehensiveReadiness(
-    initialFlashcards,
-    studyHistory,
-    trickQuestions,
-    quizHistory,
-    totalStudyMinutes,
-    streak,
-    activeCertTrack,
-    workforceMemory
+  const readinessReport: ExamConfidenceReport = React.useMemo(
+    () =>
+      calculateComprehensiveReadiness(
+        allFlashcards,
+        studyHistory,
+        trickQuestions,
+        quizHistory,
+        totalStudyMinutes,
+        streak,
+        activeCertTrack,
+        workforceMemory
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allFlashcards, studyHistory, quizHistory, totalStudyMinutes, streak, activeCertTrack, workforceMemory, fsrsRevision]
   );
   const readinessScore = readinessReport.readinessScore;
 
@@ -841,6 +941,7 @@ export default function App() {
             </button>
 
             <button 
+              data-tour-target="agents"
               onClick={() => {
                 triggerHaptic("light");
                 setShowExamConfidenceModal(true);
@@ -1227,6 +1328,7 @@ export default function App() {
               </span>
               <nav className="space-y-1">
                 <button
+                  data-tour-target="dashboard"
                   onClick={() => handleTabChange("dashboard")}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
                     activeTab === "dashboard"
@@ -1264,6 +1366,7 @@ export default function App() {
                 </button>
 
                 <button
+                  data-tour-target="professor"
                   onClick={() => handleTabChange("professor")}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
                     activeTab === "professor"
@@ -1324,6 +1427,7 @@ export default function App() {
                 </button>
 
                 <button
+                  data-tour-target="simulator"
                   onClick={() => handleTabChange("simulator")}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
                     activeTab === "simulator"
@@ -1348,6 +1452,7 @@ export default function App() {
                 </button>
 
                 <button
+                  data-tour-target="blueprint-lesson"
                   onClick={() => handleTabChange("blueprint-lesson")}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
                     activeTab === "blueprint-lesson"
@@ -1601,17 +1706,26 @@ export default function App() {
               aiModelMode={aiModelMode}
               quizHistory={quizHistory}
               studyHistory={studyHistory}
+              readinessReport={readinessReport}
+              drillIntent={professorDrillIntent}
+              onConsumeDrillIntent={() => setProfessorDrillIntent(null)}
+              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
+              onNavigateToTab={setActiveTab}
             />
           )}
 
           {activeTab === "flashcards" && (
             <FlashcardDeck
-              flashcards={initialFlashcards}
+              flashcards={allFlashcards}
               domains={domainsData}
               studyHistory={studyHistory}
+              quizHistory={quizHistory}
               onMarkCard={handleMarkCard}
               onResetStudyHistory={handleResetStudyHistory}
               initialDomainId={selectedDomainForFlashcards}
+              readinessReport={readinessReport}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
             />
           )}
 
@@ -1630,14 +1744,18 @@ export default function App() {
               onResetQuiz={handleResetQuiz}
               savedState={trickSimulatorState}
               onSaveState={setTrickSimulatorState}
+              onLaunchProfessorDrill={launchProfessorDrill}
             />
           )}
 
           {activeTab === "vault" && (
-            <TheDistractorVault 
+            <TheDistractorVault
               vaultItems={distractorVault}
+              user={user}
+              certTrack={activeCertTrack}
               savedState={vaultState}
               onSaveState={setVaultState}
+              onLaunchProfessorDrill={launchProfessorDrill}
             />
           )}
 
@@ -1649,11 +1767,22 @@ export default function App() {
             <BlueprintLessonView
               onAddMinutes={handleAddStudyMinutes}
               onNavigateToTab={handleTabChange}
+              readinessReport={readinessReport}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              initialChapterId={blueprintTargetChapterId}
+              onOpenArchitectureScenario={openArchitectureScenario}
             />
           )}
 
           {activeTab === "visual-architecture" && (
-            <VisualArchitectureLearning />
+            <VisualArchitectureLearning
+              user={user}
+              certTrack={activeCertTrack}
+              initialScenarioId={architectureTargetScenarioId}
+              onOpenBlueprintChapter={openBlueprintChapter}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              onNavigateToTab={handleTabChange}
+            />
           )}
 
           {activeTab === "lightning-rush" && (
@@ -1665,7 +1794,19 @@ export default function App() {
           )}
 
           {activeTab === "interview" && (
-            <TechnicalInterviewSimulator aiModelMode={aiModelMode} user={user} />
+            <TechnicalInterviewSimulator
+              aiModelMode={aiModelMode}
+              user={user}
+              flashcards={allFlashcards}
+              questions={trickQuestions}
+              studyHistory={studyHistory}
+              quizHistory={quizHistory}
+              readinessScore={readinessScore}
+              honeState={honeState}
+              onSaveHoneState={setHoneState}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              onNavigateToTab={handleTabChange}
+            />
           )}
 
           {activeTab === "agents" && (
@@ -1700,6 +1841,7 @@ export default function App() {
         className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)] shrink-0 grid grid-cols-5 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
       >
         <button 
+          data-tour-target="dashboard"
           onClick={() => handleTabChange("dashboard")}
           aria-current={activeTab === "dashboard" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
@@ -1732,6 +1874,7 @@ export default function App() {
         </button>
 
         <button 
+          data-tour-target="simulator"
           onClick={() => handleTabChange("simulator")}
           aria-current={activeTab === "simulator" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
@@ -1748,6 +1891,7 @@ export default function App() {
         </button>
 
         <button 
+          data-tour-target="professor"
           onClick={() => handleTabChange("professor")}
           aria-current={activeTab === "professor" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
@@ -2351,6 +2495,7 @@ export default function App() {
         isOpen={showExamConfidenceModal}
         onClose={() => setShowExamConfidenceModal(false)}
         onNavigateToTab={setActiveTab}
+        onLaunchProfessorDrill={launchProfessorDrill}
       />
 
       {/* Spotlight Quick Jump (⌘K) */}
@@ -2374,6 +2519,9 @@ export default function App() {
         onNavigateToTab={handleTabChange}
         onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
       />
+
+      {/* Interactive Docked Spotlight App Tour Guide */}
+      <FloatingSpotlightTour />
 
       {/* Smart Contextual Mobile Virtual AI Agent Bubbles & Live 6-Pillar Mesh */}
       <MobileAgentBubbles

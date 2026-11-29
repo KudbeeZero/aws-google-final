@@ -34,8 +34,13 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowUpRight,
+  BookmarkPlus,
 } from "lucide-react";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
+import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
+import { ExamConfidenceReport } from "../services/readinessService";
+import { mintCustomFlashcardRecord } from "../services/fsrsService";
+import { ProfessorDrillIntent } from "../types/studyLoop";
 import {
   recordProfessorCheckpoint,
   openLootCrate,
@@ -73,6 +78,11 @@ interface InteractiveProfessorProps {
   aiModelMode?: "fast" | "expert";
   quizHistory?: { [key: string]: boolean };
   studyHistory?: { [key: string]: "known" | "review" | null };
+  readinessReport?: ExamConfidenceReport;
+  drillIntent?: ProfessorDrillIntent | null;
+  onConsumeDrillIntent?: () => void;
+  onOpenConfidenceHub?: () => void;
+  onNavigateToTab?: (tabKey: string) => void;
 }
 
 const ELEVENLABS_VOICES = [
@@ -234,12 +244,19 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   aiModelMode = "expert",
   quizHistory = {},
   studyHistory = {},
+  readinessReport,
+  drillIntent,
+  onConsumeDrillIntent,
+  onOpenConfidenceHub,
+  onNavigateToTab,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_WELCOME]);
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [activeMode, setActiveMode] = useState<TeachingMode>("socratic");
   const [apiError, setApiError] = useState<string | null>(null);
+  const [mintedMsgIds, setMintedMsgIds] = useState<Record<string, boolean>>({});
+  const lastHandledDrillIdRef = useRef<string | null>(null);
 
   // Audio & Hands-Free Coach states
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => {
@@ -276,6 +293,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     setPlaybackRate: setGlobalRate,
     setVolume: setGlobalVolume,
   } = useAudioLesson();
+  const { dispatchStudyEvent } = useAgentWorkforce();
 
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => {
     return localStorage.getItem("aws_professor_voice_id") || globalVoiceId;
@@ -757,6 +775,12 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
           if (isCorrect) {
             onAddMinutes?.(2);
           }
+          dispatchStudyEvent({
+            sourceTab: "professor",
+            domainId: learnerTelemetry?.weakestDomain?.id,
+            topic: msg.text.slice(0, 75).replace(/\s+/g, " ").trim() || "Socratic Checkpoint",
+            outcome: isCorrect ? "correct" : "incorrect",
+          });
         }
 
         return {
@@ -779,6 +803,48 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     } catch (err) {
       console.error("Failed to open crate:", err);
     }
+  };
+
+  // Auto-consume cross-module Professor Drill Intent launched from Blueprint, Flashcards, Simulator, Vault, or Confidence Hub
+  useEffect(() => {
+    if (!drillIntent || isLoading) return;
+    if (lastHandledDrillIdRef.current === drillIntent.id) return;
+    lastHandledDrillIdRef.current = drillIntent.id;
+    onConsumeDrillIntent?.();
+    handleSendMessage(drillIntent.prompt, drillIntent.summonAgent, drillIntent.preferredMode || "socratic");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drillIntent, isLoading]);
+
+  // 1-Tap Mint Flashcard from any completed Professor explanation
+  const handleMintFlashcardFromMessage = (msgId: string, msgText: string) => {
+    const idx = messages.findIndex((m) => m.id === msgId);
+    let userTopicPrompt = "";
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i]?.role === "user") {
+        userTopicPrompt = messages[i].text.replace(/\s+/g, " ").trim();
+        break;
+      }
+    }
+    const cleanBody = cleanTextForSpeech(msgText)
+      .split(/\bA\)\s+/)[0]
+      .trim();
+    const firstSentence = cleanBody.split(/(?<=[.!?])\s+/)[0] || cleanBody.slice(0, 140);
+    const questionTitle = userTopicPrompt
+      ? userTopicPrompt.slice(0, 180)
+      : `Professor Key Takeaway: ${firstSentence.slice(0, 120)}`;
+    const answerSummary = cleanBody.slice(0, 420);
+
+    mintCustomFlashcardRecord({
+      domainId: readinessReport?.weakestDomain?.domainId || learnerTelemetry.weakestDomain.id,
+      question: questionTitle,
+      answer: answerSummary,
+      awsTip: `Minted from Professor Cloud (${MODE_META[activeMode].label})`,
+      difficulty: "Medium",
+    });
+
+    setMintedMsgIds((prev) => ({ ...prev, [msgId]: true }));
+    setEarnedXPToast({ amount: 15, message: "Saved to FSRS Flashcards Deck" });
+    setTimeout(() => setEarnedXPToast(null), 3200);
   };
 
   const isZeroState = messages.length <= 1;
@@ -945,14 +1011,14 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
         </div>
       )}
 
-      {/* COMPACT ADAPTIVE TELEMETRY BAR */}
-      <div className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0">
+      {/* COMPACT ADAPTIVE TELEMETRY + CMI-16 CLOUD READINESS CONTEXT BAR */}
+      <div className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
         <button
           type="button"
           onClick={() =>
             handleSendMessage(
-              `Drill me on my weakest AWS CLF-C02 domain right now: ${learnerTelemetry.weakestDomain.name}. Give me a concise mastery lesson and a tough checkpoint question.`,
-              "Archie"
+              `Drill me on my weakest AWS ${readinessReport?.certTrack || "CLF-C02"} domain right now: ${readinessReport?.weakestDomain?.name || learnerTelemetry.weakestDomain.name}. Give me a concise mastery lesson and a tough checkpoint question.`,
+              "archie"
             )
           }
           disabled={isLoading}
@@ -961,18 +1027,40 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
         >
           <Target className="w-3.5 h-3.5 text-[#FF9900] shrink-0" />
           <span className="truncate">
-            Focus: <strong className="font-bold">{learnerTelemetry.weakestDomain.name}</strong> ({learnerTelemetry.weakestDomain.pct}%)
+            Gap: <strong className="font-bold">{readinessReport?.weakestPillar?.shortName || learnerTelemetry.weakestDomain.name}</strong>{" "}
+            <span className="font-mono tabular-nums">
+              ({readinessReport?.weakestPillar?.score ?? learnerTelemetry.weakestDomain.pct}%)
+            </span>
           </span>
           <ArrowUpRight className="w-3 h-3 text-slate-400 shrink-0" />
         </button>
 
-        <div className="flex items-center gap-3 shrink-0 font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-2.5 shrink-0 font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
+          {readinessReport && (
+            <button
+              type="button"
+              onClick={onOpenConfidenceHub}
+              className="hover:text-[#FF9900] transition-colors cursor-pointer tabular-nums"
+              title="Open Exam Passing Confidence Hub"
+            >
+              Score {readinessReport.scaledScore}/1000
+            </button>
+          )}
+          {readinessReport && readinessReport.dueFlashcardsCount > 0 && onNavigateToTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateToTab("flashcards")}
+              className="text-amber-600 dark:text-amber-400 hover:underline cursor-pointer tabular-nums"
+              title="Review overdue FSRS flashcards"
+            >
+              · {readinessReport.dueFlashcardsCount} Cards Due
+            </button>
+          )}
           {sessionStats.answered > 0 && (
-            <span className="text-emerald-600 dark:text-emerald-400">
-              {sessionStats.correct}/{sessionStats.answered} Checkpoints
+            <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+              · {sessionStats.correct}/{sessionStats.answered} Checkpoints
             </span>
           )}
-          <span className="hidden sm:inline">{MODE_META[activeMode].description}</span>
         </div>
       </div>
 
@@ -1164,6 +1252,29 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                         <>
                           <Copy className="w-3 h-3" />
                           <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleMintFlashcardFromMessage(msg.id, msg.text)}
+                      className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1 cursor-pointer transition-colors ${
+                        mintedMsgIds[msg.id]
+                          ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
+                          : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-[#FF9900]/60"
+                      }`}
+                      title="Save takeaway directly to FSRS Flashcards Deck"
+                    >
+                      {mintedMsgIds[msg.id] ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Saved to Deck</span>
+                        </>
+                      ) : (
+                        <>
+                          <BookmarkPlus className="w-3 h-3 text-[#FF9900]" />
+                          <span>Mint Flashcard</span>
                         </>
                       )}
                     </button>

@@ -17,48 +17,171 @@
       "description": "An entry in the global study streak leaderboard",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "displayName": { "type": "string" },
-        "email": { "type": "string" },
-        "photoURL": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 512 },
         "streak": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
-      }
+      },
+      "required": ["userId", "displayName", "streak", "updatedAt"]
     },
     "Flashcard": {
       "title": "Flashcard",
-      "description": "A flashcard item for the user",
+      "description": "A flashcard item for the user with FSRS scheduling telemetry",
       "type": "object",
       "properties": {
         "status": { "type": "string", "enum": ["known", "review", "new"] },
+        "rating": { "type": "string", "enum": ["again", "hard", "good", "easy"] },
+        "intervalDays": { "type": "number" },
+        "easeFactor": { "type": "number" },
+        "reps": { "type": "number" },
+        "lapses": { "type": "number" },
+        "dueAt": { "type": "string", "format": "date-time" },
         "lastReviewedAt": { "type": "string", "format": "date-time" }
-      }
+      },
+      "required": ["status"]
     },
     "InterviewSession": {
       "title": "InterviewSession",
       "description": "A saved interview session",
       "type": "object",
       "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
         "status": { "type": "string", "enum": ["active", "completed"] },
-        "scenarioId": { "type": "string" },
+        "scenarioId": { "type": "string", "maxLength": 128 },
         "transcript": { "type": "string", "maxLength": 100000 },
+        "transcripts": { "type": "array" },
+        "userResponse": { "type": "string", "maxLength": 40000 },
         "scorecard": { "type": "object" },
+        "scorecards": { "type": "array" },
         "currentScenarioIndex": { "type": "number" },
+        "difficultyMode": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
         "updatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
-      }
+      },
+      "required": ["sessionId", "status", "updatedAt"]
     },
     "SocraticSession": {
       "title": "SocraticSession",
       "description": "A saved Professor Socratic chat session",
       "type": "object",
       "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
         "status": { "type": "string", "enum": ["active", "completed"] },
         "messages": { "type": "array" },
-        "topic": { "type": "string" },
+        "topic": { "type": "string", "maxLength": 200 },
         "updatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
-      }
+      },
+      "required": ["sessionId", "status", "updatedAt"]
+    },
+    "WorkforceMemory": {
+      "title": "WorkforceMemory",
+      "description": "Synchronized shared state across the 7-agent Cross-Aware AI Workforce and 6 AWS Well-Architected Pillars",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "activeCertTrack": { "type": "string", "enum": ["CLF-C02", "SAA-C03"] },
+        "pillarScores": { "type": "object" },
+        "weakConcepts": { "type": "array" },
+        "recentEvents": { "type": "array" },
+        "bubblePreferences": { "type": "object" },
+        "totalAudioLessonsCompleted": { "type": "number" },
+        "avgReactionMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "activeCertTrack", "pillarScores", "weakConcepts", "recentEvents", "bubblePreferences", "totalAudioLessonsCompleted", "avgReactionMs", "updatedAt"]
+    },
+    "AgentHandoff": {
+      "title": "AgentHandoff",
+      "description": "Cross-agent diagnostic handoff logged by the AI Agent Workforce",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "fromAgent": { "type": "string", "enum": ["archie", "guardian", "pennywise", "opspulse", "ecoscale", "trapmaster", "professor"] },
+        "toAgent": { "type": "string", "enum": ["archie", "guardian", "pennywise", "opspulse", "ecoscale", "trapmaster", "professor"] },
+        "pillar": { "type": "string", "enum": ["operational_excellence", "security", "reliability", "performance_efficiency", "cost_optimization", "sustainability"] },
+        "certTrack": { "type": "string", "enum": ["CLF-C02", "SAA-C03"] },
+        "summary": { "type": "string", "maxLength": 400 },
+        "recommendedTab": { "type": "string", "maxLength": 64 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "fromAgent", "toAgent", "pillar", "certTrack", "summary", "recommendedTab", "resolved", "createdAt"]
+    },
+    "PodcastEpisodeMetadata": {
+      "title": "PodcastEpisodeMetadata",
+      "description": "Lightweight cloud-synced metadata and progress state for saved dual-host AI podcast episodes (audio blobs stay in IndexedDB)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "topic": { "type": "string", "maxLength": 300 },
+        "pillar": { "type": "string", "maxLength": 40 },
+        "tag": { "type": "string", "maxLength": 64 },
+        "lengthPreset": { "type": "string", "enum": ["brief", "deep"] },
+        "durationSeconds": { "type": "number" },
+        "progressSeconds": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "isPinned": { "type": "boolean" },
+        "audioCacheKey": { "type": "string", "maxLength": 200 },
+        "turns": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastPlayedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "topic", "lengthPreset", "durationSeconds", "progressSeconds", "completed", "isPinned", "createdAt", "lastPlayedAt"]
+    },
+    "ArchitectureProgress": {
+      "title": "ArchitectureProgress",
+      "description": "Visual Architecture topology sandbox mastery, simulated faults tested, and AI critique scores",
+      "type": "object",
+      "properties": {
+        "scenarioId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "exploredNodeIds": { "type": "array" },
+        "simulatedFaultsTested": { "type": "array" },
+        "enabledGuardrails": { "type": "array" },
+        "challengePassed": { "type": "boolean" },
+        "aiCritiqueScore": { "type": "number" },
+        "lastCritiqueSummary": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scenarioId", "userId", "exploredNodeIds", "simulatedFaultsTested", "challengePassed", "updatedAt"]
+    },
+    "DistractorProgress": {
+      "title": "DistractorProgress",
+      "description": "The Distractor Vault per-pair mastery, trap watchlist flag, and live AI scenario accuracy",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "mastered": { "type": "boolean" },
+        "flagged": { "type": "boolean" },
+        "aiTrapAttempts": { "type": "number" },
+        "aiTrapCorrect": { "type": "number" },
+        "lastPracticedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairId", "userId", "mastered", "flagged", "aiTrapAttempts", "aiTrapCorrect", "updatedAt"]
+    },
+    "HonePathwayState": {
+      "title": "HonePathwayState",
+      "description": "HONE interview prep pathway streak calibration, daily goals, and feature preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "bypassLocks": { "type": "boolean" },
+        "dailyGoal": { "type": "number" },
+        "studyStreak": { "type": "number" },
+        "streakDays": { "type": "object" },
+        "votedFeatures": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bypassLocks", "dailyGoal", "studyStreak", "updatedAt"]
     }
   },
   "firestore": {
@@ -81,6 +204,30 @@
     "/users/{userId}/socraticSessions/{sessionId}": {
       "schema": "SocraticSession",
       "description": "Saved Socratic Professor active chat sessions"
+    },
+    "/users/{userId}/workforceMemory/{docId}": {
+      "schema": "WorkforceMemory",
+      "description": "Unified Cross-Aware AI Agent Workforce shared memory and 6-pillar scores"
+    },
+    "/users/{userId}/agentHandoffs/{handoffId}": {
+      "schema": "AgentHandoff",
+      "description": "Chronological cross-agent handoff log and resolution state"
+    },
+    "/users/{userId}/podcastEpisodes/{episodeId}": {
+      "schema": "PodcastEpisodeMetadata",
+      "description": "Saved Dual-Host Podcast episode metadata, turns, and playback resume state"
+    },
+    "/users/{userId}/architectureProgress/{scenarioId}": {
+      "schema": "ArchitectureProgress",
+      "description": "Interactive Topology Sandbox & Fault Simulator completion and AI critique telemetry"
+    },
+    "/users/{userId}/distractorProgress/{pairId}": {
+      "schema": "DistractorProgress",
+      "description": "The Distractor Vault per-pair mastery, watchlist flag, and live AI trap accuracy"
+    },
+    "/users/{userId}/honePathway/{docId}": {
+      "schema": "HonePathwayState",
+      "description": "HONE Interview Prep & Recall Pathway synced user preferences and streaks"
     }
   }
 }

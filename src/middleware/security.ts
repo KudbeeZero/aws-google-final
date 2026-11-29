@@ -82,8 +82,8 @@ export const securityHeaders = (req: Request, res: Response, next: NextFunction)
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   // HSTS - Strict Transport Security
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  // Permissions Policy
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // Permissions Policy (allow same-origin microphone for Hands-Free Voice Ask)
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   
   next();
 };

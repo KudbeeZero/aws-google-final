@@ -57,6 +57,150 @@ function getGeminiClient(): GoogleGenAI {
   return genAIClient;
 }
 
+// Gemini 3.8 TTS models require v1beta for speechConfig, multiSpeakerVoiceConfig, and speechMetadata
+// (@google/genai >= 3.6 defaults GOOGLE_AI_API_DEFAULT_VERSION to 'v1').
+let genAITtsClient: GoogleGenAI | null = null;
+function getGeminiTtsClient(): GoogleGenAI {
+  if (!genAITtsClient) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error("GEMINI_API_KEY environment variable is not set.");
+    }
+    genAITtsClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: {
+        apiVersion: "v1beta",
+        headers: {
+          'User-Agent': 'aistudio-build',
+        }
+      }
+    });
+  }
+  return genAITtsClient;
+}
+
+function extractReadableGeminiError(err: any, fallback = "Audio studio is temporarily busy. Please try again."): { status: number; message: string; isTransient: boolean } {
+  let status = Number(err?.status || err?.statusCode || 500);
+  let rawMessage = typeof err?.message === "string" ? err.message : String(err || "");
+
+  // Unwrap nested JSON error blobs emitted by @google/genai
+  try {
+    const trimmed = rawMessage.trim();
+    if (trimmed.startsWith("{")) {
+      const parsed = JSON.parse(trimmed);
+      const nested = parsed?.error || parsed;
+      if (typeof nested?.code === "number") status = nested.code;
+      if (typeof nested?.message === "string" && nested.message.trim()) {
+        rawMessage = nested.message.trim();
+      }
+    }
+  } catch {
+    // keep original rawMessage
+  }
+
+  const lower = rawMessage.toLowerCase();
+  const isTransient =
+    status === 503 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 504 ||
+    lower.includes("high demand") ||
+    lower.includes("unavailable") ||
+    lower.includes("overloaded") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("fetch failed") ||
+    lower.includes("econnreset") ||
+    lower.includes("timeout");
+
+  let message = rawMessage || fallback;
+  if (status === 503 || lower.includes("high demand") || lower.includes("unavailable")) {
+    message = "Gemini audio servers are briefly experiencing high demand. Tap Retry to produce your episode.";
+  } else if (status === 429 || lower.includes("resource_exhausted") || lower.includes("quota")) {
+    message = "Audio synthesis rate limit reached for a moment. Please wait a few seconds and retry.";
+  } else if (status === 401 || status === 403 || lower.includes("api key")) {
+    message = "Gemini API key permissions or configuration error. Please check Settings > Secrets.";
+  } else if (message.length > 220) {
+    message = `${message.slice(0, 217)}...`;
+  }
+
+  return {
+    status: status >= 400 && status <= 599 ? status : 500,
+    message,
+    isTransient,
+  };
+}
+
+async function withGeminiRetry<T>(
+  operation: () => Promise<T>,
+  maxAttempts = 3,
+  baseDelayMs = 650
+): Promise<T> {
+  let lastErr: any;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await operation();
+    } catch (err: any) {
+      lastErr = err;
+      const { isTransient } = extractReadableGeminiError(err);
+      if (!isTransient || attempt >= maxAttempts) {
+        throw err;
+      }
+      const jitter = Math.floor(Math.random() * 250);
+      const delayMs = baseDelayMs * Math.pow(2, attempt - 1) + jitter;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastErr;
+}
+
+function getWavDurationSeconds(wavBuffer: Buffer): number {
+  if (!wavBuffer || wavBuffer.length <= 44) return 0;
+  // Standard WAV RIFF header parsing (fallback to 24kHz mono 16-bit = 48000 B/s)
+  try {
+    if (wavBuffer.toString("ascii", 0, 4) === "RIFF" && wavBuffer.toString("ascii", 8, 12) === "WAVE") {
+      const byteRate = wavBuffer.readUInt32LE(28);
+      if (byteRate > 0) {
+        const dataBytes = Math.max(0, wavBuffer.length - 44);
+        return Math.max(1, Math.round(dataBytes / byteRate));
+      }
+    }
+  } catch {
+    // fall through to default 24kHz mono 16-bit calculation
+  }
+  return Math.max(1, Math.round((wavBuffer.length - 44) / (24000 * 2)));
+}
+
+function concatWavBuffers(wavBuffers: Buffer[], pauseMs = 180): Buffer {
+  const valid = wavBuffers.filter((b) => b && b.length > 44);
+  if (valid.length === 0) {
+    throw new Error("No valid WAV audio segments to stitch.");
+  }
+  if (valid.length === 1) return valid[0];
+
+  const header = Buffer.from(valid[0].subarray(0, 44));
+  const byteRate = header.toString("ascii", 0, 4) === "RIFF" ? header.readUInt32LE(28) || 48000 : 48000;
+  // Align silence length to 2-byte (16-bit sample) boundary
+  const rawPauseBytes = Math.round((byteRate * pauseMs) / 1000);
+  const pauseBytes = rawPauseBytes - (rawPauseBytes % 2);
+  const pauseSilence = pauseBytes > 0 ? Buffer.alloc(pauseBytes) : Buffer.alloc(0);
+
+  const pcmSegments: Buffer[] = [];
+  valid.forEach((buf, idx) => {
+    const pcm = buf.toString("ascii", 0, 4) === "RIFF" ? buf.subarray(44) : buf;
+    pcmSegments.push(pcm);
+    if (idx < valid.length - 1 && pauseSilence.length > 0) {
+      pcmSegments.push(pauseSilence);
+    }
+  });
+
+  const combinedPcm = Buffer.concat(pcmSegments);
+  header.writeUInt32LE(36 + combinedPcm.length, 4);
+  header.writeUInt32LE(combinedPcm.length, 40);
+  return Buffer.concat([header, combinedPcm]);
+}
+
 const ELEVENLABS_VOICES_CATALOG = [
   { id: "pNInz6obpgDQGcFmaJgB", geminiVoice: "Charon", name: "Adam", role: "Lead Cloud Architect", style: "Clear, calm, authoritative AWS architect" },
   { id: "ErXwobaYiN019PkySvjV", geminiVoice: "Puck", name: "Antoni", role: "Solutions Strategist", style: "Crisp, bright, analytical podcast strategist" },
@@ -582,28 +726,31 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       // 2. Fallback to Gemini 3.8 TTS if needed and available
       if (!audioBuffer && geminiKey) {
         try {
-          const ai = getGeminiClient();
-          const response = await ai.models.generateContent({
-            model: "gemini-3.8-flash-lite-tts",
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: trimmedText,
+          const ttsAi = getGeminiTtsClient();
+          const response = await withGeminiRetry(() =>
+            ttsAi.models.generateContent({
+              model: "gemini-3.8-flash-lite-tts",
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: trimmedText,
+                    },
+                  ],
+                },
+              ],
+              config: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: voiceMeta.geminiVoice || "Kore" },
                   },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: voiceMeta.geminiVoice || "Kore" },
                 },
               },
-            },
-          });
+            }),
+            2
+          );
 
           const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
           if (base64Audio) {
@@ -661,10 +808,11 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
   app.post("/api/elevenlabs/tts", aiRateLimiter, handleUnifiedTTS);
   app.post("/api/audio/tts", aiRateLimiter, handleUnifiedTTS);
 
-  // API: Dual-Host AI Podcast & Guided Audio Tour Generator (Gemini 4 Script + Gemini 3.8 Flash TTS Multi-Speaker)
-  app.post("/api/audio/podcast", aiRateLimiter, async (req, res) => {
+  // API: Dual-Host AI Podcast & Guided Audio Tour Generator (Gemini Script + Gemini 3.8 Flash TTS Multi-Speaker)
+  app.post("/api/audio/podcast", aiRateLimiter, promptInjectionGuard, async (req, res) => {
     try {
-      const { topic, title, turns: providedTurns } = req.body;
+      const { topic, title, turns: providedTurns, lengthPreset: rawPreset } = req.body || {};
+      const lengthPreset: "brief" | "deep" = rawPreset === "deep" ? "deep" : "brief";
       if (!process.env.GEMINI_API_KEY) {
         return res.status(400).json({ error: "GEMINI_API_KEY is not configured in Settings > Secrets." });
       }
@@ -672,77 +820,206 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         return res.status(400).json({ error: "A podcast topic or dialogue turns are required." });
       }
 
+      // Optional Bearer verification if authenticated
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        try {
+          await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1]);
+        } catch {
+          // Allow guest fallback cleanly
+        }
+      }
+
+      const inferPodcastPillar = (text: string): string => {
+        const hay = text.toLowerCase();
+        if (hay.includes("sustain") || hay.includes("carbon") || hay.includes("graviton")) return "sustainability";
+        if (hay.includes("cost") || hay.includes("pricing") || hay.includes("budget") || hay.includes("savings") || hay.includes("finops") || hay.includes("tier")) return "cost_optimization";
+        if (hay.includes("security") || hay.includes("iam") || hay.includes("kms") || hay.includes("waf") || hay.includes("shield") || hay.includes("guardduty") || hay.includes("shared responsibility")) return "security";
+        if (hay.includes("ops") || hay.includes("cloudformation") || hay.includes("config") || hay.includes("cloudwatch")) return "operational_excellence";
+        if (hay.includes("perf") || hay.includes("cloudfront") || hay.includes("serverless") || hay.includes("lambda") || hay.includes("edge")) return "performance_efficiency";
+        return "reliability";
+      };
+
+      const cleanSpokenLine = (raw: string, keepVocalCues = false): string => {
+        let out = String(raw || "")
+          .replace(/\*\*|__|`/g, "")
+          .replace(/^#+\s*/gm, "")
+          .replace(/^(Alex|Maya)\s*:\s*/i, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!keepVocalCues) {
+          out = out.replace(/<[^>]+>/g, "").replace(/\|[^|]+\|/g, "").replace(/\s+/g, " ").trim();
+        }
+        return out;
+      };
+
+      const computeTimedTurns = (rawTurns: Array<{ speaker: "Alex" | "Maya"; text: string; style?: string }>) => {
+        const cleaned = rawTurns
+          .map((t) => ({
+            speaker: t.speaker,
+            text: cleanSpokenLine(t.text, false),
+          }))
+          .filter((t) => t.text.length > 0);
+        const weights = cleaned.map((t) => Math.max(4, t.text.split(/\s+/).length));
+        const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+        let cursor = 0;
+        return cleaned.map((t, i) => {
+          const startRatio = Number((cursor / totalWeight).toFixed(4));
+          cursor += weights[i];
+          const endRatio = i === cleaned.length - 1 ? 1 : Number((cursor / totalWeight).toFixed(4));
+          return {
+            speaker: t.speaker,
+            text: t.text,
+            startRatio,
+            endRatio,
+          };
+        });
+      };
+
       const cacheDir = path.join(process.cwd(), ".cache", "podcasts");
       if (!fs.existsSync(cacheDir)) {
         fs.mkdirSync(cacheDir, { recursive: true });
       }
 
-      const normalizedTopic = String(topic || title || "AWS CLF-C02 Deep Dive").trim();
+      const normalizedTopic = String(topic || title || "AWS CLF-C02 Deep Dive").trim().slice(0, 300);
       const cacheKey = crypto
         .createHash("md5")
-        .update(JSON.stringify({ topic: normalizedTopic, turns: providedTurns || null }))
+        .update(JSON.stringify({ v: 2, topic: normalizedTopic, lengthPreset, turns: providedTurns || null }))
         .digest("hex");
       const metaPath = path.join(cacheDir, `${cacheKey}.json`);
       const wavPath = path.join(cacheDir, `${cacheKey}.wav`);
 
       if (fs.existsSync(metaPath) && fs.existsSync(wavPath)) {
         const cachedMeta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
-        const wavBase64 = fs.readFileSync(wavPath).toString("base64");
+        const cachedWav = fs.readFileSync(wavPath);
+        const wavBase64 = cachedWav.toString("base64");
+        const durationSeconds =
+          typeof cachedMeta.durationSeconds === "number" && cachedMeta.durationSeconds > 0
+            ? cachedMeta.durationSeconds
+            : getWavDurationSeconds(cachedWav);
         res.setHeader("X-Cache", "HIT");
-        res.setHeader("X-Audio-Engine", "gemini-3.8-flash-tts");
-        return res.json({ ...cachedMeta, audioBase64: wavBase64, mimeType: "audio/wav", cached: true });
+        res.setHeader("X-Audio-Engine", cachedMeta.engine || "gemini-3.8-flash-tts");
+        return res.json({
+          ...cachedMeta,
+          lengthPreset: cachedMeta.lengthPreset || lengthPreset,
+          pillar: cachedMeta.pillar || inferPodcastPillar(`${cachedMeta.title || ""} ${normalizedTopic}`),
+          durationSeconds,
+          turns: Array.isArray(cachedMeta.turns) && cachedMeta.turns[0]?.startRatio !== undefined
+            ? cachedMeta.turns
+            : computeTimedTurns(cachedMeta.turns || []),
+          audioBase64: wavBase64,
+          mimeType: "audio/wav",
+          cached: true,
+        });
       }
 
       const ai = getGeminiClient();
+      const ttsAi = getGeminiTtsClient();
 
       let turns: Array<{ speaker: "Alex" | "Maya"; text: string; style?: string }> = [];
-      let episodeTitle = title || normalizedTopic;
+      let episodeTitle = String(title || normalizedTopic).slice(0, 140);
 
       if (Array.isArray(providedTurns) && providedTurns.length > 0) {
-        turns = providedTurns.slice(0, 10).map((t: any): { speaker: "Alex" | "Maya"; text: string; style?: string } => ({
-          speaker: t.speaker === "Maya" ? "Maya" : "Alex",
-          text: String(t.text || "").trim(),
-          style: typeof t.style === "string" ? t.style : undefined,
-        })).filter((t) => t.text.length > 0);
+        turns = providedTurns
+          .slice(0, 14)
+          .map((t: any): { speaker: "Alex" | "Maya"; text: string; style?: string } => ({
+            speaker: t.speaker === "Maya" ? "Maya" : "Alex",
+            text: cleanSpokenLine(t.text, true),
+            style: typeof t.style === "string" ? t.style : undefined,
+          }))
+          .filter((t) => t.text.length > 0);
       } else {
-        const scriptResponse = await ai.models.generateContent({
-          model: "gemini-4-hydrogen",
-          contents: `Write a lively, studio-grade 6-turn dual-host audio briefing (about 65-80 seconds spoken total) for AWS Certified Cloud Practitioner (CLF-C02) learners on: "${normalizedTopic}".
-Hosts:
-- Alex (Solutions Architect host, crisp, engaging, introduces analogies and exam traps)
-- Maya (Senior AWS Coach co-host, warm, asks sharp listener questions and nails the exam keyword takeaway)
-Include subtle natural spoken cues like <breath> or |yeah| sparingly so it sounds like an Apple Podcast episode. Keep every turn 1-2 tight spoken sentences with zero markdown symbols.`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                episodeTitle: { type: Type.STRING },
-                turns: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      speaker: { type: Type.STRING, description: "Either Alex or Maya" },
-                      text: { type: Type.STRING },
-                    },
-                    required: ["speaker", "text"],
-                  },
+        const isDeep = lengthPreset === "deep";
+        const turnCountInstruction = isDeep
+          ? "10 to 12 alternating turns (~270-330 words total, roughly 115-135 seconds spoken)"
+          : "6 alternating turns (~140-170 words total, roughly 55-70 seconds spoken)";
+        const maxTurns = isDeep ? 12 : 6;
+        const depthGuidance = isDeep
+          ? "Structure: (1) sharp real-world scenario hook, (2) clear mental model & service comparison, (3) Well-Architected trade-offs (cost, security, reliability), (4) the #1 sneaky AWS exam distractor, and (5) a crisp exam-day keyword checklist."
+          : "Structure: (1) punchy 1-sentence hook, (2) memorable real-world analogy, (3) the #1 AWS CLF-C02 exam trap to watch out for, and (4) a 1-sentence keyword takeaway.";
+
+        const scriptPrompt = `Write a studio-grade dual-host audio episode with ${turnCountInstruction} for AWS certification learners on: "${normalizedTopic}".
+Hosts (alternate naturally starting with Alex):
+- Alex (Solutions Architect host: crisp, energetic, brings concrete architecture analogies and highlights exam traps)
+- Maya (Senior AWS Coach co-host: warm, sharp, asks listener-perspective questions and nails the exact exam keyword takeaway)
+${depthGuidance}
+Rules:
+- Use subtle natural spoken cues like <breath> or |yeah| sparingly (at most 2 across the whole episode).
+- Write natural spoken English with zero markdown, zero bullet points, and no speaker prefix inside the text field.
+- Keep every turn 1-2 tight spoken sentences.`;
+
+        const scriptSchema = {
+          type: Type.OBJECT,
+          properties: {
+            episodeTitle: { type: Type.STRING },
+            turns: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  speaker: { type: Type.STRING, description: "Either Alex or Maya" },
+                  text: { type: Type.STRING },
                 },
+                required: ["speaker", "text"],
               },
-              required: ["episodeTitle", "turns"],
             },
           },
-        });
+          required: ["episodeTitle", "turns"],
+        };
 
-        const parsed = JSON.parse((scriptResponse.text || "{}").trim());
-        if (parsed.episodeTitle) episodeTitle = parsed.episodeTitle;
+        let scriptResponse: any;
+        try {
+          scriptResponse = await withGeminiRetry(
+            () =>
+              ai.models.generateContent({
+                model: "gemini-4-hydrogen",
+                contents: scriptPrompt,
+                config: {
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                  responseMimeType: "application/json",
+                  responseSchema: scriptSchema,
+                },
+              }),
+            2,
+            600
+          );
+        } catch (primaryScriptErr: any) {
+          console.warn(
+            "[Podcast] gemini-4-hydrogen script unavailable, falling back to gemini-3.1-flash-lite:",
+            primaryScriptErr?.message || primaryScriptErr
+          );
+          scriptResponse = await withGeminiRetry(
+            () =>
+              ai.models.generateContent({
+                model: "gemini-3.1-flash-lite",
+                contents: scriptPrompt,
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: scriptSchema,
+                },
+              }),
+            2,
+            600
+          );
+        }
+
+        const rawJson = (scriptResponse.text || "{}")
+          .trim()
+          .replace(/^```json\s*/i, "")
+          .replace(/```$/i, "")
+          .trim();
+        const parsed = JSON.parse(rawJson);
+        if (parsed.episodeTitle) episodeTitle = String(parsed.episodeTitle).slice(0, 140);
         if (Array.isArray(parsed.turns)) {
-          turns = parsed.turns.slice(0, 8).map((t: any) => ({
-            speaker: String(t.speaker).toLowerCase().includes("maya") ? "Maya" : "Alex",
-            text: String(t.text || "").trim(),
-          })).filter((t: any) => t.text.length > 0);
+          turns = parsed.turns
+            .slice(0, maxTurns)
+            .map((t: any, idx: number) => ({
+              speaker: String(t.speaker || (idx % 2 === 1 ? "Maya" : "Alex")).toLowerCase().includes("maya")
+                ? ("Maya" as const)
+                : ("Alex" as const),
+              text: cleanSpokenLine(t.text, true),
+            }))
+            .filter((t: any) => t.text.length > 0);
         }
       }
 
@@ -750,8 +1027,31 @@ Include subtle natural spoken cues like <breath> or |yeah| sparingly so it sound
         throw new Error("Could not generate podcast dialogue script.");
       }
 
-      // Synthesize Dual-Speaker Audio with Gemini 3.8 Flash TTS
-      const parts = turns.map((turn) => ({
+      // Ensure both hosts appear when multi-speaker synthesis runs
+      if (turns.length >= 2 && !turns.some((t) => t.speaker === "Maya")) {
+        turns = turns.map((t, idx) => ({ ...t, speaker: idx % 2 === 1 ? "Maya" : "Alex" }));
+      }
+
+      // Synthesize Dual-Speaker Audio with Gemini 3.8 Flash TTS on v1beta
+      const multiSpeakerConfig = {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          multiSpeakerVoiceConfig: {
+            speakerVoiceConfigs: [
+              {
+                speaker: "Alex",
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } },
+              },
+              {
+                speaker: "Maya",
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } },
+              },
+            ],
+          },
+        },
+      };
+
+      const styledParts = turns.map((turn) => ({
         text: `${turn.speaker}: ${turn.text}`,
         speechMetadata: {
           speaker: turn.speaker,
@@ -763,47 +1063,116 @@ Include subtle natural spoken cues like <breath> or |yeah| sparingly so it sound
         },
       }));
 
-      const ttsResponse = await ai.models.generateContent({
-        model: "gemini-3.8-flash-tts",
-        contents: [
-          {
-            role: "user",
-            parts: parts as any,
-          },
-        ],
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            multiSpeakerVoiceConfig: {
-              speakerVoiceConfigs: [
-                {
-                  speaker: "Alex",
-                  voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } },
-                },
-                {
-                  speaker: "Maya",
-                  voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } },
-                },
-              ],
-            },
-          },
-        },
-      });
+      let wavBuffer: Buffer | null = null;
+      let effectiveEngine = "gemini-3.8-flash-tts";
 
-      const base64Audio = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
+      // Primary: Gemini 3.8 Flash TTS multi-speaker with speechMetadata (backchanneling & style)
+      try {
+        const ttsResponse = await withGeminiRetry(
+          () =>
+            ttsAi.models.generateContent({
+              model: "gemini-3.8-flash-tts",
+              contents: [{ role: "user", parts: styledParts as any }],
+              config: multiSpeakerConfig,
+            }),
+          2,
+          750
+        );
+        const b64 = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (b64) {
+          wavBuffer = Buffer.from(b64, "base64");
+          effectiveEngine = "gemini-3.8-flash-tts";
+        }
+      } catch (primaryTtsErr: any) {
+        console.warn(
+          "[Podcast] gemini-3.8-flash-tts (styled) failed, retrying plain multi-speaker:",
+          primaryTtsErr?.message || primaryTtsErr
+        );
+      }
+
+      // Fallback 1: Gemini 3.8 Flash TTS multi-speaker without speechMetadata parts
+      if (!wavBuffer) {
+        try {
+          const transcriptText = turns
+            .map((t) => `${t.speaker}: ${cleanSpokenLine(t.text, false)}`)
+            .join("\n");
+          const ttsResponse = await withGeminiRetry(
+            () =>
+              ttsAi.models.generateContent({
+                model: "gemini-3.8-flash-tts",
+                contents: [{ role: "user", parts: [{ text: transcriptText }] }],
+                config: multiSpeakerConfig,
+              }),
+            2,
+            750
+          );
+          const b64 = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (b64) {
+            wavBuffer = Buffer.from(b64, "base64");
+            effectiveEngine = "gemini-3.8-flash-tts";
+          }
+        } catch (plainTtsErr: any) {
+          console.warn(
+            "[Podcast] gemini-3.8-flash-tts (plain) failed, stitching dual-voice gemini-3.8-flash-lite-tts:",
+            plainTtsErr?.message || plainTtsErr
+          );
+        }
+      }
+
+      // Fallback 2: Stitch real dual-voice turns using gemini-3.8-flash-lite-tts (Alex=Puck, Maya=Kore)
+      if (!wavBuffer) {
+        const turnBuffers: Buffer[] = [];
+        const batchSize = 3;
+        for (let i = 0; i < turns.length; i += batchSize) {
+          const batch = turns.slice(i, i + batchSize);
+          const rendered = await Promise.all(
+            batch.map(async (turn) => {
+              const voiceName = turn.speaker === "Maya" ? "Kore" : "Puck";
+              const spokenText = cleanSpokenLine(turn.text, false);
+              const r = await withGeminiRetry(
+                () =>
+                  ttsAi.models.generateContent({
+                    model: "gemini-3.8-flash-lite-tts",
+                    contents: [{ role: "user", parts: [{ text: spokenText }] }],
+                    config: {
+                      responseModalities: ["AUDIO"],
+                      speechConfig: {
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName },
+                        },
+                      },
+                    },
+                  }),
+                2,
+                600
+              );
+              const b64 = r.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+              if (!b64) throw new Error("Turn synthesis returned no audio.");
+              return Buffer.from(b64, "base64");
+            })
+          );
+          turnBuffers.push(...rendered);
+        }
+        wavBuffer = concatWavBuffers(turnBuffers, 180);
+        effectiveEngine = "gemini-3.8-flash-lite-tts";
+      }
+
+      if (!wavBuffer || wavBuffer.length <= 44) {
         throw new Error("Gemini 3.8 Dual-Speaker TTS returned no audio data.");
       }
 
-      const wavBuffer = Buffer.from(base64Audio, "base64");
+      const base64Audio = wavBuffer.toString("base64");
+      const durationSeconds = getWavDurationSeconds(wavBuffer);
+      const timedTurns = computeTimedTurns(turns);
+      const pillar = inferPodcastPillar(`${episodeTitle} ${normalizedTopic}`);
       const metaPayload = {
         title: episodeTitle,
         topic: normalizedTopic,
-        turns: turns.map((t) => ({
-          speaker: t.speaker,
-          text: t.text.replace(/<[^>]+>/g, "").replace(/\|[^|]+\|/g, "").replace(/\s+/g, " ").trim(),
-        })),
-        engine: "gemini-3.8-flash-tts",
+        lengthPreset,
+        pillar,
+        durationSeconds,
+        turns: timedTurns,
+        engine: effectiveEngine,
       };
 
       try {
@@ -814,7 +1183,7 @@ Include subtle natural spoken cues like <breath> or |yeah| sparingly so it sound
       }
 
       res.setHeader("X-Cache", "MISS");
-      res.setHeader("X-Audio-Engine", "gemini-3.8-flash-tts");
+      res.setHeader("X-Audio-Engine", effectiveEngine);
       return res.json({
         ...metaPayload,
         audioBase64: base64Audio,
@@ -822,10 +1191,241 @@ Include subtle natural spoken cues like <breath> or |yeah| sparingly so it sound
         cached: false,
       });
     } catch (err: any) {
+      const readable = extractReadableGeminiError(err, "Unable to generate Dual-Host AI Podcast right now.");
       console.error("Dual-Host Podcast generation error:", err?.message || err);
-      return res.status(err?.status || err?.statusCode || 500).json({
-        error: err?.message || "Unable to generate Dual-Host AI Podcast right now.",
+      return res.status(readable.status).json({
+        error: readable.message,
       });
+    }
+  });
+
+  // API: Hands-Free Professor Cloud Weak-Domain Briefing + Synced Transcript + Checkpoint Question
+  app.post("/api/audio/weak-spot-briefing", aiRateLimiter, promptInjectionGuard, async (req, res) => {
+    try {
+      const certTrack = VALID_CERT_TRACKS.has(req.body?.certTrack) ? String(req.body.certTrack) : "CLF-C02";
+      const weakestDomain = String(req.body?.weakestDomain || "Security and Compliance").trim().slice(0, 140);
+      const weakestPillar = String(req.body?.weakestPillar || "Security").trim().slice(0, 100);
+      const scaledScore = Math.max(100, Math.min(1000, Number(req.body?.scaledScore) || 640));
+      const streakDays = Math.max(0, Math.min(3650, Number(req.body?.streakDays) || 1));
+      const weakConcepts = Array.isArray(req.body?.weakConcepts)
+        ? req.body.weakConcepts.slice(0, 5).map((c: any) => String(c || "").trim().slice(0, 120)).filter(Boolean)
+        : [];
+      const dueCardPrompts = Array.isArray(req.body?.dueCardPrompts)
+        ? req.body.dueCardPrompts.slice(0, 4).map((c: any) => String(c || "").trim().slice(0, 140)).filter(Boolean)
+        : [];
+
+      const computeTimedBriefingTurns = (rawTurns: Array<{ speaker?: string; text: string }>) => {
+        const cleaned = rawTurns
+          .map((t) => ({
+            speaker: "Professor Cloud" as const,
+            text: String(t.text || "").replace(/\s+/g, " ").trim(),
+          }))
+          .filter((t) => t.text.length > 0);
+        const weights = cleaned.map((t) => Math.max(4, t.text.split(/\s+/).length));
+        const total = weights.reduce((s, w) => s + w, 0) || 1;
+        let cursor = 0;
+        return cleaned.map((t, idx) => {
+          const startRatio = Number((cursor / total).toFixed(4));
+          cursor += weights[idx];
+          const endRatio = idx === cleaned.length - 1 ? 1 : Number((cursor / total).toFixed(4));
+          return { speaker: t.speaker, text: t.text, startRatio, endRatio };
+        });
+      };
+
+      const cacheDir = path.join(process.cwd(), ".cache", "briefings");
+      if (!fs.existsSync(cacheDir)) {
+        fs.mkdirSync(cacheDir, { recursive: true });
+      }
+      const cacheKey = crypto
+        .createHash("md5")
+        .update(JSON.stringify({ certTrack, weakestDomain, weakestPillar, weakConcepts, dueCardPrompts }))
+        .digest("hex");
+      const metaPath = path.join(cacheDir, `${cacheKey}.json`);
+      const wavPath = path.join(cacheDir, `${cacheKey}.wav`);
+
+      if (fs.existsSync(metaPath)) {
+        const cachedMeta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+        const audioBase64 = fs.existsSync(wavPath) ? fs.readFileSync(wavPath).toString("base64") : null;
+        return res.json({
+          ...cachedMeta,
+          audioBase64,
+          mimeType: audioBase64 ? "audio/wav" : undefined,
+          cached: true,
+        });
+      }
+
+      let title = `${weakestPillar} Precision Briefing · ${certTrack}`;
+      let rawSegments: Array<{ text: string }> = [];
+      let checkpointQuestion = {
+        prompt: `On the ${certTrack} exam, which AWS service directly closes the biggest gap in ${weakestPillar}?`,
+        options: [
+          "Managed AWS Guardrails with Least-Privilege IAM & Automated Audits",
+          "Provisioning oversized static EC2 instances manually",
+          "Disabling CloudTrail logging to reduce storage charges",
+          "Sharing root account access keys across teams",
+        ],
+        correctIndex: 0,
+        rationale: "AWS rewards managed, automated guardrails and least-privilege IAM alignment under the Well-Architected Framework.",
+      };
+
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          const ai = getGeminiClient();
+          const gen = await ai.models.generateContent({
+            model: "gemini-4-hydrogen",
+            contents: `You are Professor Cloud recording a hands-free 60-second audio briefing for a learner preparing for ${certTrack}.
+Learner Telemetry:
+- Current Projected Score: ${scaledScore}/1000
+- Study Streak: ${streakDays} days
+- Weakest Exam Domain: ${weakestDomain}
+- Weakest Well-Architected Pillar: ${weakestPillar}
+- Flagged Weak Concepts: ${weakConcepts.join("; ") || "Shared Responsibility, IAM vs KMS, FinOps billing"}
+- Overdue Flashcard Prompts: ${dueCardPrompts.join("; ") || "Core service comparisons"}
+
+Produce:
+1. A crisp title (max 65 chars).
+2. 5 spoken segments (~25-35 words each, natural headphone-friendly speech, ZERO markdown symbols, clear AWS keyword emphasis).
+3. One concrete exam checkpoint question (4 distinct options A..D, zero duplicate wording, correctIndex 0..3, crisp rationale).`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  segments: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  checkpointQuestion: {
+                    type: Type.OBJECT,
+                    properties: {
+                      prompt: { type: Type.STRING },
+                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      correctIndex: { type: Type.INTEGER },
+                      rationale: { type: Type.STRING },
+                    },
+                    required: ["prompt", "options", "correctIndex", "rationale"],
+                  },
+                },
+                required: ["title", "segments", "checkpointQuestion"],
+              },
+            },
+          });
+
+          const parsed = JSON.parse((gen.text || "{}").trim());
+          if (parsed.title) title = String(parsed.title).slice(0, 90);
+          if (Array.isArray(parsed.segments) && parsed.segments.length >= 2) {
+            rawSegments = parsed.segments.slice(0, 7).map((s: any) => ({ text: String(s || "").trim() })).filter((s: any) => s.text.length > 0);
+          }
+          if (
+            parsed.checkpointQuestion &&
+            typeof parsed.checkpointQuestion.prompt === "string" &&
+            Array.isArray(parsed.checkpointQuestion.options) &&
+            parsed.checkpointQuestion.options.length === 4
+          ) {
+            checkpointQuestion = {
+              prompt: String(parsed.checkpointQuestion.prompt).slice(0, 260),
+              options: parsed.checkpointQuestion.options.slice(0, 4).map((o: any) => String(o || "").slice(0, 160)),
+              correctIndex: Math.max(0, Math.min(3, Number(parsed.checkpointQuestion.correctIndex) || 0)),
+              rationale: String(parsed.checkpointQuestion.rationale || "").slice(0, 320),
+            };
+          }
+        } catch (aiErr: any) {
+          console.warn("[Briefing] Gemini script fallback:", aiErr?.message || aiErr);
+        }
+      }
+
+      if (rawSegments.length === 0) {
+        rawSegments = [
+          {
+            text: `Welcome to your hands-free ${certTrack} Precision Briefing. Right now your projected score sits at ${scaledScore} out of one thousand, and closing your ${weakestPillar} gap is your fastest score lift.`,
+          },
+          {
+            text: `In ${weakestDomain}, AWS exam writers love testing whether you pick managed, serverless, or policy-driven controls instead of manual infrastructure.`,
+          },
+          {
+            text: weakConcepts[0]
+              ? `Pay special attention to ${weakConcepts[0]}. Always identify whether the question asks who controls the cloud versus what happens inside your workload.`
+              : `Always separate what AWS operates OF the cloud from what your team configures IN the cloud under the Shared Responsibility Model.`,
+          },
+          {
+            text: `Quick exam tip: lock in one concrete distinction today, clear your due active-recall cards, and verify your reasoning with the checkpoint below.`,
+          },
+        ];
+      }
+
+      const timedTurns = computeTimedBriefingTurns(rawSegments);
+      const summaryScript = timedTurns.map((t) => t.text).join(" ");
+
+      let audioBase64: string | null = null;
+      let engine = "device-fallback";
+
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          const ttsAi = getGeminiTtsClient();
+          const ttsRes = await withGeminiRetry(
+            () =>
+              ttsAi.models.generateContent({
+                model: "gemini-3.8-flash-lite-tts",
+                contents: [
+                  {
+                    role: "user",
+                    parts: [{ text: summaryScript.slice(0, 3000) }],
+                  },
+                ],
+                config: {
+                  responseModalities: ["AUDIO"],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: "Charon" },
+                    },
+                  },
+                },
+              }),
+            2
+          );
+          const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (b64) {
+            audioBase64 = b64;
+            engine = "gemini-3.8-flash-lite-tts";
+          }
+        } catch (ttsErr: any) {
+          console.warn("[Briefing] Gemini TTS fallback to device voice:", ttsErr?.message || ttsErr);
+        }
+      }
+
+      const metaPayload = {
+        id: `briefing-${cacheKey.slice(0, 12)}`,
+        title,
+        certTrack,
+        weakestDomain,
+        weakestPillar,
+        summaryScript,
+        turns: timedTurns,
+        checkpointQuestion,
+        engine,
+        generatedAt: new Date().toISOString(),
+      };
+
+      try {
+        fs.writeFileSync(metaPath, JSON.stringify(metaPayload), "utf8");
+        if (audioBase64) {
+          fs.writeFileSync(wavPath, Buffer.from(audioBase64, "base64"));
+        }
+      } catch (writeErr) {
+        console.warn("[Briefing] Cache write skipped:", writeErr);
+      }
+
+      return res.json({
+        ...metaPayload,
+        audioBase64,
+        mimeType: audioBase64 ? "audio/wav" : undefined,
+        cached: false,
+      });
+    } catch (err: any) {
+      console.error("[Briefing] Error:", err?.message || err);
+      return res.status(500).json({ error: err?.message || "Unable to build weak-domain briefing right now." });
     }
   });
 
@@ -1410,6 +2010,16 @@ ${JSON.stringify(draftedQuestions)}`,
   // =========================================================================
   // PILLAR 1: UNIFIED CROSS-AWARE AI AGENT WORKFORCE MEMORY & CONSULTATION
   // =========================================================================
+  const VALID_WORKFORCE_AGENTS = new Set([
+    "archie",
+    "guardian",
+    "pennywise",
+    "opspulse",
+    "ecoscale",
+    "trapmaster",
+    "professor",
+  ]);
+
   app.get("/api/workforce/memory", requireAuth, async (req: any, res) => {
     if (req.dbUser?.isFallback) {
       return res.json({ memory: null, handoffs: [], fallback: true });
@@ -1432,13 +2042,23 @@ ${JSON.stringify(draftedQuestions)}`,
         return res.json({ memory: null, handoffs: [] });
       }
 
+      const rawPrefs = JSON.parse(memRow.bubblePreferencesJson || "{}");
+      const totalAudioLessonsCompleted = Math.max(0, Math.min(100000, Number(rawPrefs.totalAudioLessonsCompleted) || 0));
+      const avgReactionMs = Math.max(0, Math.min(120000, Number(rawPrefs.avgReactionMs) || 7400));
+
       return res.json({
         memory: {
           activeCertTrack: memRow.activeCertTrack,
           pillarScores: JSON.parse(memRow.pillarScoresJson || "{}"),
           weakConcepts: JSON.parse(memRow.weakConceptsJson || "[]"),
           recentEvents: JSON.parse(memRow.recentEventsJson || "[]"),
-          bubblePreferences: JSON.parse(memRow.bubblePreferencesJson || "{}"),
+          bubblePreferences: {
+            muted: Boolean(rawPrefs.muted),
+            snoozeUntil: typeof rawPrefs.snoozeUntil === "number" ? rawPrefs.snoozeUntil : null,
+            autoNarrate: Boolean(rawPrefs.autoNarrate),
+          },
+          totalAudioLessonsCompleted,
+          avgReactionMs,
           lastSyncedAt: memRow.updatedAt,
         },
         handoffs: handoffRows.map((h) => ({
@@ -1459,17 +2079,65 @@ ${JSON.stringify(draftedQuestions)}`,
     }
   });
 
-  app.post("/api/workforce/memory", requireAuth, async (req: any, res) => {
+  app.post("/api/workforce/memory", requireAuth, promptInjectionGuard, async (req: any, res) => {
     if (req.dbUser?.isFallback) {
       return res.json({ saved: false, fallback: true });
     }
     try {
       const activeCertTrack = VALID_CERT_TRACKS.has(req.body?.activeCertTrack) ? req.body.activeCertTrack : "CLF-C02";
-      const pillarScoresJson = JSON.stringify(req.body?.pillarScores || {});
-      const weakConceptsJson = JSON.stringify(Array.isArray(req.body?.weakConcepts) ? req.body.weakConcepts.slice(0, 25) : []);
-      const recentEventsJson = JSON.stringify(Array.isArray(req.body?.recentEvents) ? req.body.recentEvents.slice(0, 40) : []);
-      const bubblePreferencesJson = JSON.stringify(req.body?.bubblePreferences || {});
 
+      const rawScores = req.body?.pillarScores && typeof req.body.pillarScores === "object" ? req.body.pillarScores : {};
+      const cleanScores: Record<string, { attempts: number; correct: number; score: number }> = {};
+      for (const pillarKey of VALID_PILLARS) {
+        const s = rawScores[pillarKey];
+        if (s && typeof s === "object") {
+          cleanScores[pillarKey] = {
+            attempts: Math.max(0, Math.min(100000, Number(s.attempts) || 0)),
+            correct: Math.max(0, Math.min(100000, Number(s.correct) || 0)),
+            score: Math.max(0, Math.min(100, Number(s.score) || 55)),
+          };
+        }
+      }
+
+      const cleanWeakConcepts = Array.isArray(req.body?.weakConcepts)
+        ? req.body.weakConcepts
+            .filter((c: any) => typeof c === "string" && c.trim().length > 0)
+            .slice(0, 25)
+            .map((c: string) => c.trim().slice(0, 160))
+        : [];
+
+      const cleanEvents = Array.isArray(req.body?.recentEvents)
+        ? req.body.recentEvents.slice(0, 40).map((e: any) => ({
+            id: String(e?.id || "").slice(0, 64),
+            timestamp: String(e?.timestamp || new Date().toISOString()).slice(0, 40),
+            sourceTab: String(e?.sourceTab || "dashboard").slice(0, 48),
+            certTrack: VALID_CERT_TRACKS.has(e?.certTrack) ? e.certTrack : activeCertTrack,
+            pillar: VALID_PILLARS.has(e?.pillar) ? e.pillar : "reliability",
+            domainId: typeof e?.domainId === "string" ? e.domainId.slice(0, 48) : undefined,
+            topic: String(e?.topic || "AWS Topic").slice(0, 120),
+            outcome: ["correct", "incorrect", "mastered", "review", "explored", "audio"].includes(e?.outcome)
+              ? e.outcome
+              : "explored",
+            reactionMs: typeof e?.reactionMs === "number" ? Math.max(0, Math.min(120000, e.reactionMs)) : undefined,
+          }))
+        : [];
+
+      const rawPrefs = req.body?.bubblePreferences && typeof req.body.bubblePreferences === "object" ? req.body.bubblePreferences : {};
+      const totalAudioLessonsCompleted = Math.max(0, Math.min(100000, Number(req.body?.totalAudioLessonsCompleted) || 0));
+      const avgReactionMs = Math.max(0, Math.min(120000, Number(req.body?.avgReactionMs) || 7400));
+
+      const pillarScoresJson = JSON.stringify(cleanScores);
+      const weakConceptsJson = JSON.stringify(cleanWeakConcepts);
+      const recentEventsJson = JSON.stringify(cleanEvents);
+      const bubblePreferencesJson = JSON.stringify({
+        muted: Boolean(rawPrefs.muted),
+        snoozeUntil: typeof rawPrefs.snoozeUntil === "number" ? rawPrefs.snoozeUntil : null,
+        autoNarrate: Boolean(rawPrefs.autoNarrate),
+        totalAudioLessonsCompleted,
+        avgReactionMs,
+      });
+
+      const now = new Date();
       await db
         .insert(agentSharedMemory)
         .values({
@@ -1479,7 +2147,7 @@ ${JSON.stringify(draftedQuestions)}`,
           weakConceptsJson,
           recentEventsJson,
           bubblePreferencesJson,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .onConflictDoUpdate({
           target: agentSharedMemory.userId,
@@ -1489,40 +2157,92 @@ ${JSON.stringify(draftedQuestions)}`,
             weakConceptsJson,
             recentEventsJson,
             bubblePreferencesJson,
-            updatedAt: new Date(),
+            updatedAt: now,
           },
         });
 
-      // Optionally record a new handoff item
+      let savedHandoffId: string | undefined;
       if (req.body?.newHandoff && typeof req.body.newHandoff.summary === "string") {
         const h = req.body.newHandoff;
-        await db.insert(agentHandoffLogs).values({
-          userId: req.dbUser.id,
-          fromAgent: String(h.fromAgent || "professor").slice(0, 32),
-          toAgent: String(h.toAgent || "archie").slice(0, 32),
-          pillar: VALID_PILLARS.has(h.pillar) ? h.pillar : "security",
-          certTrack: activeCertTrack,
-          summary: String(h.summary).slice(0, 320),
-          recommendedTab: String(h.recommendedTab || "question-bank").slice(0, 48),
-          resolved: 0,
-        });
+        const fromAgent = VALID_WORKFORCE_AGENTS.has(h.fromAgent) ? h.fromAgent : "professor";
+        const toAgent = VALID_WORKFORCE_AGENTS.has(h.toAgent) ? h.toAgent : "archie";
+        const inserted = await db
+          .insert(agentHandoffLogs)
+          .values({
+            userId: req.dbUser.id,
+            fromAgent,
+            toAgent,
+            pillar: VALID_PILLARS.has(h.pillar) ? h.pillar : "security",
+            certTrack: activeCertTrack,
+            summary: String(h.summary).slice(0, 320),
+            recommendedTab: String(h.recommendedTab || "question-bank").slice(0, 48),
+            resolved: h.resolved ? 1 : 0,
+          })
+          .returning({ id: agentHandoffLogs.id });
+        if (inserted[0]?.id) {
+          savedHandoffId = String(inserted[0].id);
+        }
       }
 
-      return res.json({ saved: true, syncedAt: new Date().toISOString() });
+      return res.json({ saved: true, syncedAt: now.toISOString(), savedHandoffId });
     } catch (err) {
       console.error("[Workforce] Failed to save shared memory:", err);
       return res.status(500).json({ error: "Database error" });
     }
   });
 
+  // POST /api/workforce/handoffs/:id/resolve — Persist handoff completion in Cloud SQL
+  app.post("/api/workforce/handoffs/:id/resolve", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) {
+      return res.json({ resolved: true, fallback: true });
+    }
+    try {
+      const rawId = String(req.params.id || "").trim();
+      const numericId = parseInt(rawId, 10);
+      if (!Number.isNaN(numericId) && String(numericId) === rawId) {
+        await db
+          .update(agentHandoffLogs)
+          .set({ resolved: 1 })
+          .where(and(eq(agentHandoffLogs.id, numericId), eq(agentHandoffLogs.userId, req.dbUser.id)));
+      } else if (typeof req.body?.summary === "string" && req.body.summary.trim().length > 0) {
+        await db
+          .update(agentHandoffLogs)
+          .set({ resolved: 1 })
+          .where(
+            and(
+              eq(agentHandoffLogs.userId, req.dbUser.id),
+              eq(agentHandoffLogs.summary, req.body.summary.trim().slice(0, 320))
+            )
+          );
+      }
+      return res.json({ resolved: true, resolvedAt: new Date().toISOString() });
+    } catch (err) {
+      console.error("[Workforce] Failed to resolve handoff:", err);
+      return res.status(500).json({ error: "Database error" });
+    }
+  });
+
   // POST /api/workforce/consult — Cross-Aware Multi-Agent Council Synthesis
-  app.post("/api/workforce/consult", aiRateLimiter, promptInjectionGuard, async (req, res) => {
+  app.post("/api/workforce/consult", aiRateLimiter, promptInjectionGuard, async (req: any, res) => {
     try {
       const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim().slice(0, 800) : "";
       const certTrack = VALID_CERT_TRACKS.has(req.body?.certTrack) ? req.body.certTrack : "CLF-C02";
-      const sharedContext = req.body?.sharedContext || {};
+      const sharedContext = req.body?.sharedContext && typeof req.body.sharedContext === "object" ? req.body.sharedContext : {};
       if (!prompt) {
         return res.status(400).json({ error: "Prompt is required." });
+      }
+
+      // Optional Firebase ID Token verification for DB persistence
+      let dbUserId: number | null = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1]);
+          const [u] = await db.select().from(users).where(eq(users.uid, decoded.uid)).limit(1);
+          if (u) dbUserId = u.id;
+        } catch {
+          // Guest or offline fallback permitted cleanly
+        }
       }
 
       const ai = getGeminiClient();
@@ -1572,7 +2292,43 @@ Respond as a coordinated council where the lead specialist answers directly, cit
       });
 
       const parsed = JSON.parse(response.text || "{}");
-      return res.json(parsed);
+      const leadAgent = VALID_WORKFORCE_AGENTS.has(parsed.leadAgent) ? parsed.leadAgent : "archie";
+      const handoffToAgent = VALID_WORKFORCE_AGENTS.has(parsed.handoffToAgent) ? parsed.handoffToAgent : "guardian";
+      const pillar = VALID_PILLARS.has(parsed.pillar) ? parsed.pillar : "security";
+      const handoffSummary = String(parsed.handoffSummary || "Peer specialist queued a targeted follow-up.").slice(0, 320);
+      const recommendedTab = String(parsed.recommendedTab || "question-bank").slice(0, 48);
+
+      let handoffId: string | undefined;
+      if (dbUserId) {
+        try {
+          const inserted = await db
+            .insert(agentHandoffLogs)
+            .values({
+              userId: dbUserId,
+              fromAgent: leadAgent,
+              toAgent: handoffToAgent,
+              pillar,
+              certTrack,
+              summary: handoffSummary,
+              recommendedTab,
+              resolved: 0,
+            })
+            .returning({ id: agentHandoffLogs.id });
+          if (inserted[0]?.id) handoffId = String(inserted[0].id);
+        } catch (dbErr) {
+          console.warn("[Workforce] Consult DB handoff log skipped:", dbErr);
+        }
+      }
+
+      return res.json({
+        ...parsed,
+        leadAgent,
+        handoffToAgent,
+        pillar,
+        handoffSummary,
+        recommendedTab,
+        handoffId,
+      });
     } catch (err: any) {
       console.error("[Workforce] Council consult error:", err);
       return res.json({
@@ -1722,6 +2478,460 @@ Respond as a coordinated council where the lead specialist answers directly, cit
         },
         source: "baseline",
       });
+    }
+  });
+
+  // POST /api/gemini/confidence-prescription — Personalized CMI-16 Remediation Plan
+  app.post("/api/gemini/confidence-prescription", aiRateLimiter, promptInjectionGuard, async (req, res) => {
+    const certTrack = VALID_CERT_TRACKS.has(req.body?.certTrack) ? String(req.body.certTrack) : "CLF-C02";
+    const scaledScore = Math.max(100, Math.min(1000, Number(req.body?.scaledScore) || 640));
+    const passingThreshold = Number(req.body?.passingThreshold) || (certTrack === "SAA-C03" ? 720 : 700);
+    const readinessScore = Math.max(0, Math.min(100, Number(req.body?.readinessScore) || 60));
+    const weakestDomain = String(req.body?.weakestDomain || "Security & Compliance").slice(0, 140);
+    const weakestPillar = String(req.body?.weakestPillar || "Security").slice(0, 100);
+    const weakestSkill = String(req.body?.weakestSkill || "Active Recall Retention").slice(0, 100);
+    const dueCardsCount = Math.max(0, Math.min(5000, Number(req.body?.dueCardsCount) || 0));
+    const weakConcepts = Array.isArray(req.body?.weakConcepts)
+      ? req.body.weakConcepts.slice(0, 5).map((c: any) => String(c || "").slice(0, 100)).filter(Boolean)
+      : [];
+
+    const fallbackPrescription = {
+      certTrack,
+      projectedGainPts: Math.max(25, Math.min(110, passingThreshold + 50 - scaledScore > 0 ? 55 : 32)),
+      focusSummary: `Closing your ${weakestPillar} Pillar and ${weakestDomain} gaps alongside clearing ${dueCardsCount} FSRS due cards delivers the highest score-per-minute ROI toward ${passingThreshold}+.`,
+      briefingTopic: `${weakestPillar} & ${weakestDomain} exam traps`,
+      actionSteps: [
+        {
+          title: `Socratic Drill: ${weakestPillar}`,
+          rationale: `Eliminate look-alike distractors in ${weakestDomain} with Professor Cloud.`,
+          impactPts: 24,
+          targetTab: "professor",
+          drillTopic: `${weakestPillar} & ${weakestDomain}`,
+          recommendedMode: "socratic",
+        },
+        {
+          title: dueCardsCount > 0 ? `Clear ${Math.min(15, dueCardsCount)} Due FSRS Cards` : "Lock In Active Recall Deck",
+          rationale: `Raise ${weakestSkill} into long-term spaced-repetition memory.`,
+          impactPts: 18,
+          targetTab: "flashcards",
+          drillTopic: weakestDomain,
+          recommendedMode: "rapid",
+        },
+        {
+          title: `Listen: ${weakestPillar} Weak-Domain Briefing`,
+          rationale: "Reinforce architectural keyword cues hands-free and pass the audio checkpoint.",
+          impactPts: 14,
+          targetTab: "blueprint-lesson",
+          drillTopic: weakestPillar,
+          recommendedMode: "voice",
+        },
+      ],
+      generatedAt: new Date().toISOString(),
+    };
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.json(fallbackPrescription);
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `You are Professor Cloud's CMI-16 Exam Strategist for ${certTrack}.
+Current learner state:
+- Scaled Score: ${scaledScore}/1000 (Pass line: ${passingThreshold})
+- Overall Readiness: ${readinessScore}%
+- Weakest Domain: ${weakestDomain}
+- Weakest Well-Architected Pillar: ${weakestPillar}
+- Weakest Skill: ${weakestSkill}
+- FSRS Due Flashcards: ${dueCardsCount}
+- Flagged Weak Concepts: ${weakConcepts.join("; ") || "None logged yet"}
+
+Create a crisp 3-step high-ROI study prescription. Allowed targetTab values: "professor", "flashcards", "blueprint-lesson", "question-bank", "simulator", "vault". Allowed recommendedMode values: "socratic", "rapid", "whiteboard", "distractor", "voice".`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              projectedGainPts: { type: Type.INTEGER },
+              focusSummary: { type: Type.STRING },
+              briefingTopic: { type: Type.STRING },
+              actionSteps: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    rationale: { type: Type.STRING },
+                    impactPts: { type: Type.INTEGER },
+                    targetTab: { type: Type.STRING },
+                    drillTopic: { type: Type.STRING },
+                    recommendedMode: { type: Type.STRING },
+                  },
+                  required: ["title", "rationale", "impactPts", "targetTab", "drillTopic", "recommendedMode"],
+                },
+              },
+            },
+            required: ["projectedGainPts", "focusSummary", "briefingTopic", "actionSteps"],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || "{}").trim());
+      const validTabs = new Set(["professor", "flashcards", "blueprint-lesson", "question-bank", "simulator", "vault"]);
+      const validModes = new Set(["socratic", "rapid", "whiteboard", "distractor", "voice"]);
+
+      const steps = Array.isArray(parsed.actionSteps) && parsed.actionSteps.length > 0
+        ? parsed.actionSteps.slice(0, 3).map((s: any, idx: number) => ({
+            title: String(s.title || fallbackPrescription.actionSteps[idx]?.title || "Targeted AWS Drill").slice(0, 80),
+            rationale: String(s.rationale || "").slice(0, 180),
+            impactPts: Math.max(5, Math.min(60, Number(s.impactPts) || 15)),
+            targetTab: validTabs.has(s.targetTab) ? s.targetTab : "professor",
+            drillTopic: String(s.drillTopic || weakestPillar).slice(0, 120),
+            recommendedMode: validModes.has(s.recommendedMode) ? s.recommendedMode : "socratic",
+          }))
+        : fallbackPrescription.actionSteps;
+
+      return res.json({
+        certTrack,
+        projectedGainPts: Math.max(10, Math.min(150, Number(parsed.projectedGainPts) || fallbackPrescription.projectedGainPts)),
+        focusSummary: String(parsed.focusSummary || fallbackPrescription.focusSummary).slice(0, 260),
+        briefingTopic: String(parsed.briefingTopic || fallbackPrescription.briefingTopic).slice(0, 100),
+        actionSteps: steps,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.warn("[Prescription] Gemini fallback:", err?.message || err);
+      return res.json(fallbackPrescription);
+    }
+  });
+
+  // POST /api/gemini/architecture-critique — Topology Sandbox Well-Architected Review + Disk Cache
+  app.post("/api/gemini/architecture-critique", aiRateLimiter, promptInjectionGuard, async (req, res) => {
+    const scenarioId = String(req.body?.scenarioId || "3-tier-vpc").slice(0, 80);
+    const scenarioTitle = String(req.body?.scenarioTitle || "AWS Reference Topology").slice(0, 140);
+    const activeFault = String(req.body?.activeFault || "nominal").slice(0, 64);
+    const certTrack = VALID_CERT_TRACKS.has(req.body?.certTrack) ? String(req.body.certTrack) : "CLF-C02";
+    const enabledGuardrails = Array.isArray(req.body?.enabledGuardrails)
+      ? req.body.enabledGuardrails.slice(0, 12).map((g: any) => String(g || "").slice(0, 64)).filter(Boolean)
+      : [];
+    const nodes = Array.isArray(req.body?.nodes)
+      ? req.body.nodes.slice(0, 12).map((n: any) => String(n || "").slice(0, 80)).filter(Boolean)
+      : [];
+
+    const hasFaultUnmitigated = activeFault !== "nominal" && enabledGuardrails.length < 2;
+    const computedScore = Math.max(
+      42,
+      Math.min(98, 68 + enabledGuardrails.length * 9 - (activeFault === "nominal" ? 0 : hasFaultUnmitigated ? 18 : 4))
+    );
+    const chapterMap: Record<string, string> = {
+      "3-tier-vpc": "blueprint-ch-2",
+      "serverless-api": "blueprint-ch-6",
+      "cloudfront-s3": "blueprint-ch-3",
+    };
+
+    const fallbackCritique = {
+      scenarioId,
+      overallScore: computedScore,
+      resilienceRating:
+        computedScore >= 88 ? "Hardened" : computedScore >= 72 ? "Resilient" : computedScore >= 58 ? "Needs Guardrails" : "Single-Point Risk",
+      summary: `${scenarioTitle} evaluated under "${activeFault}" condition with ${enabledGuardrails.length} active guardrails (${enabledGuardrails.join(", ") || "baseline only"}).`,
+      singlePointsOfFailure:
+        activeFault === "az_outage" && !enabledGuardrails.includes("multi_az")
+          ? ["Primary database & compute lack verified cross-AZ standby failover."]
+          : activeFault === "public_leak" && !enabledGuardrails.includes("oac_waf")
+          ? ["Origin exposure allows bypassing edge WAF & Origin Access Control (OAC)."]
+          : ["Monitor NAT Gateway and cross-AZ data transfer costs under sustained peak bursts."],
+      prioritizedFixes: [
+        "Verify Multi-AZ standby failover or serverless queue buffering (SQS DLQ) for fault isolation.",
+        "Enforce least-privilege IAM roles, AWS WAF rate limits, and KMS encryption at rest.",
+      ],
+      wellArchitectedDelta: `${certTrack} Security & Reliability alignment sits at ${computedScore}/100 with current topology toggles.`,
+      recommendedBlueprintChapterId: chapterMap[scenarioId] || "blueprint-ch-2",
+      recommendedProfessorTopic: `${scenarioTitle} under ${activeFault}`,
+      cached: false,
+      generatedAt: new Date().toISOString(),
+    };
+
+    try {
+      const cacheDir = path.join(process.cwd(), ".cache", "architecture");
+      if (!fs.existsSync(cacheDir)) {
+        fs.mkdirSync(cacheDir, { recursive: true });
+      }
+      const cacheHash = crypto
+        .createHash("sha256")
+        .update(JSON.stringify({ scenarioId, activeFault, certTrack, enabledGuardrails: [...enabledGuardrails].sort(), nodes }))
+        .digest("hex");
+      const cachePath = path.join(cacheDir, `${cacheHash}.json`);
+
+      if (fs.existsSync(cachePath)) {
+        try {
+          const cachedData = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+          return res.json({ ...cachedData, cached: true });
+        } catch {}
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.json(fallbackCritique);
+      }
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `You are Archie, Lead Solutions Architect reviewing an interactive AWS topology for ${certTrack}.
+Topology: ${scenarioTitle} (${scenarioId})
+Nodes: ${nodes.join(", ") || "Standard AWS stack"}
+Active Fault Injection: ${activeFault}
+Active Guardrails Enabled by Student: ${enabledGuardrails.join(", ") || "None"}
+
+Evaluate this exact configuration concisely for an AWS exam student. Allowed recommendedBlueprintChapterId values: "blueprint-ch-1", "blueprint-ch-2", "blueprint-ch-3", "blueprint-ch-4", "blueprint-ch-5", "blueprint-ch-6". Allowed resilienceRating values: "Hardened", "Resilient", "Needs Guardrails", "Single-Point Risk".`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallScore: { type: Type.INTEGER },
+              resilienceRating: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              singlePointsOfFailure: { type: Type.ARRAY, items: { type: Type.STRING } },
+              prioritizedFixes: { type: Type.ARRAY, items: { type: Type.STRING } },
+              wellArchitectedDelta: { type: Type.STRING },
+              recommendedBlueprintChapterId: { type: Type.STRING },
+              recommendedProfessorTopic: { type: Type.STRING },
+            },
+            required: [
+              "overallScore",
+              "resilienceRating",
+              "summary",
+              "singlePointsOfFailure",
+              "prioritizedFixes",
+              "wellArchitectedDelta",
+              "recommendedBlueprintChapterId",
+              "recommendedProfessorTopic",
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || "{}").trim());
+      const validRatings = new Set(["Hardened", "Resilient", "Needs Guardrails", "Single-Point Risk"]);
+      const validChapters = new Set(["blueprint-ch-1", "blueprint-ch-2", "blueprint-ch-3", "blueprint-ch-4", "blueprint-ch-5", "blueprint-ch-6"]);
+
+      const payload = {
+        scenarioId,
+        overallScore: Math.max(20, Math.min(100, Number(parsed.overallScore) || fallbackCritique.overallScore)),
+        resilienceRating: validRatings.has(parsed.resilienceRating) ? parsed.resilienceRating : fallbackCritique.resilienceRating,
+        summary: String(parsed.summary || fallbackCritique.summary).slice(0, 420),
+        singlePointsOfFailure: Array.isArray(parsed.singlePointsOfFailure) && parsed.singlePointsOfFailure.length > 0
+          ? parsed.singlePointsOfFailure.slice(0, 3).map((s: any) => String(s).slice(0, 180))
+          : fallbackCritique.singlePointsOfFailure,
+        prioritizedFixes: Array.isArray(parsed.prioritizedFixes) && parsed.prioritizedFixes.length > 0
+          ? parsed.prioritizedFixes.slice(0, 3).map((s: any) => String(s).slice(0, 180))
+          : fallbackCritique.prioritizedFixes,
+        wellArchitectedDelta: String(parsed.wellArchitectedDelta || fallbackCritique.wellArchitectedDelta).slice(0, 220),
+        recommendedBlueprintChapterId: validChapters.has(parsed.recommendedBlueprintChapterId)
+          ? parsed.recommendedBlueprintChapterId
+          : fallbackCritique.recommendedBlueprintChapterId,
+        recommendedProfessorTopic: String(parsed.recommendedProfessorTopic || fallbackCritique.recommendedProfessorTopic).slice(0, 140),
+        cached: false,
+        generatedAt: new Date().toISOString(),
+      };
+
+      try {
+        fs.writeFileSync(cachePath, JSON.stringify(payload), "utf8");
+      } catch {}
+      return res.json(payload);
+    } catch (err: any) {
+      console.warn("[Architecture Critique] Fallback engaged:", err?.message || err);
+      return res.json(fallbackCritique);
+    }
+  });
+
+  // POST /api/gemini/distractor-scenario — Live AI Exam Trap Vignette + SHA-256 Disk Cache
+  app.post("/api/gemini/distractor-scenario", aiRateLimiter, promptInjectionGuard, async (req, res) => {
+    const pairId = String(req.body?.pairId || "pair-1").slice(0, 80);
+    const serviceA = String(req.body?.serviceA || "AWS WAF").slice(0, 100);
+    const serviceB = String(req.body?.serviceB || "AWS Shield").slice(0, 100);
+    const serviceAUsage = String(req.body?.serviceAUsage || "").slice(0, 240);
+    const serviceBUsage = String(req.body?.serviceBUsage || "").slice(0, 240);
+    const keyTrap = String(req.body?.keyTrap || "").slice(0, 280);
+    const certTrack = VALID_CERT_TRACKS.has(req.body?.certTrack) ? String(req.body.certTrack) : "CLF-C02";
+    const variantSeed = Math.max(0, Math.min(20, Number(req.body?.variantSeed) || 0));
+
+    const fallbackScenario = {
+      pairId,
+      vignette: `During a ${certTrack} architectural review, a team must satisfy this exact requirement: "${serviceBUsage || `select the right managed capability between ${serviceA} and ${serviceB}`}". Which AWS option directly solves this without introducing unnecessary overhead?`,
+      options: [
+        { key: "A" as const, label: serviceA },
+        { key: "B" as const, label: serviceB },
+        { key: "C" as const, label: `${serviceA} paired with manual bastion host scripting` },
+        { key: "D" as const, label: "Disable logging and provision oversized static EC2 nodes" },
+      ],
+      correctKey: "B" as const,
+      trapDissection: `Exam Trap: ${keyTrap || `${serviceB} handles this specific requirement, whereas ${serviceA} targets a distinct architectural layer.`}`,
+      examKeywordCue: `${serviceA} vs ${serviceB}`,
+      cached: false,
+      generatedAt: new Date().toISOString(),
+    };
+
+    try {
+      const cacheDir = path.join(process.cwd(), ".cache", "distractors");
+      if (!fs.existsSync(cacheDir)) {
+        fs.mkdirSync(cacheDir, { recursive: true });
+      }
+      const cacheHash = crypto
+        .createHash("sha256")
+        .update(JSON.stringify({ pairId, certTrack, variantSeed }))
+        .digest("hex");
+      const cachePath = path.join(cacheDir, `${cacheHash}.json`);
+
+      if (fs.existsSync(cachePath)) {
+        try {
+          const cachedData = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+          return res.json({ ...cachedData, cached: true });
+        } catch {}
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.json(fallbackScenario);
+      }
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `You are TrapMaster creating an original ${certTrack} exam vignette (variation #${variantSeed}) testing the distinction between:
+- Option 1: ${serviceA} (${serviceAUsage})
+- Option 2: ${serviceB} (${serviceBUsage})
+Core Trap: ${keyTrap}
+
+Write a realistic 2-3 sentence AWS exam scenario vignette where the clue points decisively to ONE of these services (mix up whether ${serviceA} or ${serviceB} is correct based on variation #${variantSeed}), plus 4 concise answer options (keys A, B, C, D), the single correctKey, a 2-sentence trapDissection, and a short examKeywordCue (<= 6 words).`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              vignette: { type: Type.STRING },
+              options: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    key: { type: Type.STRING },
+                    label: { type: Type.STRING },
+                  },
+                  required: ["key", "label"],
+                },
+              },
+              correctKey: { type: Type.STRING },
+              trapDissection: { type: Type.STRING },
+              examKeywordCue: { type: Type.STRING },
+            },
+            required: ["vignette", "options", "correctKey", "trapDissection", "examKeywordCue"],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || "{}").trim());
+      const validKeys = ["A", "B", "C", "D"] as const;
+      const options = Array.isArray(parsed.options) && parsed.options.length >= 4
+        ? parsed.options.slice(0, 4).map((o: any, idx: number) => ({
+            key: validKeys[idx],
+            label: String(o.label || fallbackScenario.options[idx].label).slice(0, 140),
+          }))
+        : fallbackScenario.options;
+      const correctKey = validKeys.includes(parsed.correctKey) ? parsed.correctKey : "B";
+
+      const payload = {
+        pairId,
+        vignette: String(parsed.vignette || fallbackScenario.vignette).slice(0, 500),
+        options,
+        correctKey,
+        trapDissection: String(parsed.trapDissection || fallbackScenario.trapDissection).slice(0, 360),
+        examKeywordCue: String(parsed.examKeywordCue || fallbackScenario.examKeywordCue).slice(0, 80),
+        cached: false,
+        generatedAt: new Date().toISOString(),
+      };
+
+      try {
+        fs.writeFileSync(cachePath, JSON.stringify(payload), "utf8");
+      } catch {}
+      return res.json(payload);
+    } catch (err: any) {
+      console.warn("[Distractor Scenario] Fallback engaged:", err?.message || err);
+      return res.json(fallbackScenario);
+    }
+  });
+
+  // POST /api/gemini/hone-interview-turn — Spoken HONE Interviewer Socratic Follow-Up Probe
+  app.post("/api/gemini/hone-interview-turn", aiRateLimiter, promptInjectionGuard, async (req, res) => {
+    const interviewerName = String(req.body?.interviewerName || "Sarah Jenkins").slice(0, 80);
+    const interviewerRole = String(req.body?.interviewerRole || "Lead Cloud Solutions Architect").slice(0, 100);
+    const scenarioQuestion = String(req.body?.scenarioQuestion || "").slice(0, 600);
+    const candidateTranscript = String(req.body?.candidateTranscript || "").slice(0, 4000);
+    const requiredKeywords = Array.isArray(req.body?.requiredKeywords)
+      ? req.body.requiredKeywords.slice(0, 10).map((k: any) => String(k || "").slice(0, 60)).filter(Boolean)
+      : [];
+    const difficultyMode = String(req.body?.difficultyMode || "Medium").slice(0, 20);
+
+    const lower = candidateTranscript.toLowerCase();
+    const detected = requiredKeywords.filter((k: string) => lower.includes(k.toLowerCase()));
+    const missing = requiredKeywords.filter((k: string) => !lower.includes(k.toLowerCase()));
+    const targetGap = missing[0] || requiredKeywords[0] || "Well-Architected resilience & cost trade-offs";
+
+    const fallbackTurn = {
+      followUpQuestion: `Thanks for walking through that. Before we score your architecture, how would you specifically address ${targetGap} under peak production load or a regional disruption?`,
+      detectedStrengths: detected.length > 0 ? detected.slice(0, 3) : ["Structured architectural framing"],
+      targetedGapHint: `Tie your explanation explicitly to ${targetGap} and explain why it beats manual alternatives.`,
+      recommendedProfessorTopic: `${targetGap} in ${interviewerRole} scenarios`,
+      generatedAt: new Date().toISOString(),
+    };
+
+    if (!process.env.GEMINI_API_KEY || !candidateTranscript.trim()) {
+      return res.json(fallbackTurn);
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `You are ${interviewerName}, ${interviewerRole} conducting a spoken AWS technical interview (${difficultyMode} difficulty).
+Original Question: ${scenarioQuestion}
+Expected Keywords: ${requiredKeywords.join(", ")}
+Candidate Spoken Answer So Far: "${candidateTranscript}"
+
+Give ONE crisp, natural spoken follow-up probe (1-2 sentences, conversational for TTS audio) that pushes the candidate on their biggest missing or underdeveloped concept, list up to 3 detectedStrengths, give 1 concise targetedGapHint, and name a recommendedProfessorTopic if they need follow-up coaching.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              followUpQuestion: { type: Type.STRING },
+              detectedStrengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+              targetedGapHint: { type: Type.STRING },
+              recommendedProfessorTopic: { type: Type.STRING },
+            },
+            required: ["followUpQuestion", "detectedStrengths", "targetedGapHint", "recommendedProfessorTopic"],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || "{}").trim());
+      return res.json({
+        followUpQuestion: String(parsed.followUpQuestion || fallbackTurn.followUpQuestion).slice(0, 320),
+        detectedStrengths: Array.isArray(parsed.detectedStrengths) && parsed.detectedStrengths.length > 0
+          ? parsed.detectedStrengths.slice(0, 3).map((s: any) => String(s).slice(0, 80))
+          : fallbackTurn.detectedStrengths,
+        targetedGapHint: String(parsed.targetedGapHint || fallbackTurn.targetedGapHint).slice(0, 220),
+        recommendedProfessorTopic: String(parsed.recommendedProfessorTopic || fallbackTurn.recommendedProfessorTopic).slice(0, 120),
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.warn("[HONE Interview Turn] Fallback engaged:", err?.message || err);
+      return res.json(fallbackTurn);
     }
   });
 

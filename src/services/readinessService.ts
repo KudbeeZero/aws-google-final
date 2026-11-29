@@ -1,5 +1,6 @@
 import { Flashcard, TrickQuestion } from "../types";
 import { getGamificationProfile } from "./gamificationService";
+import { getFsrsSummaryMetrics } from "./fsrsService";
 import {
   CertTrack,
   CERT_TRACK_CONFIG,
@@ -65,6 +66,8 @@ export interface ExamConfidenceReport {
   streakDays: number;
   xpTotal: number;
   candidateLevel: number;
+  dueFlashcardsCount: number;
+  lapsedFlashcardsCount: number;
   highPriorityRecommendations: string[];
   councilAudioBriefing: string;
 }
@@ -311,9 +314,12 @@ export const calculateComprehensiveReadiness = (
   }));
 
   // 4. Build 6 Proprietary Exam Execution & Cognitive Skills (CMI-16 #11..#16)
+  const fsrsMetrics = getFsrsSummaryMetrics(flashcards, studyHistory);
   const totalCards = flashcards.length || 1;
   const knownCards = Object.values(studyHistory).filter((v) => v === "known").length;
-  const flashcardRetention = Math.min(100, Math.round((knownCards / totalCards) * 100));
+  const durableRatio = Math.max(knownCards, fsrsMetrics.durableKnownCount) / totalCards;
+  const lapsePenalty = Math.min(18, fsrsMetrics.lapsedCount * 2);
+  const flashcardRetention = Math.min(100, Math.max(0, Math.round(durableRatio * 100 - lapsePenalty * 0.4)));
 
   const distractorImmunity = Math.min(100, Math.round((distractorMasteredCount / 14) * 70 + (gameMetrics?.overallAccuracy || 65) * 0.3));
   const avgReactionMs = sharedMemory?.avgReactionMs || 7400;
@@ -392,7 +398,7 @@ export const calculateComprehensiveReadiness = (
       target: 80,
       status: statusFromScore(flashcardRetention),
       leadAgent: "professor",
-      insight: `${knownCards}/${totalCards} core flashcards locked into durable spaced-repetition memory.`,
+      insight: `${knownCards}/${totalCards} mastered · ${fsrsMetrics.dueCount} FSRS cards due${fsrsMetrics.lapsedCount > 0 ? ` (${fsrsMetrics.lapsedCount} lapsed)` : ""}.`,
       recommendedTab: "flashcards",
     },
     {
@@ -627,6 +633,8 @@ export const calculateComprehensiveReadiness = (
     streakDays: streak || profile.streakDays || 1,
     xpTotal: profile.xp,
     candidateLevel: profile.level,
+    dueFlashcardsCount: fsrsMetrics.dueCount,
+    lapsedFlashcardsCount: fsrsMetrics.lapsedCount,
     highPriorityRecommendations,
     councilAudioBriefing,
   };

@@ -1,11 +1,13 @@
-// audioCacheService.ts - IndexedDB v2 Persistent Audio Memory & Offline Speech Vault
+// audioCacheService.ts - IndexedDB v3 Persistent Audio Memory, Podcast Vault & Offline Speech Store
 
 const DB_NAME = "AWSExamAudioCacheDB";
 const AUDIO_STORE = "audioStore";
 const MEMORY_STORE = "memoryStore";
-const DB_VERSION = 2;
+const EPISODES_STORE = "episodesStore";
+const DB_VERSION = 3;
 const FALLBACK_PREFIX = "aws_clf_c02_audio_cache_v2_";
 const MEMORY_LOCAL_KEY = "aws_clf_c02_audio_memory_v2";
+const EPISODES_LOCAL_KEY = "aws_clf_c02_podcast_episodes_v1";
 
 export interface CachedAudioMeta {
   lessonId?: string;
@@ -31,6 +33,30 @@ export interface CachedAudioRecord {
   sizeBytes: number;
   timestamp: number;
   lastPlayedAt: number;
+}
+
+export interface PodcastTurn {
+  speaker: "Alex" | "Maya" | "Professor Cloud";
+  text: string;
+  startRatio: number;
+  endRatio: number;
+}
+
+export interface SavedPodcastEpisode {
+  id: string;
+  title: string;
+  topic: string;
+  pillar: string;
+  tag?: string;
+  lengthPreset: "brief" | "deep";
+  turns: PodcastTurn[];
+  audioCacheKey: string;
+  durationSeconds: number;
+  progressSeconds: number;
+  completed: boolean;
+  isPinned: boolean;
+  createdAt: string;
+  lastPlayedAt: string;
 }
 
 export interface PersistentLessonResume {
@@ -87,6 +113,9 @@ function openDB(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(MEMORY_STORE)) {
         db.createObjectStore(MEMORY_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(EPISODES_STORE)) {
+        db.createObjectStore(EPISODES_STORE, { keyPath: "id" });
       }
     };
   });
@@ -167,7 +196,6 @@ export async function getCachedAudioBlob(text: string, voiceId: string): Promise
   const record = await getCachedAudioRecord(text, voiceId);
   if (!record?.audioBase64) return null;
   try {
-    // Auto-detect RIFF WAV header if mimeType wasn't saved on older records
     const detectedMime =
       record.mimeType ||
       (record.audioBase64.startsWith("UklGR") ? "audio/wav" : "audio/mpeg");
@@ -218,7 +246,7 @@ export async function saveAudioToCache(
   voiceId: string,
   audioBase64: string,
   meta?: CachedAudioMeta
-): Promise<void> {
+): Promise<string> {
   const cacheKey = getCacheKey(text, voiceId);
   const now = Date.now();
   const record: CachedAudioRecord = {
@@ -255,6 +283,7 @@ export async function saveAudioToCache(
       console.warn("Fallback localStorage audio save error (quota exceeded?):", err);
     }
   }
+  return cacheKey;
 }
 
 export async function saveCachedAudioBlob(
@@ -262,9 +291,9 @@ export async function saveCachedAudioBlob(
   voiceId: string,
   blob: Blob,
   meta?: CachedAudioMeta
-): Promise<void> {
+): Promise<string> {
   const b64 = await blobToBase64(blob);
-  await saveAudioToCache(text, voiceId, b64, {
+  return saveAudioToCache(text, voiceId, b64, {
     ...meta,
     mimeType: meta?.mimeType || blob.type || undefined,
   });
@@ -326,7 +355,6 @@ export async function listCachedLessons(): Promise<Omit<CachedAudioRecord, "audi
       req.onerror = () => resolve();
     });
   } catch {
-    // localStorage fallback listing
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
@@ -373,6 +401,147 @@ export async function deleteCachedLesson(cacheKey: string): Promise<void> {
     } catch {
       // ignore
     }
+  }
+}
+
+// --- Saved Podcast Episodes Store (IndexedDB v3 + localStorage fallback) ---
+
+function readEpisodesLocalFallback(): SavedPodcastEpisode[] {
+  try {
+    const raw = localStorage.getItem(EPISODES_LOCAL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeEpisodesLocalFallback(episodes: SavedPodcastEpisode[]): void {
+  try {
+    localStorage.setItem(EPISODES_LOCAL_KEY, JSON.stringify(episodes.slice(0, 40)));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export async function listPodcastEpisodes(): Promise<SavedPodcastEpisode[]> {
+  const results: SavedPodcastEpisode[] = [];
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(EPISODES_STORE, "readonly");
+      const store = tx.objectStore(EPISODES_STORE);
+      const req = store.openCursor();
+      req.onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result;
+        if (cursor) {
+          results.push(cursor.value as SavedPodcastEpisode);
+          cursor.continue();
+        } else {
+          resolve();
+        }
+      };
+      req.onerror = () => resolve();
+    });
+  } catch {
+    return readEpisodesLocalFallback().sort(
+      (a, b) => Number(b.isPinned) - Number(a.isPinned) || b.lastPlayedAt.localeCompare(a.lastPlayedAt)
+    );
+  }
+  if (results.length === 0) {
+    const fallback = readEpisodesLocalFallback();
+    if (fallback.length > 0) return fallback;
+  }
+  return results.sort(
+    (a, b) => Number(b.isPinned) - Number(a.isPinned) || b.lastPlayedAt.localeCompare(a.lastPlayedAt)
+  );
+}
+
+export async function getPodcastEpisode(episodeId: string): Promise<SavedPodcastEpisode | null> {
+  try {
+    const db = await openDB();
+    return await new Promise<SavedPodcastEpisode | null>((resolve) => {
+      const tx = db.transaction(EPISODES_STORE, "readonly");
+      const store = tx.objectStore(EPISODES_STORE);
+      const req = store.get(episodeId);
+      req.onsuccess = () => resolve((req.result as SavedPodcastEpisode) || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return readEpisodesLocalFallback().find((ep) => ep.id === episodeId) || null;
+  }
+}
+
+export async function savePodcastEpisode(episode: SavedPodcastEpisode): Promise<SavedPodcastEpisode> {
+  const local = readEpisodesLocalFallback();
+  const nextLocal = [episode, ...local.filter((ep) => ep.id !== episode.id)];
+  writeEpisodesLocalFallback(nextLocal);
+
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(EPISODES_STORE, "readwrite");
+      const store = tx.objectStore(EPISODES_STORE);
+      const req = store.put(episode);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+    });
+  } catch {
+    // localStorage copy saved
+  }
+  return episode;
+}
+
+export async function updatePodcastEpisodeProgress(
+  episodeId: string,
+  progressSeconds: number,
+  durationSeconds: number,
+  completed?: boolean
+): Promise<SavedPodcastEpisode | null> {
+  const existing = await getPodcastEpisode(episodeId);
+  if (!existing) return null;
+  const safeDuration = Math.max(existing.durationSeconds || 0, Math.round(durationSeconds || 0));
+  const safeProgress = Math.max(0, Math.round(progressSeconds || 0));
+  const isDone = Boolean(
+    completed || existing.completed || (safeDuration > 4 && safeProgress >= safeDuration - 2)
+  );
+  const updated: SavedPodcastEpisode = {
+    ...existing,
+    durationSeconds: safeDuration,
+    progressSeconds: isDone ? 0 : safeProgress,
+    completed: isDone,
+    lastPlayedAt: new Date().toISOString(),
+  };
+  await savePodcastEpisode(updated);
+  return updated;
+}
+
+export async function togglePinPodcastEpisode(episodeId: string): Promise<SavedPodcastEpisode | null> {
+  const existing = await getPodcastEpisode(episodeId);
+  if (!existing) return null;
+  const updated: SavedPodcastEpisode = {
+    ...existing,
+    isPinned: !existing.isPinned,
+  };
+  await savePodcastEpisode(updated);
+  return updated;
+}
+
+export async function deletePodcastEpisode(episodeId: string): Promise<void> {
+  const local = readEpisodesLocalFallback();
+  writeEpisodesLocalFallback(local.filter((ep) => ep.id !== episodeId));
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(EPISODES_STORE, "readwrite");
+      const store = tx.objectStore(EPISODES_STORE);
+      const req = store.delete(episodeId);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+    });
+  } catch {
+    // non-fatal
   }
 }
 

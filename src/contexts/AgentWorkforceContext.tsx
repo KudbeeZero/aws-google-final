@@ -10,7 +10,14 @@ import {
   AWS_SIX_PILLARS,
   WORKFORCE_AGENTS,
 } from "../types/workforce";
-import { auth } from "../lib/firebase";
+import {
+  auth,
+  getWorkforceMemoryFromFirestore,
+  saveWorkforceMemoryToFirestore,
+  getAgentHandoffsFromFirestore,
+  saveAgentHandoffToFirestore,
+  resolveAgentHandoffInFirestore,
+} from "../lib/firebase";
 
 const STORAGE_KEY = "cloudmaster_agent_workforce_memory_v1";
 
@@ -95,6 +102,8 @@ export interface CouncilConsultResponse {
   fallback?: boolean;
 }
 
+export type WorkforceSyncStatus = "cloud" | "partial" | "offline";
+
 interface AgentWorkforceContextValue {
   memory: SharedAgentMemoryState;
   activeCertTrack: CertTrack;
@@ -120,6 +129,7 @@ interface AgentWorkforceContextValue {
   consultCouncil: (prompt: string) => Promise<CouncilConsultResponse>;
   isConsulting: boolean;
   isSyncingMemory: boolean;
+  syncStatus: WorkforceSyncStatus;
 }
 
 const AgentWorkforceContext = createContext<AgentWorkforceContextValue | null>(null);
@@ -145,10 +155,13 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
   const [isMeshSheetOpen, setIsMeshSheetOpen] = useState(false);
   const [isConsulting, setIsConsulting] = useState(false);
   const [isSyncingMemory, setIsSyncingMemory] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<WorkforceSyncStatus>("offline");
 
   const lastBubbleShownAtRef = useRef<number>(0);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingHandoffRef = useRef<AgentHandoff | null>(null);
+  const memoryRef = useRef<SharedAgentMemoryState>(memory);
+  memoryRef.current = memory;
 
   // Persist locally on every update (guaranteed offline fallback)
   useEffect(() => {
@@ -157,35 +170,144 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
     } catch {}
   }, [memory]);
 
-  // Load shared memory from PostgreSQL Cloud SQL when authenticated
+  // Dual-DB load & timestamp-based reconciliation (PostgreSQL Cloud SQL + Firestore)
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
-      if (!user) return;
+      if (!user) {
+        setSyncStatus("offline");
+        return;
+      }
       try {
         const token = await user.getIdToken();
-        const res = await fetch("/api/workforce/memory", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.memory) {
-          setMemory((prev) => ({
-            ...prev,
-            activeCertTrack: (data.memory.activeCertTrack === "SAA-C03" ? "SAA-C03" : "CLF-C02") as CertTrack,
-            pillarScores: { ...prev.pillarScores, ...(data.memory.pillarScores || {}) },
-            weakConcepts: Array.isArray(data.memory.weakConcepts) && data.memory.weakConcepts.length > 0
-              ? data.memory.weakConcepts
-              : prev.weakConcepts,
-            recentEvents: Array.isArray(data.memory.recentEvents) && data.memory.recentEvents.length > 0
-              ? data.memory.recentEvents
-              : prev.recentEvents,
-            handoffs: Array.isArray(data.handoffs) && data.handoffs.length > 0 ? data.handoffs : prev.handoffs,
-            bubblePreferences: { ...prev.bubblePreferences, ...(data.memory.bubblePreferences || {}) },
-            lastSyncedAt: data.memory.lastSyncedAt || new Date().toISOString(),
-          }));
+        const [sqlRes, fsMemRes, fsHandoffsRes] = await Promise.allSettled([
+          fetch("/api/workforce/memory", {
+            headers: { Authorization: `Bearer ${token}` },
+          }).then((r) => (r.ok ? r.json() : null)),
+          getWorkforceMemoryFromFirestore(user.uid),
+          getAgentHandoffsFromFirestore(user.uid),
+        ]);
+
+        const sqlData = sqlRes.status === "fulfilled" ? sqlRes.value : null;
+        const sqlOk = Boolean(sqlData && !sqlData.fallback);
+        const fsMem = fsMemRes.status === "fulfilled" ? fsMemRes.value : null;
+        const fsOk = fsMemRes.status === "fulfilled";
+        const fsHandoffs = fsHandoffsRes.status === "fulfilled" ? fsHandoffsRes.value : [];
+
+        setSyncStatus(sqlOk && fsOk ? "cloud" : sqlOk || fsOk ? "partial" : "offline");
+
+        const sqlMem = sqlData?.memory || null;
+        const sqlHandoffs: AgentHandoff[] = Array.isArray(sqlData?.handoffs) ? sqlData.handoffs : [];
+
+        const sqlTs = sqlMem?.lastSyncedAt ? Date.parse(sqlMem.lastSyncedAt) || 0 : 0;
+        const fsTs = fsMem?.updatedAt ? Date.parse(fsMem.updatedAt) || 0 : 0;
+
+        if (!sqlMem && !fsMem && fsHandoffs.length === 0 && sqlHandoffs.length === 0) {
+          return;
         }
+
+        setMemory((prev) => {
+          const prevTs = prev.lastSyncedAt ? Date.parse(prev.lastSyncedAt) || 0 : 0;
+          const primary =
+            fsTs >= sqlTs && fsMem
+              ? {
+                  cert: fsMem.activeCertTrack,
+                  scores: fsMem.pillarScores,
+                  weak: fsMem.weakConcepts,
+                  events: fsMem.recentEvents,
+                  prefs: fsMem.bubblePreferences,
+                  audioCount: fsMem.totalAudioLessonsCompleted,
+                  reactionMs: fsMem.avgReactionMs,
+                  ts: fsMem.updatedAt,
+                }
+              : sqlMem
+              ? {
+                  cert: sqlMem.activeCertTrack,
+                  scores: sqlMem.pillarScores,
+                  weak: sqlMem.weakConcepts,
+                  events: sqlMem.recentEvents,
+                  prefs: sqlMem.bubblePreferences,
+                  audioCount: sqlMem.totalAudioLessonsCompleted,
+                  reactionMs: sqlMem.avgReactionMs,
+                  ts: sqlMem.lastSyncedAt,
+                }
+              : null;
+
+          // Merge events from all sources, deduplicated by id
+          const eventMap = new Map<string, StudyMemoryEvent>();
+          for (const ev of [
+            ...(prev.recentEvents || []),
+            ...(sqlMem?.recentEvents || []),
+            ...(fsMem?.recentEvents || []),
+          ]) {
+            if (ev?.id && !eventMap.has(ev.id)) {
+              eventMap.set(ev.id, ev);
+            }
+          }
+          const mergedEvents = Array.from(eventMap.values())
+            .sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0))
+            .slice(0, 40);
+
+          // Merge handoffs across local, SQL, and Firestore; resolution wins
+          const handoffMap = new Map<string, AgentHandoff>();
+          const insertHandoff = (h: AgentHandoff) => {
+            if (!h?.summary) return;
+            const key = h.summary.trim().toLowerCase();
+            const existing = handoffMap.get(key);
+            if (!existing) {
+              handoffMap.set(key, h);
+            } else {
+              handoffMap.set(key, {
+                ...existing,
+                id: /^\d+$/.test(h.id) ? h.id : existing.id,
+                resolved: existing.resolved || h.resolved,
+              });
+            }
+          };
+          for (const h of [...sqlHandoffs, ...fsHandoffs, ...(prev.handoffs || [])]) {
+            insertHandoff(h);
+          }
+          const mergedHandoffs = Array.from(handoffMap.values())
+            .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+            .slice(0, 20);
+
+          // If local state is strictly newer than both remote sources, keep local pillar scores
+          const usePrimary = primary && Math.max(sqlTs, fsTs) >= prevTs;
+
+          return {
+            ...prev,
+            activeCertTrack: (usePrimary && primary?.cert === "SAA-C03"
+              ? "SAA-C03"
+              : usePrimary && primary?.cert === "CLF-C02"
+              ? "CLF-C02"
+              : prev.activeCertTrack) as CertTrack,
+            pillarScores:
+              usePrimary && primary?.scores
+                ? { ...prev.pillarScores, ...primary.scores }
+                : prev.pillarScores,
+            weakConcepts:
+              usePrimary && Array.isArray(primary?.weak) && primary.weak.length > 0
+                ? primary.weak
+                : Array.from(new Set([...(prev.weakConcepts || []), ...(primary?.weak || [])])).slice(0, 20),
+            recentEvents: mergedEvents.length > 0 ? mergedEvents : prev.recentEvents,
+            handoffs: mergedHandoffs.length > 0 ? mergedHandoffs : prev.handoffs,
+            bubblePreferences:
+              usePrimary && primary?.prefs
+                ? { ...prev.bubblePreferences, ...primary.prefs }
+                : prev.bubblePreferences,
+            totalAudioLessonsCompleted: Math.max(
+              prev.totalAudioLessonsCompleted || 0,
+              Number(sqlMem?.totalAudioLessonsCompleted) || 0,
+              Number(fsMem?.totalAudioLessonsCompleted) || 0
+            ),
+            avgReactionMs:
+              usePrimary && typeof primary?.reactionMs === "number" && primary.reactionMs > 0
+                ? primary.reactionMs
+                : prev.avgReactionMs,
+            lastSyncedAt: primary?.ts || prev.lastSyncedAt || new Date().toISOString(),
+          };
+        });
       } catch {
-        // Offline local fallback remains authoritative
+        setSyncStatus("offline");
       }
     });
     return () => unsubscribe();
@@ -197,40 +319,69 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
 
     syncTimerRef.current = setTimeout(async () => {
       const user = auth.currentUser;
-      if (!user) return;
+      if (!user) {
+        setSyncStatus("offline");
+        return;
+      }
       try {
         setIsSyncingMemory(true);
         const token = await user.getIdToken();
         const handoffToSend = pendingHandoffRef.current;
         pendingHandoffRef.current = null;
 
-        const res = await fetch("/api/workforce/memory", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            activeCertTrack: nextMem.activeCertTrack,
-            pillarScores: nextMem.pillarScores,
-            weakConcepts: nextMem.weakConcepts,
-            recentEvents: nextMem.recentEvents.slice(0, 30),
-            bubblePreferences: nextMem.bubblePreferences,
-            newHandoff: handoffToSend || undefined,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.syncedAt) {
-            setMemory((curr) => ({ ...curr, lastSyncedAt: data.syncedAt }));
-          }
-        }
+        const [sqlRes, fsRes] = await Promise.allSettled([
+          fetch("/api/workforce/memory", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              activeCertTrack: nextMem.activeCertTrack,
+              pillarScores: nextMem.pillarScores,
+              weakConcepts: nextMem.weakConcepts,
+              recentEvents: nextMem.recentEvents.slice(0, 30),
+              bubblePreferences: nextMem.bubblePreferences,
+              totalAudioLessonsCompleted: nextMem.totalAudioLessonsCompleted,
+              avgReactionMs: nextMem.avgReactionMs,
+              newHandoff: handoffToSend || undefined,
+            }),
+          }).then((r) => (r.ok ? r.json() : null)),
+          (async () => {
+            const fsTs = await saveWorkforceMemoryToFirestore(user.uid, nextMem);
+            if (handoffToSend) {
+              await saveAgentHandoffToFirestore(user.uid, handoffToSend);
+            }
+            return fsTs;
+          })(),
+        ]);
+
+        const sqlData = sqlRes.status === "fulfilled" ? sqlRes.value : null;
+        const sqlOk = Boolean(sqlData?.saved);
+        const fsOk = fsRes.status === "fulfilled";
+        setSyncStatus(sqlOk && fsOk ? "cloud" : sqlOk || fsOk ? "partial" : "offline");
+
+        const syncedAt =
+          sqlData?.syncedAt ||
+          (fsRes.status === "fulfilled" ? fsRes.value : null) ||
+          new Date().toISOString();
+
+        setMemory((curr) => ({
+          ...curr,
+          handoffs:
+            handoffToSend && sqlData?.savedHandoffId
+              ? curr.handoffs.map((h) =>
+                  h.id === handoffToSend.id ? { ...h, id: sqlData.savedHandoffId } : h
+                )
+              : curr.handoffs,
+          lastSyncedAt: syncedAt,
+        }));
       } catch {
-        // Offline local persistence already succeeded
+        setSyncStatus("offline");
       } finally {
         setIsSyncingMemory(false);
       }
-    }, 1200);
+    }, 1000);
   }, []);
 
   const setActiveCertTrack = useCallback(
@@ -454,6 +605,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
 
   const resolveHandoff = useCallback(
     (handoffId: string) => {
+      const matched = memoryRef.current.handoffs.find((h) => h.id === handoffId);
       setMemory((prev) => {
         const next: SharedAgentMemoryState = {
           ...prev,
@@ -462,6 +614,26 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
         scheduleCloudSync(next);
         return next;
       });
+
+      const user = auth.currentUser;
+      if (user) {
+        user
+          .getIdToken()
+          .then((token) =>
+            Promise.allSettled([
+              fetch(`/api/workforce/handoffs/${encodeURIComponent(handoffId)}/resolve`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ summary: matched?.summary || "" }),
+              }),
+              resolveAgentHandoffInFirestore(user.uid, handoffId),
+            ])
+          )
+          .catch(() => {});
+      }
     },
     [scheduleCloudSync]
   );
@@ -470,16 +642,25 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
     async (prompt: string): Promise<CouncilConsultResponse> => {
       setIsConsulting(true);
       try {
+        const currentMem = memoryRef.current;
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (auth.currentUser) {
+          try {
+            const token = await auth.currentUser.getIdToken();
+            if (token) headers.Authorization = `Bearer ${token}`;
+          } catch {}
+        }
+
         const res = await fetch("/api/workforce/consult", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             prompt,
-            certTrack: memory.activeCertTrack,
+            certTrack: currentMem.activeCertTrack,
             sharedContext: {
-              pillarScores: memory.pillarScores,
-              weakConcepts: memory.weakConcepts.slice(0, 6),
-              recentEvents: memory.recentEvents.slice(0, 5),
+              pillarScores: currentMem.pillarScores,
+              weakConcepts: currentMem.weakConcepts.slice(0, 6),
+              recentEvents: currentMem.recentEvents.slice(0, 5),
             },
           }),
         });
@@ -501,11 +682,11 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
         };
 
         const newHandoff: AgentHandoff = {
-          id: `ho-consult-${Date.now()}`,
+          id: data.handoffId ? String(data.handoffId) : `ho-consult-${Date.now()}`,
           fromAgent: leadAgent,
           toAgent: handoffToAgent,
           pillar,
-          certTrack: memory.activeCertTrack,
+          certTrack: currentMem.activeCertTrack,
           summary: result.handoffSummary,
           recommendedTab: result.recommendedTab,
           resolved: false,
@@ -517,9 +698,14 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
             ...prev,
             handoffs: [newHandoff, ...prev.handoffs].slice(0, 20),
           };
-          scheduleCloudSync(next, newHandoff);
+          // If server already persisted the Cloud SQL handoff row, sync memory + Firestore without duplicate SQL insert
+          scheduleCloudSync(next, data.handoffId ? undefined : newHandoff);
           return next;
         });
+
+        if (data.handoffId && auth.currentUser) {
+          saveAgentHandoffToFirestore(auth.currentUser.uid, newHandoff).catch(() => {});
+        }
 
         lastBubbleShownAtRef.current = Date.now();
         setActiveBubble({
@@ -527,7 +713,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
           agentId: leadAgent,
           handoffFromAgent: handoffToAgent,
           pillar,
-          certTrack: memory.activeCertTrack,
+          certTrack: currentMem.activeCertTrack,
           headline: result.headline,
           message: result.councilAnswer.slice(0, 190),
           audioScript: result.audioScript,
@@ -541,7 +727,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
         setIsConsulting(false);
       }
     },
-    [memory, scheduleCloudSync]
+    [scheduleCloudSync]
   );
 
   return (
@@ -562,6 +748,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
         consultCouncil,
         isConsulting,
         isSyncingMemory,
+        syncStatus,
       }}
     >
       {children}

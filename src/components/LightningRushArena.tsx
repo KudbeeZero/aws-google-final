@@ -42,6 +42,7 @@ import {
   LootItem, 
   RARITY_COLORS 
 } from "../services/gamificationService";
+import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 
 interface Question {
   id: string;
@@ -160,6 +161,7 @@ export const LightningRushArena: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"rush" | "loot" | "inventory" | "quests" | "metrics">("rush");
   const [openedCrateResult, setOpenedCrateResult] = useState<{ crate: LootCrate; rewards: LootItem[]; xpEarned: number } | null>(null);
   const [dailyClaimStatus, setDailyClaimStatus] = useState<string | null>(null);
+  const { dispatchStudyEvent } = useAgentWorkforce();
 
   // Subscribe to gamification state changes across app
   useEffect(() => {
@@ -296,6 +298,13 @@ export const LightningRushArena: React.FC = () => {
     }
 
     setQuestionsAnsweredCount((prev) => prev + 1);
+    dispatchStudyEvent({
+      sourceTab: "arena",
+      domainId: q.category,
+      topic: `${q.category}: ${q.options[q.correctIndex]}`,
+      outcome: correct ? "correct" : "incorrect",
+      reactionMs: reactionTime,
+    });
 
     setTimeout(() => {
       setSelectedAnswer(null);
@@ -319,7 +328,7 @@ export const LightningRushArena: React.FC = () => {
       const outcome = openLootCrate(crateId);
       setOpenedCrateResult(outcome);
     } catch (err: any) {
-      alert(err.message || "Failed to open crate.");
+      setDailyClaimStatus(err?.message || "Failed to open crate.");
     }
   };
 

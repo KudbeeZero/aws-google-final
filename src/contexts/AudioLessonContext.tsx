@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useRef,
   useCallback,
+  useMemo,
 } from "react";
 import {
   getCachedAudioBlob,
@@ -18,11 +19,31 @@ import {
   deleteCachedLesson,
   clearAudioCache,
   getCacheStats,
+  getCacheKey,
+  listPodcastEpisodes,
+  savePodcastEpisode,
+  updatePodcastEpisodeProgress,
+  togglePinPodcastEpisode,
+  deletePodcastEpisode,
+  base64ToBlob,
   CachedAudioRecord,
   PersistentLessonResume,
+  SavedPodcastEpisode,
+  PodcastTurn,
 } from "../services/audioCacheService";
 import { ambientAudioEngine, AmbientSoundscapeMode } from "../services/ambientAudioService";
 import { triggerHaptic } from "../utils/haptics";
+import { useAgentWorkforce, inferPillarFromDomainOrTopic } from "./AgentWorkforceContext";
+import {
+  auth,
+  getPodcastEpisodesFromFirestore,
+  savePodcastEpisodeToFirestore,
+  deletePodcastEpisodeInFirestore,
+} from "../lib/firebase";
+import podcastShowCover from "../assets/images/podcast_show_cover_1795913390544.jpg";
+import tourGuideCover from "../assets/images/tour_guide_cover_1795913391071.jpg";
+
+export { podcastShowCover, tourGuideCover };
 
 export interface ElevenLabsVoiceOption {
   id: string;
@@ -44,6 +65,86 @@ export const ELEVENLABS_VOICES: ElevenLabsVoiceOption[] = [
   { id: "JBFqnCBsd6RMkjVDRZzb", geminiVoice: "Fenrir", name: "George", role: "Principal Fellow", style: "Articulate & Experienced" },
 ];
 
+export interface TourStop {
+  id: string;
+  step: number;
+  title: string;
+  subtitle: string;
+  duration: string;
+  tabKey: string;
+  tourTargetKey: "dashboard" | "blueprint-lesson" | "professor" | "simulator" | "agents";
+  isConfidenceHub?: boolean;
+  script: string;
+}
+
+export const TOUR_STOPS: TourStop[] = [
+  {
+    id: "ai-tour-stop-1",
+    step: 1,
+    title: "Welcome & Command Dashboard",
+    subtitle: "Live Mastery Rings & Daily Study Goal",
+    duration: "0:35",
+    tabKey: "dashboard",
+    tourTargetKey: "dashboard",
+    script:
+      "Welcome to CloudMaster, your studio-grade companion for the AWS Certified Cloud Practitioner exam. Right here on your Command Dashboard, Recharts tracks your domain mastery, quiz accuracy, and daily study rhythm in real time. Every flashcard, simulation, and audio lesson syncs across Firestore and Cloud SQL so you always know exactly where to focus next.",
+  },
+  {
+    id: "ai-tour-stop-2",
+    step: 2,
+    title: "CLF-C02 Blueprint Masterclass",
+    subtitle: "6 Interactive Chapters with Offline Caching",
+    duration: "0:40",
+    tabKey: "blueprint-lesson",
+    tourTargetKey: "blueprint-lesson",
+    script:
+      "Next stop is the Blueprint Masterclass. Instead of memorizing two hundred disconnected AWS acronyms, you learn AWS like a digital skyscraper, moving from Availability Zones and Well-Architected pillars to Security, Pricing, and FinOps. Tap Listen on any chapter to play studio neural audio, or save the entire deck offline for your commute.",
+  },
+  {
+    id: "ai-tour-stop-3",
+    step: 3,
+    title: "Professor Cloud AI Tutor Studio",
+    subtitle: "Streaming Socratic Coaching & Auto-Speak",
+    duration: "0:40",
+    tabKey: "professor",
+    tourTargetKey: "professor",
+    script:
+      "Step three is Professor Cloud, your adaptive Socratic AI mentor powered by Gemini 4. It automatically inspects your weakest AWS domain, streams clear analogies and architecture whiteboards live, and quizzes you with active-recall checkpoints. Turn on Auto-Speak to study hands-free with your headphones.",
+  },
+  {
+    id: "ai-tour-stop-4",
+    step: 4,
+    title: "Exam Simulator & Distractor Vault",
+    subtitle: "Beat Sneaky CLF-C02 Keyword Traps",
+    duration: "0:35",
+    tabKey: "simulator",
+    tourTargetKey: "simulator",
+    script:
+      "Now let's sharpen your exam instincts. In the Exam Simulator and Distractor Vault, you drill real-world AWS scenarios designed to expose common traps—like Security Groups versus Network ACLs, or AWS Budgets versus Cost Explorer—building instant pattern recognition before test day.",
+  },
+  {
+    id: "ai-tour-stop-5",
+    step: 5,
+    title: "Cross-Aware AI Workforce & Confidence Hub",
+    subtitle: "6-Pillar Agent Mesh & 700-Point Predictor",
+    duration: "0:38",
+    tabKey: "dashboard",
+    tourTargetKey: "agents",
+    isConfidenceHub: true,
+    script:
+      "Finally, your Cross-Aware AI Agent Workforce links all seven specialist coaches across your study modules, while the Confidence Hub projects your scaled score against AWS's official seven-hundred passing mark. Walk into exam day knowing you are ready to pass.",
+  },
+];
+
+export interface TranscriptSegment {
+  id: string;
+  index: number;
+  speaker: "Alex" | "Maya" | "Narrator" | "Professor Cloud";
+  text: string;
+  startRatio: number;
+  endRatio: number;
+}
+
 export interface AudioLessonItem {
   id: string;
   title: string;
@@ -51,6 +152,12 @@ export interface AudioLessonItem {
   text: string;
   domainId?: string;
   subtitle?: string;
+  turns?: PodcastTurn[];
+  episodeId?: string;
+  artworkSrc?: string;
+  lengthPreset?: "brief" | "deep";
+  pillar?: string;
+  tag?: string;
 }
 
 export type AudioPlaybackSource =
@@ -71,6 +178,20 @@ export interface ElevenLabsServerStatus {
   cliInstalled: boolean;
   cachedClips: number;
   totalCacheBytes: number;
+}
+
+export interface TourNavigationHandlers {
+  onNavigateToTab: (tabKey: string) => void;
+  onOpenConfidenceHub: () => void;
+  onCloseConfidenceHub?: () => void;
+}
+
+export interface TourControllerState {
+  active: boolean;
+  spotlightVisible: boolean;
+  stopIndex: number;
+  totalStops: number;
+  currentStop: TourStop | null;
 }
 
 interface AudioLessonContextValue {
@@ -94,25 +215,50 @@ interface AudioLessonContextValue {
   listenedLessonIds: string[];
   resumableLesson: PersistentLessonResume | null;
   cachedLessons: Omit<CachedAudioRecord, "audioBase64">[];
+  savedEpisodes: SavedPodcastEpisode[];
   cacheStats: { count: number; sizeBytes: number };
   serverStatus: ElevenLabsServerStatus | null;
   isDrawerOpen: boolean;
   isTourModalOpen: boolean;
   isPlayerDismissed: boolean;
   precacheProgress: { active: boolean; done: number; total: number; label: string } | null;
+  transcriptSegments: TranscriptSegment[];
+  activeSegmentIndex: number;
+  tourState: TourControllerState;
   setIsDrawerOpen: (open: boolean) => void;
   setIsTourModalOpen: (open: boolean) => void;
   setIsPlayerDismissed: (dismissed: boolean) => void;
   playLesson: (lesson: AudioLessonItem, options?: { startTime?: number; toggleIfSame?: boolean }) => Promise<void>;
-  playAudioBlob: (lesson: AudioLessonItem, blob: Blob, sourceLabel?: AudioPlaybackSource) => Promise<void>;
+  playAudioBlob: (lesson: AudioLessonItem, blob: Blob, sourceLabel?: AudioPlaybackSource, startTime?: number) => Promise<void>;
   playCachedRecord: (record: { key: string; title: string; module: string; text?: string; textPreview?: string; domainId?: string; lessonId?: string }) => Promise<void>;
   playQueue: (lessons: AudioLessonItem[], startIndex?: number) => Promise<void>;
+  enqueueLesson: (lesson: AudioLessonItem) => void;
+  playNextLesson: (lesson: AudioLessonItem) => void;
+  removeFromQueue: (index: number) => void;
+  reorderQueue: (fromIdx: number, toIdx: number) => void;
+  saveAndPlayPodcastEpisode: (input: {
+    title: string;
+    topic: string;
+    pillar: string;
+    tag?: string;
+    lengthPreset: "brief" | "deep";
+    turns: PodcastTurn[];
+    audioBase64: string;
+    mimeType?: string;
+    durationSeconds?: number;
+    engine?: string;
+  }) => Promise<SavedPodcastEpisode>;
+  playSavedEpisode: (episode: SavedPodcastEpisode, options?: { restart?: boolean }) => Promise<void>;
+  togglePinEpisode: (episodeId: string) => Promise<void>;
+  deleteEpisode: (episodeId: string) => Promise<void>;
+  refreshEpisodes: () => Promise<void>;
   previewVoice: (voiceId: string) => Promise<void>;
   resumeLastLesson: () => Promise<void>;
   togglePlayPause: () => void;
   pauseAudio: () => void;
   stopAudio: () => void;
   seekTo: (seconds: number) => void;
+  seekToSegment: (segmentIndex: number) => void;
   skipBy: (deltaSeconds: number) => void;
   skipNext: () => void;
   skipPrev: () => void;
@@ -128,7 +274,16 @@ interface AudioLessonContextValue {
   removeCachedLesson: (cacheKey: string) => Promise<void>;
   clearAllAudioCache: () => Promise<void>;
   refreshAudioLibrary: () => Promise<void>;
+  registerTourNavigation: (handlers: TourNavigationHandlers) => void;
+  startSpotlightTour: (startIndex?: number) => Promise<void>;
+  nextTourStop: () => Promise<void>;
+  prevTourStop: () => Promise<void>;
+  jumpToTourStop: (index: number) => Promise<void>;
+  expandTourStudio: () => void;
+  exitSpotlightTour: () => void;
 }
+
+const QUEUE_STORAGE_KEY = "aws_clf_c02_audio_queue_v1";
 
 const AudioLessonContext = createContext<AudioLessonContextValue | null>(null);
 
@@ -140,7 +295,64 @@ export function cleanTextForSpeech(raw: string): string {
     .trim();
 }
 
+function buildTranscriptSegments(lesson: AudioLessonItem | null): TranscriptSegment[] {
+  if (!lesson) return [];
+  if (Array.isArray(lesson.turns) && lesson.turns.length > 0) {
+    const weights = lesson.turns.map((t) => Math.max(4, t.text.split(/\s+/).length));
+    const total = weights.reduce((s, w) => s + w, 0) || 1;
+    let cursor = 0;
+    return lesson.turns.map((turn, idx) => {
+      const computedStart = cursor / total;
+      cursor += weights[idx];
+      const computedEnd = idx === lesson.turns!.length - 1 ? 1 : cursor / total;
+      return {
+        id: `${lesson.id}-turn-${idx}`,
+        index: idx,
+        speaker: turn.speaker,
+        text: turn.text,
+        startRatio: typeof turn.startRatio === "number" ? turn.startRatio : computedStart,
+        endRatio: typeof turn.endRatio === "number" ? turn.endRatio : computedEnd,
+      };
+    });
+  }
+
+  const cleaned = cleanTextForSpeech(lesson.text || "");
+  if (!cleaned) return [];
+  const rawSentences = cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const sentences = rawSentences.length > 0 ? rawSentences : [cleaned];
+  const weights = sentences.map((s) => Math.max(4, s.split(/\s+/).length));
+  const total = weights.reduce((s, w) => s + w, 0) || 1;
+  let cursor = 0;
+
+  return sentences.map((sentence, idx) => {
+    const startRatio = cursor / total;
+    cursor += weights[idx];
+    const endRatio = idx === sentences.length - 1 ? 1 : cursor / total;
+    return {
+      id: `${lesson.id}-seg-${idx}`,
+      index: idx,
+      speaker: "Narrator",
+      text: sentence,
+      startRatio,
+      endRatio,
+    };
+  });
+}
+
+function inferDefaultArtwork(lesson: AudioLessonItem | null): string {
+  if (!lesson) return podcastShowCover;
+  if (lesson.artworkSrc) return lesson.artworkSrc;
+  if (lesson.id.startsWith("ai-tour-stop") || lesson.module.toLowerCase().includes("tour")) {
+    return tourGuideCover;
+  }
+  return podcastShowCover;
+}
+
 export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { dispatchStudyEvent } = useAgentWorkforce();
   const initialMemory = getAudioMemorySync();
 
   const [currentLesson, setCurrentLesson] = useState<AudioLessonItem | null>(
@@ -152,11 +364,19 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
           text: initialMemory.lastLesson.text,
           domainId: initialMemory.lastLesson.domainId,
           subtitle: initialMemory.lastLesson.subtitle,
+          artworkSrc: initialMemory.lastLesson.id.startsWith("ai-tour-stop") ? tourGuideCover : podcastShowCover,
         }
       : null
   );
-  const [queue, setQueue] = useState<AudioLessonItem[]>(
-    initialMemory.lastLesson
+  const [queue, setQueue] = useState<AudioLessonItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return initialMemory.lastLesson
       ? [
           {
             id: initialMemory.lastLesson.id,
@@ -167,8 +387,8 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
             subtitle: initialMemory.lastLesson.subtitle,
           },
         ]
-      : []
-  );
+      : [];
+  });
   const [queueIndex, setQueueIndex] = useState<number>(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -191,6 +411,7 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [resumableLesson, setResumableLesson] = useState<PersistentLessonResume | null>(initialMemory.lastLesson);
 
   const [cachedLessons, setCachedLessons] = useState<Omit<CachedAudioRecord, "audioBase64">[]>([]);
+  const [savedEpisodes, setSavedEpisodes] = useState<SavedPodcastEpisode[]>([]);
   const [cacheStats, setCacheStats] = useState<{ count: number; sizeBytes: number }>({ count: 0, sizeBytes: 0 });
   const [serverStatus, setServerStatus] = useState<ElevenLabsServerStatus | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -203,10 +424,22 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     label: string;
   } | null>(null);
 
+  // Interactive Spotlight App Tour State
+  const [tourState, setTourState] = useState<TourControllerState>({
+    active: false,
+    spotlightVisible: false,
+    stopIndex: 0,
+    totalStops: TOUR_STOPS.length,
+    currentStop: null,
+  });
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
   const lastMemoryPersistRef = useRef<number>(0);
+  const lastEpisodePersistRef = useRef<number>(0);
+  const lastCompletedAudioDispatchRef = useRef<string | null>(null);
+  const tourNavRef = useRef<TourNavigationHandlers | null>(null);
 
   const stateRef = useRef({
     currentLesson,
@@ -220,6 +453,7 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     listenedLessonIds,
     currentTime,
     duration,
+    tourState,
   });
   stateRef.current = {
     currentLesson,
@@ -233,7 +467,67 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     listenedLessonIds,
     currentTime,
     duration,
+    tourState,
   };
+
+  // Persist Up Next queue locally
+  useEffect(() => {
+    try {
+      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue.slice(0, 30)));
+    } catch {}
+  }, [queue]);
+
+  const refreshEpisodes = useCallback(async () => {
+    const localList = await listPodcastEpisodes();
+    setSavedEpisodes(localList);
+
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      try {
+        const cloudDocs = await getPodcastEpisodesFromFirestore(uid);
+        if (cloudDocs && cloudDocs.length > 0) {
+          const map = new Map<string, SavedPodcastEpisode>();
+          localList.forEach((ep) => map.set(ep.id, ep));
+          for (const cd of cloudDocs) {
+            const existing = map.get(cd.id);
+            if (!existing || cd.lastPlayedAt > existing.lastPlayedAt) {
+              const mergedEp: SavedPodcastEpisode = {
+                id: cd.id,
+                title: cd.title,
+                topic: cd.topic,
+                pillar: cd.pillar || inferPillarFromDomainOrTopic(undefined, cd.topic),
+                tag: cd.tag,
+                lengthPreset: cd.lengthPreset === "deep" ? "deep" : "brief",
+                turns: Array.isArray(cd.turns) && cd.turns.length > 0
+                  ? cd.turns.map((t, idx) => ({
+                      speaker: t.speaker === "Maya" ? "Maya" : "Alex",
+                      text: t.text,
+                      startRatio: typeof t.startRatio === "number" ? t.startRatio : idx / Math.max(1, cd.turns!.length),
+                      endRatio: typeof t.endRatio === "number" ? t.endRatio : (idx + 1) / Math.max(1, cd.turns!.length),
+                    }))
+                  : existing?.turns || [],
+                audioCacheKey: cd.audioCacheKey || existing?.audioCacheKey || "",
+                durationSeconds: cd.durationSeconds || existing?.durationSeconds || 0,
+                progressSeconds: cd.progressSeconds ?? existing?.progressSeconds ?? 0,
+                completed: Boolean(cd.completed || existing?.completed),
+                isPinned: Boolean(cd.isPinned || existing?.isPinned),
+                createdAt: cd.createdAt || existing?.createdAt || new Date().toISOString(),
+                lastPlayedAt: cd.lastPlayedAt || existing?.lastPlayedAt || new Date().toISOString(),
+              };
+              map.set(cd.id, mergedEp);
+              savePodcastEpisode(mergedEp);
+            }
+          }
+          const sorted = Array.from(map.values()).sort(
+            (a, b) => Number(b.isPinned) - Number(a.isPinned) || b.lastPlayedAt.localeCompare(a.lastPlayedAt)
+          );
+          setSavedEpisodes(sorted);
+        }
+      } catch {
+        // non-fatal Firestore read skip
+      }
+    }
+  }, []);
 
   const refreshAudioLibrary = useCallback(async () => {
     const [list, stats] = await Promise.all([listCachedLessons(), getCacheStats()]);
@@ -270,6 +564,7 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
             text: mem.lastLesson!.text,
             domainId: mem.lastLesson!.domainId,
             subtitle: mem.lastLesson!.subtitle,
+            artworkSrc: mem.lastLesson!.id.startsWith("ai-tour-stop") ? tourGuideCover : podcastShowCover,
           }
         );
         setCurrentTime((prev) => prev || mem.lastLesson!.currentTime || 0);
@@ -277,10 +572,19 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     });
     refreshAudioLibrary();
+    refreshEpisodes();
+
+    const unsub = auth.onAuthStateChanged((user) => {
+      if (user && mounted) {
+        refreshEpisodes();
+      }
+    });
+
     return () => {
       mounted = false;
+      unsub();
     };
-  }, [refreshAudioLibrary]);
+  }, [refreshAudioLibrary, refreshEpisodes]);
 
   const cleanupCurrentAudio = useCallback(() => {
     if (fallbackTimerRef.current !== null) {
@@ -348,31 +652,79 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
       setResumableLesson(snapshot);
       saveAudioMemoryState({ lastLesson: snapshot });
+
+      // Update saved podcast episode progress periodically
+      if (lesson.episodeId && (force || now - lastEpisodePersistRef.current > 3500)) {
+        lastEpisodePersistRef.current = now;
+        updatePodcastEpisodeProgress(lesson.episodeId, posSeconds, totalSeconds, false).then((updated) => {
+          if (updated) {
+            setSavedEpisodes((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+            if (force && auth.currentUser?.uid) {
+              savePodcastEpisodeToFirestore(auth.currentUser.uid, updated).catch(() => {});
+            }
+          }
+        });
+      }
     },
     []
   );
 
-  const markLessonCompletedInMemory = useCallback((lessonId: string) => {
-    setListenedLessonIds((prev) => {
-      if (prev.includes(lessonId)) return prev;
-      const next = [lessonId, ...prev].slice(0, 500);
-      saveAudioMemoryState({ listenedLessonIds: next });
-      return next;
-    });
-  }, []);
+  const emitAudioCompletedEvent = useCallback(
+    (lesson: AudioLessonItem, totalSeconds: number) => {
+      const dedupeKey = `${lesson.id}:${Math.floor(Date.now() / 4000)}`;
+      if (lastCompletedAudioDispatchRef.current === dedupeKey) return;
+      lastCompletedAudioDispatchRef.current = dedupeKey;
+
+      dispatchStudyEvent({
+        sourceTab: "audio-studio",
+        pillar: (lesson.pillar as any) || inferPillarFromDomainOrTopic(lesson.domainId, lesson.title),
+        domainId: lesson.domainId,
+        topic: lesson.title,
+        outcome: "audio",
+      });
+
+      if (lesson.episodeId) {
+        updatePodcastEpisodeProgress(lesson.episodeId, totalSeconds, totalSeconds, true).then((updated) => {
+          if (updated) {
+            setSavedEpisodes((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+            if (auth.currentUser?.uid) {
+              savePodcastEpisodeToFirestore(auth.currentUser.uid, updated).catch(() => {});
+            }
+          }
+        });
+      }
+    },
+    [dispatchStudyEvent]
+  );
+
+  const markLessonCompletedInMemory = useCallback(
+    (lesson: AudioLessonItem, totalSeconds = 0) => {
+      setListenedLessonIds((prev) => {
+        if (prev.includes(lesson.id)) return prev;
+        const next = [lesson.id, ...prev].slice(0, 500);
+        saveAudioMemoryState({ listenedLessonIds: next });
+        return next;
+      });
+      emitAudioCompletedEvent(lesson, totalSeconds);
+    },
+    [emitAudioCompletedEvent]
+  );
 
   const updateMediaSession = useCallback(
     (lesson: AudioLessonItem, playing: boolean, cur = 0, dur = 0) => {
       if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
       try {
         const activeVoice = ELEVENLABS_VOICES.find((v) => v.id === stateRef.current.voiceId);
+        const artSrc = inferDefaultArtwork(lesson);
         navigator.mediaSession.metadata = new MediaMetadata({
           title: lesson.title,
-          artist: `${activeVoice?.name || "CloudMaster"} · Google Gemini 3.8 Neural Studio`,
+          artist: lesson.turns?.length
+            ? "Alex & Maya · CloudMaster Dual-Host Studio"
+            : `${activeVoice?.name || "CloudMaster"} · Google Gemini 3.8 Neural Studio`,
           album: lesson.module,
           artwork: [
+            { src: artSrc, sizes: "512x512", type: "image/jpeg" },
             { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
-            { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png" },
           ],
         });
         navigator.mediaSession.playbackState = playing ? "playing" : "paused";
@@ -389,6 +741,33 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     },
     []
   );
+
+  const navigateForTourStop = useCallback((stop: TourStop) => {
+    const nav = tourNavRef.current;
+    if (!nav) return;
+    if (stop.isConfidenceHub) {
+      nav.onNavigateToTab(stop.tabKey);
+      nav.onOpenConfidenceHub();
+    } else {
+      nav.onCloseConfidenceHub?.();
+      nav.onNavigateToTab(stop.tabKey);
+    }
+  }, []);
+
+  // Automatically keep tourState stopIndex and screen navigation in sync when tour stops play/auto-advance
+  useEffect(() => {
+    if (!tourState.active || !currentLesson) return;
+    const matchedIdx = TOUR_STOPS.findIndex((s) => s.id === currentLesson.id);
+    if (matchedIdx !== -1 && matchedIdx !== tourState.stopIndex) {
+      const stop = TOUR_STOPS[matchedIdx];
+      setTourState((prev) => ({
+        ...prev,
+        stopIndex: matchedIdx,
+        currentStop: stop,
+      }));
+      navigateForTourStop(stop);
+    }
+  }, [currentLesson, tourState.active, tourState.stopIndex, navigateForTourStop]);
 
   const playWithSpeechFallback = useCallback(
     (lesson: AudioLessonItem, cleanedText: string, onAdvance: () => void) => {
@@ -432,7 +811,7 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
         setCurrentTime(estimatedSeconds);
         setIsPlaying(false);
-        markLessonCompletedInMemory(lesson.id);
+        markLessonCompletedInMemory(lesson, estimatedSeconds);
         persistResumeSnapshot(lesson, 0, estimatedSeconds, true);
         onAdvance();
       };
@@ -506,7 +885,7 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setIsPlaying(false);
         const dur = isFinite(audio.duration) ? audio.duration : 0;
         setCurrentTime(dur);
-        markLessonCompletedInMemory(lesson.id);
+        markLessonCompletedInMemory(lesson, dur);
         persistResumeSnapshot(lesson, 0, dur, true);
         onAdvance();
       };
@@ -529,21 +908,27 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     async (lesson: AudioLessonItem, startTime = 0, activeQueue?: AudioLessonItem[], activeIdx?: number) => {
       cleanupCurrentAudio();
       setIsPlayerDismissed(false);
-      setCurrentLesson(lesson);
+      const enrichedLesson: AudioLessonItem = {
+        ...lesson,
+        artworkSrc: lesson.artworkSrc || inferDefaultArtwork(lesson),
+      };
+      setCurrentLesson(enrichedLesson);
       if (activeQueue) setQueue(activeQueue);
       if (typeof activeIdx === "number") setQueueIndex(activeIdx);
 
-      const cleanedText = cleanTextForSpeech(lesson.text);
+      const cleanedText = cleanTextForSpeech(enrichedLesson.text);
       if (!cleanedText) return;
 
       setIsLoading(true);
       const targetVoice = stateRef.current.voiceId;
 
       const handleAutoAdvance = () => {
-        const { autoPlayNext: auto, queue: q, queueIndex: idx } = stateRef.current;
+        const { autoPlayNext: auto, queue: q, queueIndex: idx, tourState: tState } = stateRef.current;
         if (auto && q.length > 1 && idx + 1 < q.length) {
           const nextIdx = idx + 1;
           playInternalLesson(q[nextIdx], 0, q, nextIdx);
+        } else if (tState.active && idx + 1 >= q.length) {
+          setTourState((prev) => ({ ...prev, spotlightVisible: prev.spotlightVisible }));
         }
       };
 
@@ -555,7 +940,7 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (blob) {
           touchCachedAudioPlayed(cleanedText, targetVoice);
         } else {
-          // 2. Fetch via Unified Neural Audio Proxy (Google Gemini 3.8 Neural HD / ElevenLabs + Cloudflare Edge headers)
+          // 2. Fetch via Unified Neural Audio Proxy
           const response = await fetch("/api/audio/tts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -574,10 +959,10 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
           source = engineHeader.includes("elevenlabs") ? "elevenlabs-api" : "gemini-neural";
 
           saveCachedAudioBlob(cleanedText, targetVoice, blob, {
-            lessonId: lesson.id,
-            title: lesson.title,
-            module: lesson.module,
-            domainId: lesson.domainId,
+            lessonId: enrichedLesson.id,
+            title: enrichedLesson.title,
+            module: enrichedLesson.module,
+            domainId: enrichedLesson.domainId,
             mimeType: blob.type || (source === "gemini-neural" ? "audio/wav" : "audio/mpeg"),
             engine: engineHeader || source,
           }).then(() => {
@@ -585,42 +970,261 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
           });
         }
 
-        await attachAndPlayBlob(lesson, blob, source, startTime, handleAutoAdvance, cleanedText);
+        await attachAndPlayBlob(enrichedLesson, blob, source, startTime, handleAutoAdvance, cleanedText);
       } catch {
-        playWithSpeechFallback(lesson, cleanedText, handleAutoAdvance);
+        playWithSpeechFallback(enrichedLesson, cleanedText, handleAutoAdvance);
       }
     },
     [attachAndPlayBlob, cleanupCurrentAudio, playWithSpeechFallback, refreshAudioLibrary]
   );
 
   const playAudioBlob = useCallback(
-    async (lesson: AudioLessonItem, blob: Blob, sourceLabel: AudioPlaybackSource = "gemini-podcast") => {
+    async (
+      lesson: AudioLessonItem,
+      blob: Blob,
+      sourceLabel: AudioPlaybackSource = "gemini-podcast",
+      startTime = 0
+    ) => {
       cleanupCurrentAudio();
       setIsPlayerDismissed(false);
-      setCurrentLesson(lesson);
-      setQueue([lesson]);
-      setQueueIndex(0);
+      const enrichedLesson: AudioLessonItem = {
+        ...lesson,
+        artworkSrc: lesson.artworkSrc || inferDefaultArtwork(lesson),
+      };
+      setCurrentLesson(enrichedLesson);
+      setQueue((prev) => {
+        const existsIdx = prev.findIndex((item) => item.id === enrichedLesson.id);
+        if (existsIdx !== -1) {
+          setQueueIndex(existsIdx);
+          return prev;
+        }
+        setQueueIndex(0);
+        return [enrichedLesson, ...prev.slice(0, 14)];
+      });
       setIsLoading(true);
 
-      const cleanedText = cleanTextForSpeech(lesson.text);
-      saveCachedAudioBlob(cleanedText || lesson.title, stateRef.current.voiceId, blob, {
-        lessonId: lesson.id,
-        title: lesson.title,
-        module: lesson.module,
-        domainId: lesson.domainId,
+      const cleanedText = cleanTextForSpeech(enrichedLesson.text);
+      saveCachedAudioBlob(cleanedText || enrichedLesson.title, stateRef.current.voiceId, blob, {
+        lessonId: enrichedLesson.id,
+        title: enrichedLesson.title,
+        module: enrichedLesson.module,
+        domainId: enrichedLesson.domainId,
         mimeType: blob.type || "audio/wav",
         engine: sourceLabel || "gemini-podcast",
       }).then(() => refreshAudioLibrary());
 
+      const handleAutoAdvance = () => {
+        const { autoPlayNext: auto, queue: q, queueIndex: idx } = stateRef.current;
+        if (auto && q.length > 1 && idx + 1 < q.length) {
+          const nextIdx = idx + 1;
+          playInternalLesson(q[nextIdx], 0, q, nextIdx);
+        }
+      };
+
       try {
-        await attachAndPlayBlob(lesson, blob, sourceLabel, 0, () => {}, cleanedText);
+        await attachAndPlayBlob(enrichedLesson, blob, sourceLabel, startTime, handleAutoAdvance, cleanedText);
       } catch {
         setIsLoading(false);
         setIsPlaying(false);
       }
     },
-    [attachAndPlayBlob, cleanupCurrentAudio, refreshAudioLibrary]
+    [attachAndPlayBlob, cleanupCurrentAudio, playInternalLesson, refreshAudioLibrary]
   );
+
+  const saveAndPlayPodcastEpisode = useCallback(
+    async (input: {
+      title: string;
+      topic: string;
+      pillar: string;
+      tag?: string;
+      lengthPreset: "brief" | "deep";
+      turns: PodcastTurn[];
+      audioBase64: string;
+      mimeType?: string;
+      durationSeconds?: number;
+      engine?: string;
+    }): Promise<SavedPodcastEpisode> => {
+      const episodeId = `ep-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const transcriptSummary = input.turns.map((t) => `${t.speaker}: ${t.text}`).join(" ") || input.topic;
+      const cleanedText = cleanTextForSpeech(transcriptSummary);
+      const podcastVoiceKey = `dual-host-${input.lengthPreset}`;
+      const cacheKey = getCacheKey(cleanedText || input.title, podcastVoiceKey);
+      const wavBlob = base64ToBlob(input.audioBase64, input.mimeType || "audio/wav");
+
+      await saveCachedAudioBlob(cleanedText || input.title, podcastVoiceKey, wavBlob, {
+        lessonId: episodeId,
+        title: input.title,
+        module: "Dual-Host AI Podcast (Alex & Maya)",
+        mimeType: input.mimeType || "audio/wav",
+        engine: input.engine || "gemini-3.8-flash-tts",
+      });
+
+      const resolvedDurationSeconds =
+        typeof input.durationSeconds === "number" && input.durationSeconds > 0
+          ? Math.round(input.durationSeconds)
+          : Math.max(18, Math.round(cleanedText.split(/\s+/).length / 2.6));
+
+      const nowIso = new Date().toISOString();
+      const episode: SavedPodcastEpisode = {
+        id: episodeId,
+        title: input.title,
+        topic: input.topic,
+        pillar: input.pillar || inferPillarFromDomainOrTopic(undefined, input.topic),
+        tag: input.tag || (input.lengthPreset === "deep" ? "Deep Dive" : "Briefing"),
+        lengthPreset: input.lengthPreset,
+        turns: input.turns,
+        audioCacheKey: cacheKey,
+        durationSeconds: resolvedDurationSeconds,
+        progressSeconds: 0,
+        completed: false,
+        isPinned: false,
+        createdAt: nowIso,
+        lastPlayedAt: nowIso,
+      };
+
+      await savePodcastEpisode(episode);
+      setSavedEpisodes((prev) => [episode, ...prev.filter((e) => e.id !== episode.id)]);
+
+      if (auth.currentUser?.uid) {
+        savePodcastEpisodeToFirestore(auth.currentUser.uid, episode).catch(() => {});
+      }
+
+      const lessonItem: AudioLessonItem = {
+        id: episodeId,
+        episodeId,
+        title: input.title,
+        module: "Dual-Host AI Podcast (Alex & Maya)",
+        subtitle: input.topic,
+        text: transcriptSummary,
+        turns: input.turns,
+        artworkSrc: podcastShowCover,
+        lengthPreset: input.lengthPreset,
+        pillar: episode.pillar,
+        tag: episode.tag,
+      };
+
+      await playAudioBlob(lessonItem, wavBlob, "gemini-podcast", 0);
+      return episode;
+    },
+    [playAudioBlob]
+  );
+
+  const playSavedEpisode = useCallback(
+    async (episode: SavedPodcastEpisode, options?: { restart?: boolean }) => {
+      triggerHaptic("light");
+      const transcriptSummary = episode.turns.map((t) => `${t.speaker}: ${t.text}`).join(" ") || episode.topic;
+      const startAt =
+        !options?.restart &&
+        episode.progressSeconds > 2 &&
+        episode.durationSeconds > 5 &&
+        episode.progressSeconds < episode.durationSeconds - 2
+          ? episode.progressSeconds
+          : 0;
+
+      const lessonItem: AudioLessonItem = {
+        id: episode.id,
+        episodeId: episode.id,
+        title: episode.title,
+        module: "Dual-Host AI Podcast (Alex & Maya)",
+        subtitle: episode.topic,
+        text: transcriptSummary,
+        turns: episode.turns,
+        artworkSrc: podcastShowCover,
+        lengthPreset: episode.lengthPreset,
+        pillar: episode.pillar,
+        tag: episode.tag,
+      };
+
+      const cached = episode.audioCacheKey
+        ? await getCachedAudioBlobByKey(episode.audioCacheKey)
+        : null;
+
+      if (cached?.blob) {
+        await playAudioBlob(lessonItem, cached.blob, "indexeddb-cache", startAt);
+        return;
+      }
+
+      // Re-synthesize cleanly from persisted turns if synced across devices & cache locally offline
+      setIsLoading(true);
+      try {
+        const token = await auth.currentUser?.getIdToken().catch(() => undefined);
+        const res = await fetch("/api/audio/podcast", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            topic: episode.topic,
+            title: episode.title,
+            lengthPreset: episode.lengthPreset,
+            turns: episode.turns,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.audioBase64) {
+          const blob = base64ToBlob(data.audioBase64, data.mimeType || "audio/wav");
+          const cleanedText = cleanTextForSpeech(transcriptSummary);
+          const podcastVoiceKey = `dual-host-${episode.lengthPreset}`;
+          const newCacheKey = getCacheKey(cleanedText || episode.title, podcastVoiceKey);
+
+          await saveCachedAudioBlob(cleanedText || episode.title, podcastVoiceKey, blob, {
+            lessonId: episode.id,
+            title: episode.title,
+            module: "Dual-Host AI Podcast (Alex & Maya)",
+            mimeType: data.mimeType || "audio/wav",
+            engine: data.engine || "gemini-3.8-flash-tts",
+          });
+
+          const updatedEpisode: SavedPodcastEpisode = {
+            ...episode,
+            audioCacheKey: newCacheKey,
+            durationSeconds:
+              typeof data.durationSeconds === "number" && data.durationSeconds > 0
+                ? Math.round(data.durationSeconds)
+                : episode.durationSeconds,
+            lastPlayedAt: new Date().toISOString(),
+          };
+          await savePodcastEpisode(updatedEpisode);
+          setSavedEpisodes((prev) => prev.map((e) => (e.id === episode.id ? updatedEpisode : e)));
+          if (auth.currentUser?.uid) {
+            savePodcastEpisodeToFirestore(auth.currentUser.uid, updatedEpisode).catch(() => {});
+          }
+
+          await playAudioBlob(lessonItem, blob, "gemini-podcast", startAt);
+          return;
+        }
+      } catch {
+        // fall back to speech synthesis below
+      }
+      await playInternalLesson(lessonItem, startAt);
+    },
+    [playAudioBlob, playInternalLesson]
+  );
+
+  const togglePinEpisode = useCallback(async (episodeId: string) => {
+    triggerHaptic("light");
+    const updated = await togglePinPodcastEpisode(episodeId);
+    if (updated) {
+      setSavedEpisodes((prev) =>
+        prev
+          .map((ep) => (ep.id === episodeId ? updated : ep))
+          .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.lastPlayedAt.localeCompare(a.lastPlayedAt))
+      );
+      if (auth.currentUser?.uid) {
+        savePodcastEpisodeToFirestore(auth.currentUser.uid, updated).catch(() => {});
+      }
+    }
+  }, []);
+
+  const deleteEpisode = useCallback(async (episodeId: string) => {
+    triggerHaptic("medium");
+    await deletePodcastEpisode(episodeId);
+    setSavedEpisodes((prev) => prev.filter((ep) => ep.id !== episodeId));
+    if (auth.currentUser?.uid) {
+      deletePodcastEpisodeInFirestore(auth.currentUser.uid, episodeId).catch(() => {});
+    }
+  }, []);
 
   const togglePlayPause = useCallback(() => {
     triggerHaptic("light");
@@ -693,6 +1297,64 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     },
     [playInternalLesson]
   );
+
+  const enqueueLesson = useCallback((lesson: AudioLessonItem) => {
+    triggerHaptic("light");
+    setQueue((prev) => {
+      const filtered = prev.filter((item) => item.id !== lesson.id);
+      return [...filtered, lesson].slice(0, 30);
+    });
+  }, []);
+
+  const playNextLesson = useCallback((lesson: AudioLessonItem) => {
+    triggerHaptic("light");
+    setQueue((prev) => {
+      const idx = stateRef.current.queueIndex;
+      const filtered = prev.filter((item) => item.id !== lesson.id);
+      const insertAt = Math.min(filtered.length, Math.max(0, idx + 1));
+      const next = [...filtered];
+      next.splice(insertAt, 0, lesson);
+      return next.slice(0, 30);
+    });
+  }, []);
+
+  const removeFromQueue = useCallback((index: number) => {
+    triggerHaptic("light");
+    setQueue((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const next = prev.filter((_, i) => i !== index);
+      setQueueIndex((curIdx) => {
+        if (index < curIdx) return Math.max(0, curIdx - 1);
+        if (curIdx >= next.length) return Math.max(0, next.length - 1);
+        return curIdx;
+      });
+      return next;
+    });
+  }, []);
+
+  const reorderQueue = useCallback((fromIdx: number, toIdx: number) => {
+    triggerHaptic("light");
+    setQueue((prev) => {
+      if (
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= prev.length ||
+        toIdx >= prev.length ||
+        fromIdx === toIdx
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      const curId = stateRef.current.currentLesson?.id;
+      if (curId) {
+        const newIdx = next.findIndex((i) => i.id === curId);
+        if (newIdx !== -1) setQueueIndex(newIdx);
+      }
+      return next;
+    });
+  }, []);
 
   const playCachedRecord = useCallback(
     async (record: { key: string; title: string; module: string; text?: string; textPreview?: string; domainId?: string; lessonId?: string }) => {
@@ -788,6 +1450,35 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [persistResumeSnapshot]
   );
 
+  const transcriptSegments = useMemo(
+    () => buildTranscriptSegments(currentLesson),
+    [currentLesson]
+  );
+
+  const activeSegmentIndex = useMemo(() => {
+    if (transcriptSegments.length === 0) return -1;
+    if (!duration || duration <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, currentTime / duration));
+    const idx = transcriptSegments.findIndex(
+      (seg) => ratio >= seg.startRatio && ratio < seg.endRatio
+    );
+    if (idx !== -1) return idx;
+    return ratio >= 0.99 ? transcriptSegments.length - 1 : 0;
+  }, [transcriptSegments, currentTime, duration]);
+
+  const seekToSegment = useCallback(
+    (segmentIndex: number) => {
+      const seg = transcriptSegments[segmentIndex];
+      if (!seg) return;
+      triggerHaptic("light");
+      const dur = stateRef.current.duration || 0;
+      if (dur > 0) {
+        seekTo(seg.startRatio * dur);
+      }
+    },
+    [transcriptSegments, seekTo]
+  );
+
   const skipBy = useCallback(
     (deltaSeconds: number) => {
       triggerHaptic("light");
@@ -816,6 +1507,83 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
       playInternalLesson(q[idx - 1], 0, q, idx - 1);
     }
   }, [playInternalLesson]);
+
+  // Spotlight Tour Controller Methods
+  const registerTourNavigation = useCallback((handlers: TourNavigationHandlers) => {
+    tourNavRef.current = handlers;
+  }, []);
+
+  const buildTourAudioItems = useCallback((): AudioLessonItem[] => {
+    return TOUR_STOPS.map((stop) => ({
+      id: stop.id,
+      title: `${stop.step}. ${stop.title}`,
+      module: "Interactive Spotlight Tour",
+      subtitle: stop.subtitle,
+      text: stop.script,
+      artworkSrc: tourGuideCover,
+      pillar: stop.tourTargetKey === "agents" ? "operational_excellence" : undefined,
+    }));
+  }, []);
+
+  const jumpToTourStop = useCallback(
+    async (index: number) => {
+      const clampedIdx = Math.max(0, Math.min(TOUR_STOPS.length - 1, index));
+      const stop = TOUR_STOPS[clampedIdx];
+      triggerHaptic("medium");
+      setIsTourModalOpen(false);
+      setIsDrawerOpen(false);
+      setTourState({
+        active: true,
+        spotlightVisible: true,
+        stopIndex: clampedIdx,
+        totalStops: TOUR_STOPS.length,
+        currentStop: stop,
+      });
+      navigateForTourStop(stop);
+      const items = buildTourAudioItems();
+      await playInternalLesson(items[clampedIdx], 0, items, clampedIdx);
+    },
+    [buildTourAudioItems, navigateForTourStop, playInternalLesson]
+  );
+
+  const startSpotlightTour = useCallback(
+    async (startIndex = 0) => {
+      await jumpToTourStop(startIndex);
+    },
+    [jumpToTourStop]
+  );
+
+  const nextTourStop = useCallback(async () => {
+    const nextIdx = Math.min(TOUR_STOPS.length - 1, stateRef.current.tourState.stopIndex + 1);
+    await jumpToTourStop(nextIdx);
+  }, [jumpToTourStop]);
+
+  const prevTourStop = useCallback(async () => {
+    const prevIdx = Math.max(0, stateRef.current.tourState.stopIndex - 1);
+    await jumpToTourStop(prevIdx);
+  }, [jumpToTourStop]);
+
+  const expandTourStudio = useCallback(() => {
+    triggerHaptic("light");
+    setTourState((prev) => ({
+      ...prev,
+      spotlightVisible: false,
+    }));
+    setIsTourModalOpen(true);
+  }, []);
+
+  const exitSpotlightTour = useCallback(() => {
+    triggerHaptic("light");
+    tourNavRef.current?.onCloseConfidenceHub?.();
+    setTourState({
+      active: false,
+      spotlightVisible: false,
+      stopIndex: 0,
+      totalStops: TOUR_STOPS.length,
+      currentStop: null,
+    });
+    pauseAudio();
+  }, [pauseAudio]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
@@ -988,12 +1756,16 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
         listenedLessonIds,
         resumableLesson,
         cachedLessons,
+        savedEpisodes,
         cacheStats,
         serverStatus,
         isDrawerOpen,
         isTourModalOpen,
         isPlayerDismissed,
         precacheProgress,
+        transcriptSegments,
+        activeSegmentIndex,
+        tourState,
         setIsDrawerOpen,
         setIsTourModalOpen,
         setIsPlayerDismissed,
@@ -1001,12 +1773,22 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
         playAudioBlob,
         playCachedRecord,
         playQueue,
+        enqueueLesson,
+        playNextLesson,
+        removeFromQueue,
+        reorderQueue,
+        saveAndPlayPodcastEpisode,
+        playSavedEpisode,
+        togglePinEpisode,
+        deleteEpisode,
+        refreshEpisodes,
         previewVoice,
         resumeLastLesson,
         togglePlayPause,
         pauseAudio,
         stopAudio,
         seekTo,
+        seekToSegment,
         skipBy,
         skipNext,
         skipPrev,
@@ -1022,6 +1804,13 @@ export const AudioLessonProvider: React.FC<{ children: React.ReactNode }> = ({ c
         removeCachedLesson,
         clearAllAudioCache,
         refreshAudioLibrary,
+        registerTourNavigation,
+        startSpotlightTour,
+        nextTourStop,
+        prevTourStop,
+        jumpToTourStop,
+        expandTourStudio,
+        exitSpotlightTour,
       }}
     >
       {children}

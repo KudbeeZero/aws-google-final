@@ -1,0 +1,274 @@
+import { Flashcard } from "../types";
+import { FsrsCardRecord, FsrsRating, FsrsSummaryMetrics } from "../types/studyLoop";
+
+const FSRS_STORAGE_KEY = "aws_fsrs_schedule_v1";
+export const CUSTOM_FLASHCARDS_KEY = "aws_custom_flashcards_v2";
+export const CUSTOM_FLASHCARDS_UPDATED_EVENT = "aws_flashcards_updated";
+export const FSRS_UPDATED_EVENT = "aws_fsrs_updated";
+
+const MIN_EASE = 1.3;
+const MAX_EASE = 3.5;
+
+export function loadFsrsSchedules(): Record<string, FsrsCardRecord> {
+  try {
+    const raw = localStorage.getItem(FSRS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveFsrsSchedules(schedules: Record<string, FsrsCardRecord>): void {
+  try {
+    localStorage.setItem(FSRS_STORAGE_KEY, JSON.stringify(schedules));
+    window.dispatchEvent(new CustomEvent(FSRS_UPDATED_EVENT));
+  } catch (e) {
+    console.warn("Failed to persist FSRS schedule locally:", e);
+  }
+}
+
+export function formatIntervalLabel(intervalDays: number): string {
+  if (intervalDays <= 0.02) return "10m";
+  if (intervalDays < 0.9) {
+    const hours = Math.max(1, Math.round(intervalDays * 24));
+    return `${hours}h`;
+  }
+  const rounded = Math.round(intervalDays);
+  if (rounded === 1) return "1d";
+  if (rounded < 30) return `${rounded}d`;
+  const months = Math.max(1, Math.round(rounded / 30));
+  return `${months}mo`;
+}
+
+export function computeNextFsrsState(
+  prev: FsrsCardRecord | undefined,
+  cardId: string,
+  rating: FsrsRating,
+  nowMs: number = Date.now()
+): FsrsCardRecord {
+  const prevEase = prev?.easeFactor ?? 2.5;
+  const prevInterval = prev?.intervalDays ?? 0;
+  const prevReps = prev?.reps ?? 0;
+  const prevLapses = prev?.lapses ?? 0;
+
+  let easeFactor = prevEase;
+  let intervalDays = prevInterval;
+  let reps = prevReps;
+  let lapses = prevLapses;
+  let status: "known" | "review" = "known";
+
+  if (rating === "again") {
+    status = "review";
+    reps = 0;
+    lapses = prevLapses + 1;
+    easeFactor = Math.max(MIN_EASE, Number((prevEase - 0.2).toFixed(2)));
+    intervalDays = 0.007; // ~10 minutes
+  } else if (rating === "hard") {
+    status = prevReps === 0 ? "review" : "known";
+    reps = prevReps + 1;
+    easeFactor = Math.max(MIN_EASE, Number((prevEase - 0.12).toFixed(2)));
+    intervalDays =
+      prevReps === 0
+        ? 0.5 // 12 hours
+        : Math.max(1, Number((Math.max(1, prevInterval) * 1.25).toFixed(1)));
+  } else if (rating === "good") {
+    status = "known";
+    reps = prevReps + 1;
+    if (prevReps === 0) {
+      intervalDays = 1;
+    } else if (prevReps === 1) {
+      intervalDays = 3;
+    } else {
+      intervalDays = Math.min(365, Math.max(3, Math.round(prevInterval * prevEase)));
+    }
+  } else {
+    // easy
+    status = "known";
+    reps = prevReps + 1;
+    easeFactor = Math.min(MAX_EASE, Number((prevEase + 0.15).toFixed(2)));
+    if (prevReps === 0) {
+      intervalDays = 4;
+    } else if (prevReps === 1) {
+      intervalDays = 7;
+    } else {
+      intervalDays = Math.min(365, Math.max(5, Math.round(prevInterval * prevEase * 1.3)));
+    }
+  }
+
+  const dueAt = new Date(nowMs + intervalDays * 86_400_000).toISOString();
+  const lastReviewedAt = new Date(nowMs).toISOString();
+
+  return {
+    cardId,
+    status,
+    rating,
+    intervalDays,
+    easeFactor,
+    reps,
+    lapses,
+    dueAt,
+    lastReviewedAt,
+  };
+}
+
+export function previewFsrsIntervals(
+  prev: FsrsCardRecord | undefined,
+  cardId: string
+): Record<FsrsRating, string> {
+  return {
+    again: formatIntervalLabel(computeNextFsrsState(prev, cardId, "again").intervalDays),
+    hard: formatIntervalLabel(computeNextFsrsState(prev, cardId, "hard").intervalDays),
+    good: formatIntervalLabel(computeNextFsrsState(prev, cardId, "good").intervalDays),
+    easy: formatIntervalLabel(computeNextFsrsState(prev, cardId, "easy").intervalDays),
+  };
+}
+
+export function recordFsrsReview(
+  cardId: string,
+  rating: FsrsRating,
+  nowMs: number = Date.now()
+): FsrsCardRecord {
+  const schedules = loadFsrsSchedules();
+  const next = computeNextFsrsState(schedules[cardId], cardId, rating, nowMs);
+  schedules[cardId] = next;
+  saveFsrsSchedules(schedules);
+  return next;
+}
+
+export function isCardDueForReview(
+  cardId: string,
+  schedules: Record<string, FsrsCardRecord>,
+  studyHistory: Record<string, "known" | "review" | null>,
+  nowMs: number = Date.now()
+): boolean {
+  const rec = schedules[cardId];
+  const legacyStatus = studyHistory[cardId];
+
+  if (rec) {
+    if (rec.status === "review") return true;
+    const dueMs = Date.parse(rec.dueAt);
+    if (!Number.isNaN(dueMs) && dueMs <= nowMs) return true;
+    return false;
+  }
+
+  // Fallback for legacy cards without FSRS record: "review" or unseen cards are due
+  return legacyStatus === "review" || !legacyStatus;
+}
+
+export function getDueFlashcardsCount(
+  cards: Flashcard[],
+  studyHistory: Record<string, "known" | "review" | null>,
+  schedules?: Record<string, FsrsCardRecord>
+): number {
+  const activeSchedules = schedules ?? loadFsrsSchedules();
+  const nowMs = Date.now();
+  return cards.filter((c) => isCardDueForReview(c.id, activeSchedules, studyHistory, nowMs)).length;
+}
+
+export function getFsrsSummaryMetrics(
+  cards: Flashcard[],
+  studyHistory: Record<string, "known" | "review" | null>,
+  schedules?: Record<string, FsrsCardRecord>
+): FsrsSummaryMetrics {
+  const activeSchedules = schedules ?? loadFsrsSchedules();
+  const nowMs = Date.now();
+  let dueCount = 0;
+  let overdueCount = 0;
+  let lapsedCount = 0;
+  let easeSum = 0;
+  let trackedCount = 0;
+  let durableKnownCount = 0;
+
+  for (const card of cards) {
+    const rec = activeSchedules[card.id];
+    const legacy = studyHistory[card.id];
+    if (rec) {
+      trackedCount++;
+      easeSum += rec.easeFactor;
+      if (rec.lapses > 0) lapsedCount++;
+      const dueMs = Date.parse(rec.dueAt);
+      const isOverdue = !Number.isNaN(dueMs) && dueMs <= nowMs;
+      if (rec.status === "review" || isOverdue) {
+        dueCount++;
+        if (isOverdue) overdueCount++;
+      } else if (rec.status === "known") {
+        durableKnownCount++;
+      }
+    } else {
+      if (legacy === "known") {
+        durableKnownCount++;
+      } else {
+        dueCount++;
+      }
+    }
+  }
+
+  return {
+    totalTracked: trackedCount,
+    dueCount,
+    overdueCount,
+    lapsedCount,
+    avgEaseFactor: trackedCount > 0 ? Number((easeSum / trackedCount).toFixed(2)) : 2.5,
+    durableKnownCount,
+  };
+}
+
+export function loadCustomFlashcards(): Flashcard[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_FLASHCARDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mintCustomFlashcardRecord(card: Omit<Flashcard, "id"> & { id?: string }): Flashcard {
+  const existing = loadCustomFlashcards();
+  const cleanQuestion = card.question.trim().slice(0, 260);
+  const normalizedQ = cleanQuestion.toLowerCase();
+
+  // Deduplicate by near-exact question match
+  const found = existing.find((c) => c.question.trim().toLowerCase() === normalizedQ);
+  if (found) {
+    const schedules = loadFsrsSchedules();
+    schedules[found.id] = computeNextFsrsState(schedules[found.id], found.id, "again");
+    saveFsrsSchedules(schedules);
+    return found;
+  }
+
+  const created: Flashcard = {
+    id: card.id || `minted-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    domainId: card.domainId || "cloud-technology",
+    question: cleanQuestion,
+    answer: card.answer.trim().slice(0, 520),
+    awsTip: (card.awsTip || "Verified AWS exam takeaway minted into your FSRS Active Recall deck.").trim().slice(0, 320),
+    difficulty: card.difficulty || "Medium",
+  };
+
+  try {
+    localStorage.setItem(CUSTOM_FLASHCARDS_KEY, JSON.stringify([created, ...existing]));
+    // Queue immediately as due for review
+    const schedules = loadFsrsSchedules();
+    schedules[created.id] = {
+      cardId: created.id,
+      status: "review",
+      rating: "again",
+      intervalDays: 0,
+      easeFactor: 2.5,
+      reps: 0,
+      lapses: 0,
+      dueAt: new Date().toISOString(),
+      lastReviewedAt: new Date().toISOString(),
+    };
+    saveFsrsSchedules(schedules);
+    window.dispatchEvent(new CustomEvent(CUSTOM_FLASHCARDS_UPDATED_EVENT, { detail: created }));
+  } catch (e) {
+    console.warn("Failed to persist minted flashcard:", e);
+  }
+
+  return created;
+}

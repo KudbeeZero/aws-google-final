@@ -1,46 +1,611 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // =========================================================================
+    // GLOBAL SECURITY PRIMITIVES (Eight Pillars of Hardened Rules)
+    // =========================================================================
     function isSignedIn() {
       return request.auth != null;
     }
-    
+
+    function isVerifiedOrAnonymous() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'anonymous'
+      );
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // Default deny catch-all
-    match /{document=**} { 
-      allow read, write: if false; 
+    function incoming() {
+      return request.resource.data;
     }
 
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestampString(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isValidCertTrack(val) {
+      return val in ['CLF-C02', 'SAA-C03'];
+    }
+
+    function isValidAgentId(val) {
+      return val in ['archie', 'guardian', 'pennywise', 'opspulse', 'ecoscale', 'trapmaster', 'professor'];
+    }
+
+    function isValidPillarId(val) {
+      return val in [
+        'operational_excellence',
+        'security',
+        'reliability',
+        'performance_efficiency',
+        'cost_optimization',
+        'sustainability'
+      ];
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasOnly([
+        'totalStudyMinutes',
+        'todayStudyMinutes',
+        'dailyStudyGoal',
+        'dailyMinutesLog',
+        'updatedAt'
+      ]) &&
+      (!('totalStudyMinutes' in data) || (data.totalStudyMinutes is number && data.totalStudyMinutes >= 0 && data.totalStudyMinutes <= 1000000)) &&
+      (!('todayStudyMinutes' in data) || (data.todayStudyMinutes is number && data.todayStudyMinutes >= 0 && data.todayStudyMinutes <= 1440)) &&
+      (!('dailyStudyGoal' in data) || (data.dailyStudyGoal is number && data.dailyStudyGoal >= 5 && data.dailyStudyGoal <= 720)) &&
+      (!('dailyMinutesLog' in data) || (data.dailyMinutesLog is map && data.dailyMinutesLog.size() <= 730)) &&
+      (!('updatedAt' in data) || isValidTimestampString(data.updatedAt));
+    }
+
+    // Validation Blueprint: Flashcard
+    function isValidFlashcard(data) {
+      return data.keys().hasAll(['status']) &&
+      data.keys().hasOnly([
+        'status',
+        'rating',
+        'intervalDays',
+        'easeFactor',
+        'reps',
+        'lapses',
+        'dueAt',
+        'lastReviewedAt'
+      ]) &&
+      data.status in ['known', 'review', 'new'] &&
+      (!('rating' in data) || data.rating in ['again', 'hard', 'good', 'easy']) &&
+      (!('intervalDays' in data) || (data.intervalDays is number && data.intervalDays >= 0 && data.intervalDays <= 3650)) &&
+      (!('easeFactor' in data) || (data.easeFactor is number && data.easeFactor >= 1.1 && data.easeFactor <= 4.0)) &&
+      (!('reps' in data) || (data.reps is number && data.reps >= 0 && data.reps <= 10000)) &&
+      (!('lapses' in data) || (data.lapses is number && data.lapses >= 0 && data.lapses <= 10000)) &&
+      (!('dueAt' in data) || isValidTimestampString(data.dueAt)) &&
+      (!('lastReviewedAt' in data) || isValidTimestampString(data.lastReviewedAt));
+    }
+
+    // Validation Blueprint: InterviewSession
+    function isValidInterviewSession(data) {
+      return data.keys().hasAll(['sessionId', 'status', 'updatedAt']) &&
+      data.keys().hasOnly([
+        'sessionId',
+        'status',
+        'scenarioId',
+        'currentScenarioIndex',
+        'userResponse',
+        'transcript',
+        'transcripts',
+        'scorecard',
+        'scorecards',
+        'difficultyMode',
+        'updatedAt',
+        'createdAt'
+      ]) &&
+      isValidId(data.sessionId) &&
+      data.status in ['active', 'completed'] &&
+      isValidTimestampString(data.updatedAt) &&
+      (!('createdAt' in data) || isValidTimestampString(data.createdAt)) &&
+      (!('scenarioId' in data) || (data.scenarioId is string && data.scenarioId.size() <= 128)) &&
+      (!('currentScenarioIndex' in data) || (data.currentScenarioIndex is number && data.currentScenarioIndex >= 0 && data.currentScenarioIndex <= 100)) &&
+      (!('userResponse' in data) || (data.userResponse is string && data.userResponse.size() <= 40000)) &&
+      (!('transcript' in data) || (data.transcript is string && data.transcript.size() <= 100000)) &&
+      (!('transcripts' in data) || (data.transcripts is list && data.transcripts.size() <= 25)) &&
+      (!('scorecard' in data) || data.scorecard is map) &&
+      (!('scorecards' in data) || (data.scorecards is list && data.scorecards.size() <= 25)) &&
+      (!('difficultyMode' in data) || data.difficultyMode in ['Easy', 'Medium', 'Hard']);
+    }
+
+    // Validation Blueprint: SocraticSession
+    function isValidSocraticSession(data) {
+      return data.keys().hasAll(['sessionId', 'status', 'updatedAt']) &&
+      data.keys().hasOnly(['sessionId', 'status', 'messages', 'topic', 'updatedAt', 'createdAt']) &&
+      isValidId(data.sessionId) &&
+      data.status in ['active', 'completed'] &&
+      isValidTimestampString(data.updatedAt) &&
+      (!('createdAt' in data) || isValidTimestampString(data.createdAt)) &&
+      (!('topic' in data) || (data.topic is string && data.topic.size() <= 200)) &&
+      (!('messages' in data) || (data.messages is list && data.messages.size() <= 120));
+    }
+
+    // Validation Blueprint: WorkforceMemory
+    function isValidWorkforceMemory(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'activeCertTrack',
+        'pillarScores',
+        'weakConcepts',
+        'recentEvents',
+        'bubblePreferences',
+        'totalAudioLessonsCompleted',
+        'avgReactionMs',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'activeCertTrack',
+        'pillarScores',
+        'weakConcepts',
+        'recentEvents',
+        'bubblePreferences',
+        'totalAudioLessonsCompleted',
+        'avgReactionMs',
+        'updatedAt'
+      ]) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isValidCertTrack(data.activeCertTrack) &&
+      data.pillarScores is map &&
+      data.pillarScores.size() <= 6 &&
+      data.weakConcepts is list &&
+      data.weakConcepts.size() <= 25 &&
+      (data.weakConcepts.size() == 0 || (data.weakConcepts[0] is string && data.weakConcepts[0].size() <= 160)) &&
+      data.recentEvents is list &&
+      data.recentEvents.size() <= 40 &&
+      (data.recentEvents.size() == 0 || data.recentEvents[0] is map) &&
+      data.bubblePreferences is map &&
+      data.bubblePreferences.size() <= 6 &&
+      data.totalAudioLessonsCompleted is number &&
+      data.totalAudioLessonsCompleted >= 0 &&
+      data.totalAudioLessonsCompleted <= 100000 &&
+      data.avgReactionMs is number &&
+      data.avgReactionMs >= 0 &&
+      data.avgReactionMs <= 120000 &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Validation Blueprint: AgentHandoff
+    function isValidAgentHandoff(data, userId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'fromAgent',
+        'toAgent',
+        'pillar',
+        'certTrack',
+        'summary',
+        'recommendedTab',
+        'resolved',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'fromAgent',
+        'toAgent',
+        'pillar',
+        'certTrack',
+        'summary',
+        'recommendedTab',
+        'resolved',
+        'createdAt',
+        'resolvedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isValidAgentId(data.fromAgent) &&
+      isValidAgentId(data.toAgent) &&
+      isValidPillarId(data.pillar) &&
+      isValidCertTrack(data.certTrack) &&
+      data.summary is string &&
+      data.summary.size() >= 1 &&
+      data.summary.size() <= 400 &&
+      data.recommendedTab is string &&
+      data.recommendedTab.size() >= 1 &&
+      data.recommendedTab.size() <= 64 &&
+      data.resolved is bool &&
+      isValidTimestampString(data.createdAt) &&
+      (!('resolvedAt' in data) || isValidTimestampString(data.resolvedAt));
+    }
+
+    // Validation Blueprint: PodcastEpisodeMetadata
+    function isValidPodcastEpisode(data, userId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'title',
+        'topic',
+        'lengthPreset',
+        'durationSeconds',
+        'progressSeconds',
+        'completed',
+        'isPinned',
+        'createdAt',
+        'lastPlayedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'title',
+        'topic',
+        'pillar',
+        'tag',
+        'lengthPreset',
+        'durationSeconds',
+        'progressSeconds',
+        'completed',
+        'isPinned',
+        'audioCacheKey',
+        'turns',
+        'createdAt',
+        'lastPlayedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.title is string &&
+      data.title.size() >= 1 &&
+      data.title.size() <= 160 &&
+      data.topic is string &&
+      data.topic.size() >= 1 &&
+      data.topic.size() <= 300 &&
+      (!('pillar' in data) || (data.pillar is string && data.pillar.size() <= 40)) &&
+      (!('tag' in data) || (data.tag is string && data.tag.size() <= 64)) &&
+      data.lengthPreset in ['brief', 'deep'] &&
+      data.durationSeconds is number &&
+      data.durationSeconds >= 0 &&
+      data.durationSeconds <= 3600 &&
+      data.progressSeconds is number &&
+      data.progressSeconds >= 0 &&
+      data.progressSeconds <= 3600 &&
+      data.completed is bool &&
+      data.isPinned is bool &&
+      (!('audioCacheKey' in data) || (data.audioCacheKey is string && data.audioCacheKey.size() <= 200)) &&
+      (!('turns' in data) || (data.turns is list && data.turns.size() <= 24 && (data.turns.size() == 0 || data.turns[0] is map))) &&
+      isValidTimestampString(data.createdAt) &&
+      isValidTimestampString(data.lastPlayedAt);
+    }
+
+    // Validation Blueprint: ArchitectureProgress
+    function isValidArchitectureProgress(data, userId, scenarioId) {
+      return data.keys().hasAll([
+        'scenarioId',
+        'userId',
+        'exploredNodeIds',
+        'simulatedFaultsTested',
+        'challengePassed',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'scenarioId',
+        'userId',
+        'exploredNodeIds',
+        'simulatedFaultsTested',
+        'enabledGuardrails',
+        'challengePassed',
+        'aiCritiqueScore',
+        'lastCritiqueSummary',
+        'updatedAt'
+      ]) &&
+      isValidId(data.scenarioId) &&
+      data.scenarioId == scenarioId &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.exploredNodeIds is list &&
+      data.exploredNodeIds.size() <= 30 &&
+      (data.exploredNodeIds.size() == 0 || (data.exploredNodeIds[0] is string && data.exploredNodeIds[0].size() <= 64)) &&
+      data.simulatedFaultsTested is list &&
+      data.simulatedFaultsTested.size() <= 20 &&
+      (data.simulatedFaultsTested.size() == 0 || (data.simulatedFaultsTested[0] is string && data.simulatedFaultsTested[0].size() <= 64)) &&
+      (!('enabledGuardrails' in data) || (
+        data.enabledGuardrails is list &&
+        data.enabledGuardrails.size() <= 20 &&
+        (data.enabledGuardrails.size() == 0 || (data.enabledGuardrails[0] is string && data.enabledGuardrails[0].size() <= 64))
+      )) &&
+      data.challengePassed is bool &&
+      (!('aiCritiqueScore' in data) || (data.aiCritiqueScore is number && data.aiCritiqueScore >= 0 && data.aiCritiqueScore <= 100)) &&
+      (!('lastCritiqueSummary' in data) || (data.lastCritiqueSummary is string && data.lastCritiqueSummary.size() <= 500)) &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Validation Blueprint: DistractorProgress
+    function isValidDistractorProgress(data, userId, pairId) {
+      return data.keys().hasAll([
+        'pairId',
+        'userId',
+        'mastered',
+        'flagged',
+        'aiTrapAttempts',
+        'aiTrapCorrect',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'pairId',
+        'userId',
+        'mastered',
+        'flagged',
+        'aiTrapAttempts',
+        'aiTrapCorrect',
+        'lastPracticedAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.pairId) &&
+      data.pairId == pairId &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.mastered is bool &&
+      data.flagged is bool &&
+      data.aiTrapAttempts is number &&
+      data.aiTrapAttempts >= 0 &&
+      data.aiTrapAttempts <= 10000 &&
+      data.aiTrapCorrect is number &&
+      data.aiTrapCorrect >= 0 &&
+      data.aiTrapCorrect <= data.aiTrapAttempts &&
+      (!('lastPracticedAt' in data) || isValidTimestampString(data.lastPracticedAt)) &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Validation Blueprint: HonePathwayState
+    function isValidHonePathwayState(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'bypassLocks',
+        'dailyGoal',
+        'studyStreak',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'bypassLocks',
+        'dailyGoal',
+        'studyStreak',
+        'streakDays',
+        'votedFeatures',
+        'updatedAt'
+      ]) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.bypassLocks is bool &&
+      data.dailyGoal is number &&
+      data.dailyGoal >= 1 &&
+      data.dailyGoal <= 100 &&
+      data.studyStreak is number &&
+      data.studyStreak >= 0 &&
+      data.studyStreak <= 3650 &&
+      (!('streakDays' in data) || (data.streakDays is map && data.streakDays.size() <= 14)) &&
+      (!('votedFeatures' in data) || (data.votedFeatures is map && data.votedFeatures.size() <= 50)) &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Validation Blueprint: LeaderboardEntry (Publicly readable; PII email never stored)
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'streak', 'updatedAt']) &&
+      data.keys().hasOnly(['userId', 'displayName', 'email', 'photoURL', 'streak', 'updatedAt']) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.displayName is string &&
+      data.displayName.size() >= 1 &&
+      data.displayName.size() <= 80 &&
+      (!('email' in data) || (data.email is string && data.email.size() == 0)) &&
+      (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+      data.streak is number &&
+      data.streak >= 0 &&
+      data.streak <= 5000 &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // User Private Workspace (Strictly Owner-Only)
     match /users/{userId} {
-      allow read, write: if isValidId(userId) && isOwner(userId);
-      
-      match /profile/{document=**} {
-        allow read, write: if isValidId(userId) && isOwner(userId);
-      }
-      
-      match /flashcards/{document=**} {
-        allow read, write: if isValidId(userId) && isOwner(userId);
-      }
-      
-      match /interviewSessions/{document=**} {
-        allow read, write: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create, update, delete: if isValidId(userId) && isOwner(userId) && isVerifiedOrAnonymous();
+
+      match /profile/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidUserProfile(incoming());
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidUserProfile(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalStudyMinutes', 'todayStudyMinutes', 'dailyStudyGoal', 'dailyMinutesLog', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
       }
 
-      match /socraticSessions/{document=**} {
-        allow read, write: if isValidId(userId) && isOwner(userId);
+      match /flashcards/{cardId} {
+        allow get: if isValidId(userId) && isValidId(cardId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidFlashcard(incoming());
+        allow update: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidFlashcard(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'rating',
+            'intervalDays',
+            'easeFactor',
+            'reps',
+            'lapses',
+            'dueAt',
+            'lastReviewedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(cardId) && isOwner(userId);
+      }
+
+      match /interviewSessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidInterviewSession(incoming());
+        allow update: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidInterviewSession(incoming()) &&
+          existing().status != 'completed' &&
+          (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'sessionId',
+            'status',
+            'scenarioId',
+            'currentScenarioIndex',
+            'userResponse',
+            'transcript',
+            'transcripts',
+            'scorecard',
+            'scorecards',
+            'difficultyMode',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+      }
+
+      match /socraticSessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidSocraticSession(incoming());
+        allow update: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidSocraticSession(incoming()) &&
+          existing().status != 'completed' &&
+          (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['sessionId', 'status', 'messages', 'topic', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
+      }
+
+      match /workforceMemory/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidWorkforceMemory(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidWorkforceMemory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeCertTrack',
+            'pillarScores',
+            'weakConcepts',
+            'recentEvents',
+            'bubblePreferences',
+            'totalAudioLessonsCompleted',
+            'avgReactionMs',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /agentHandoffs/{handoffId} {
+        allow get: if isValidId(userId) && isValidId(handoffId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(handoffId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidAgentHandoff(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(handoffId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidAgentHandoff(incoming(), userId) &&
+          existing().resolved == false &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'resolvedAt']);
+        allow delete: if isValidId(userId) && isValidId(handoffId) && isOwner(userId);
+      }
+
+      match /podcastEpisodes/{episodeId} {
+        allow get: if isValidId(userId) && isValidId(episodeId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(episodeId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidPodcastEpisode(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(episodeId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidPodcastEpisode(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'durationSeconds',
+            'progressSeconds',
+            'completed',
+            'isPinned',
+            'audioCacheKey',
+            'turns',
+            'lastPlayedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(episodeId) && isOwner(userId);
+      }
+
+      match /architectureProgress/{scenarioId} {
+        allow get: if isValidId(userId) && isValidId(scenarioId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(scenarioId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidArchitectureProgress(incoming(), userId, scenarioId);
+        allow update: if isValidId(userId) && isValidId(scenarioId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidArchitectureProgress(incoming(), userId, scenarioId) &&
+          incoming().userId == existing().userId &&
+          incoming().scenarioId == existing().scenarioId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'exploredNodeIds',
+            'simulatedFaultsTested',
+            'enabledGuardrails',
+            'challengePassed',
+            'aiCritiqueScore',
+            'lastCritiqueSummary',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(scenarioId) && isOwner(userId);
+      }
+
+      match /distractorProgress/{pairId} {
+        allow get: if isValidId(userId) && isValidId(pairId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(pairId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidDistractorProgress(incoming(), userId, pairId);
+        allow update: if isValidId(userId) && isValidId(pairId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidDistractorProgress(incoming(), userId, pairId) &&
+          incoming().userId == existing().userId &&
+          incoming().pairId == existing().pairId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'mastered',
+            'flagged',
+            'aiTrapAttempts',
+            'aiTrapCorrect',
+            'lastPracticedAt',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(pairId) && isOwner(userId);
+      }
+
+      match /honePathway/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidHonePathwayState(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidHonePathwayState(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'bypassLocks',
+            'dailyGoal',
+            'studyStreak',
+            'streakDays',
+            'votedFeatures',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
       }
     }
 
+    // Global Leaderboard (Public Read, Strict Owner Write, No Email PII)
     match /leaderboard/{userId} {
-      allow read: if true;
-      allow create, update: if isSignedIn() && (request.auth.uid == userId || userId.matches('^algo-wallet-.*'));
+      allow get, list: if true;
+      allow create: if isValidId(userId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidLeaderboardEntry(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'streak', 'updatedAt']);
       allow delete: if isValidId(userId) && isOwner(userId);
     }
   }

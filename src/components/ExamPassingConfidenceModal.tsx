@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Trophy,
@@ -22,6 +22,9 @@ import {
   BarChart3,
   Globe,
   ShieldCheck,
+  Radio,
+  RefreshCw,
+  Loader2,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -41,8 +44,15 @@ import {
 } from "recharts";
 import { ExamConfidenceReport } from "../services/readinessService";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
-import { useAudioLesson } from "../contexts/AudioLessonContext";
-import { GlobalBenchmarkSnapshot, WORKFORCE_AGENTS, AWS_SIX_PILLARS } from "../types/workforce";
+import { useAudioLesson, AudioLessonItem } from "../contexts/AudioLessonContext";
+import { base64ToBlob } from "../services/audioCacheService";
+import { AwsPillarId, GlobalBenchmarkSnapshot, WORKFORCE_AGENTS, AWS_SIX_PILLARS } from "../types/workforce";
+import {
+  ConfidenceActionStep,
+  ConfidencePrescription,
+  ProfessorDrillIntent,
+  WeakDomainBriefingData,
+} from "../types/studyLoop";
 import { auth } from "../lib/firebase";
 import { triggerHaptic } from "../utils/haptics";
 
@@ -51,6 +61,7 @@ interface ExamPassingConfidenceModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNavigateToTab: (tabKey: string) => void;
+  onLaunchProfessorDrill?: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
 }
 
 export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProps> = ({
@@ -58,12 +69,21 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
   isOpen,
   onClose,
   onNavigateToTab,
+  onLaunchProfessorDrill,
 }) => {
   const [activeTab, setActiveTab] = useState<"overview" | "pillars" | "matrix16" | "roadmap">("overview");
-  const { activeCertTrack, setActiveCertTrack, triggerPillarBubble } = useAgentWorkforce();
-  const { playLesson, currentLesson, isPlaying } = useAudioLesson();
+  const { activeCertTrack, setActiveCertTrack, triggerPillarBubble, memory } = useAgentWorkforce();
+  const { playLesson, playAudioBlob, currentLesson, isPlaying } = useAudioLesson();
 
   const [benchmarks, setBenchmarks] = useState<GlobalBenchmarkSnapshot | null>(null);
+  const [prescription, setPrescription] = useState<ConfidencePrescription | null>(null);
+  const [prescriptionLoading, setPrescriptionLoading] = useState(false);
+  const [prescriptionError, setPrescriptionError] = useState<string | null>(null);
+  const prescriptionCacheRef = useRef<Record<string, ConfidencePrescription>>({});
+
+  const [weakBriefingLoading, setWeakBriefingLoading] = useState(false);
+  const [weakBriefingError, setWeakBriefingError] = useState<string | null>(null);
+  const [activeWeakBriefingId, setActiveWeakBriefingId] = useState<string | null>(null);
   const [checklistState, setChecklistState] = useState<Record<string, boolean>>(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("aws_exam_checklist_state_v1");
@@ -124,6 +144,69 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
     };
   }, [isOpen, report.certTrack, report.scaledScore, report.cmi16Score, report.passProbability]);
 
+  const weakestSkillDim = report.dimensions16
+    .filter((d) => d.group === "skill")
+    .sort((a, b) => a.score - b.score)[0];
+
+  const prescriptionCacheKey = `${report.certTrack}-${report.scaledScore}-${report.dueFlashcardsCount}`;
+
+  const fetchPrescription = useCallback(
+    async (forceRefresh = false) => {
+      if (!forceRefresh && prescriptionCacheRef.current[prescriptionCacheKey]) {
+        setPrescription(prescriptionCacheRef.current[prescriptionCacheKey]);
+        setPrescriptionError(null);
+        return;
+      }
+
+      setPrescriptionLoading(true);
+      setPrescriptionError(null);
+      try {
+        const res = await fetch("/api/gemini/confidence-prescription", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            certTrack: report.certTrack,
+            scaledScore: report.scaledScore,
+            passingThreshold: report.passingThreshold,
+            readinessScore: report.readinessScore,
+            weakestDomain: report.weakestDomain?.name || "Security & Compliance",
+            weakestPillar: report.weakestPillar?.shortName || "Security",
+            weakestSkill: weakestSkillDim?.name || "Active Recall Retention",
+            dueCardsCount: report.dueFlashcardsCount,
+            weakConcepts: memory?.weakConcepts || [],
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || "Failed to generate AI prescription.");
+        }
+        prescriptionCacheRef.current[prescriptionCacheKey] = data as ConfidencePrescription;
+        setPrescription(data as ConfidencePrescription);
+      } catch (err: any) {
+        setPrescriptionError(err?.message || "Unable to load AI prescription.");
+      } finally {
+        setPrescriptionLoading(false);
+      }
+    },
+    [
+      prescriptionCacheKey,
+      report.certTrack,
+      report.scaledScore,
+      report.passingThreshold,
+      report.readinessScore,
+      report.weakestDomain?.name,
+      report.weakestPillar?.shortName,
+      report.dueFlashcardsCount,
+      weakestSkillDim?.name,
+      memory?.weakConcepts,
+    ]
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchPrescription(false);
+  }, [isOpen, fetchPrescription]);
+
   if (!isOpen) return null;
 
   const toggleChecklist = (key: string) => {
@@ -135,6 +218,7 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
   };
 
   const isBriefingPlaying = isPlaying && currentLesson?.id === `cmi16-briefing-${report.certTrack}`;
+  const isWeakBriefingPlaying = isPlaying && activeWeakBriefingId !== null && currentLesson?.id === activeWeakBriefingId;
 
   const handlePlayCouncilBriefing = () => {
     triggerHaptic("light");
@@ -147,6 +231,98 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
       },
       { toggleIfSame: true }
     );
+  };
+
+  const handlePlayWeakDomainBriefing = async () => {
+    if (weakBriefingLoading) return;
+    triggerHaptic("light");
+    setWeakBriefingError(null);
+    setWeakBriefingLoading(true);
+    try {
+      const weakestDomain = report.weakestDomain?.name || "Security & Compliance";
+      const weakestPillar = report.weakestPillar?.shortName || "Security";
+      const res = await fetch("/api/audio/weak-spot-briefing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          certTrack: report.certTrack,
+          weakestDomain,
+          weakestPillar,
+          scaledScore: report.scaledScore,
+          streakDays: report.streakDays,
+          weakConcepts: memory?.weakConcepts || [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || "Unable to synthesize weak-domain briefing.");
+      }
+      const briefing: WeakDomainBriefingData = data;
+      setActiveWeakBriefingId(briefing.id);
+      const lessonItem: AudioLessonItem = {
+        id: briefing.id,
+        title: briefing.title,
+        module: `AI Weak-Domain Briefing · ${briefing.weakestPillar}`,
+        subtitle: briefing.weakestDomain,
+        text: briefing.summaryScript,
+        turns: briefing.turns,
+        pillar: weakestPillar,
+      };
+      if (briefing.audioBase64) {
+        const blob = base64ToBlob(briefing.audioBase64, briefing.mimeType || "audio/wav");
+        await playAudioBlob(lessonItem, blob, "gemini-neural");
+      } else {
+        await playLesson(lessonItem);
+      }
+    } catch (err: any) {
+      setWeakBriefingError(err?.message || "Could not launch weak-domain audio briefing.");
+    } finally {
+      setWeakBriefingLoading(false);
+    }
+  };
+
+  const handleLaunchProfessorForDimension = (
+    dimName: string,
+    insight: string,
+    pillarId: AwsPillarId | undefined,
+    summonAgent: keyof typeof WORKFORCE_AGENTS
+  ) => {
+    triggerHaptic("light");
+    onClose();
+    if (onLaunchProfessorDrill) {
+      onLaunchProfessorDrill({
+        sourceTab: "confidence-hub",
+        topic: dimName,
+        prompt: `CMI-16 Readiness Coach: My current ${report.certTrack} gap in "${dimName}" states: ${insight}. Run a focused Socratic drill targeting my highest-yield exam traps here and check my reasoning step-by-step.`,
+        pillar: pillarId,
+        preferredMode: "socratic",
+        summonAgent,
+      });
+    } else {
+      onNavigateToTab("professor");
+    }
+  };
+
+  const handleExecutePrescriptionStep = (step: ConfidenceActionStep) => {
+    triggerHaptic("light");
+    if (step.recommendedMode === "voice" && step.targetTab === "blueprint-lesson") {
+      handlePlayWeakDomainBriefing();
+      return;
+    }
+    if (step.targetTab === "professor" && onLaunchProfessorDrill) {
+      onClose();
+      onLaunchProfessorDrill({
+        sourceTab: "confidence-hub",
+        topic: step.drillTopic || step.title,
+        prompt: `Execute CMI-16 Study Prescription (+${step.impactPts} pts target): ${step.title}. Rationale: ${step.rationale}. Start a high-ROI ${step.recommendedMode || "socratic"} drill on ${step.drillTopic || report.weakestDomain?.name || "exam traps"}.`,
+        pillar: (report.weakestPillar?.id as AwsPillarId) || undefined,
+        preferredMode: step.recommendedMode || "socratic",
+        summonAgent: report.weakestPillar?.leadAgent || "professor",
+      });
+      return;
+    }
+    onClose();
+    onNavigateToTab(step.targetTab || "question-bank");
   };
 
   const getToolIcon = (name: string) => {
@@ -263,6 +439,30 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={handlePlayWeakDomainBriefing}
+                disabled={weakBriefingLoading}
+                className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                  isWeakBriefingPlaying
+                    ? "bg-emerald-500 text-slate-950 border-emerald-400"
+                    : "bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700"
+                }`}
+              >
+                {weakBriefingLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#FF9900]" />
+                ) : (
+                  <Radio className="w-4 h-4 text-[#FF9900]" />
+                )}
+                <span>
+                  {weakBriefingLoading
+                    ? "Synthesizing..."
+                    : isWeakBriefingPlaying
+                    ? "Briefing Live"
+                    : "AI Weak-Domain Briefing"}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -389,8 +589,111 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
                 </div>
 
                 {/* Summary Callout */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                  {report.confidenceDescription}
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-300 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span>{report.confidenceDescription}</span>
+                  {report.dueFlashcardsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onNavigateToTab("flashcards");
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-[#FF9900]/15 hover:bg-[#FF9900]/25 border border-[#FF9900]/40 text-xs font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span className="font-mono tabular-nums">Drill {report.dueFlashcardsCount} due cards →</span>
+                    </button>
+                  )}
+                </div>
+
+                {weakBriefingError && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 text-xs text-rose-700 dark:text-rose-300">
+                    {weakBriefingError}
+                  </div>
+                )}
+
+                {/* AI Study Prescription Card */}
+                <div className="p-4 sm:p-5 rounded-xl border border-amber-500/30 bg-amber-50/40 dark:bg-slate-950/70 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#FF9900]" />
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                          AI Study Prescription · Professor Cloud Strategist
+                        </h3>
+                        {prescription && (
+                          <span className="text-xs font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                            +{prescription.projectedGainPts} pts projected
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {prescriptionLoading && !prescription
+                          ? "Synthesizing your highest-ROI exam remediation roadmap..."
+                          : prescription?.focusSummary ||
+                            prescriptionError ||
+                            "Highest-ROI steps tailored to your current CMI-16 telemetry."}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => fetchPrescription(true)}
+                        disabled={prescriptionLoading}
+                        className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#FF9900] text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${prescriptionLoading ? "animate-spin text-[#FF9900]" : ""}`} />
+                        <span>Refresh</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {prescriptionLoading && !prescription ? (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {[0, 1, 2].map((idx) => (
+                        <div
+                          key={idx}
+                          className="h-28 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 animate-pulse"
+                        />
+                      ))}
+                    </div>
+                  ) : prescription ? (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {prescription.actionSteps.slice(0, 3).map((step, idx) => (
+                        <button
+                          key={`${step.title}-${idx}`}
+                          type="button"
+                          onClick={() => handleExecutePrescriptionStep(step)}
+                          className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#FF9900] bg-white dark:bg-slate-900/80 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 group"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                              <span className="font-bold text-slate-400">STEP 0{idx + 1}</span>
+                              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                +{step.impactPts} pts
+                              </span>
+                            </div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-[#FF9900] transition-colors">
+                              {step.title}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                              {step.rationale}
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-[#FF9900] pt-1 border-t border-slate-100 dark:border-slate-800">
+                            <span>
+                              {step.recommendedMode === "voice" && step.targetTab === "blueprint-lesson"
+                                ? "Play AI Briefing"
+                                : step.targetTab === "professor"
+                                ? "Launch Socratic Drill"
+                                : "Open Module"}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Side-by-side Recharts Visuals: 6-Pillar Radar + 4-Domain Target Bars */}
@@ -518,7 +821,7 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex-wrap">
                         <button
                           type="button"
                           onClick={() => {
@@ -532,11 +835,26 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
                         </button>
                         <button
                           type="button"
+                          onClick={() =>
+                            handleLaunchProfessorForDimension(
+                              dim.name,
+                              dim.insight,
+                              dim.id as AwsPillarId,
+                              dim.leadAgent
+                            )
+                          }
+                          className="min-h-[40px] px-3 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-xs font-semibold text-cyan-700 dark:text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Bot className="w-3.5 h-3.5" />
+                          <span>Fix with Professor</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             onClose();
                             onNavigateToTab("question-bank");
                           }}
-                          className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
                           <span>Practice Pillar</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -586,8 +904,8 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
                               </p>
                             </div>
 
-                            <div className="flex items-center gap-3 shrink-0">
-                              <div className="w-28">
+                            <div className="flex items-center gap-2 sm:gap-3 shrink-0 flex-wrap">
+                              <div className="w-24 sm:w-28">
                                 <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1">
                                   <span className="font-bold text-slate-900 dark:text-white">{dim.score}%</span>
                                   <span className="text-slate-400">/{dim.target}%</span>
@@ -596,6 +914,22 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
                                   <div className={`h-full rounded-full ${st.barClass}`} style={{ width: `${dim.score}%` }} />
                                 </div>
                               </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleLaunchProfessorForDimension(
+                                    dim.name,
+                                    dim.insight,
+                                    dim.group === "pillar" ? (dim.id as AwsPillarId) : undefined,
+                                    dim.leadAgent
+                                  )
+                                }
+                                title={`Drill ${dim.shortName} with Professor Cloud & ${agent.name}`}
+                                className="min-h-[38px] px-2.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 text-xs font-semibold text-cyan-700 dark:text-cyan-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Bot className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Professor</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {

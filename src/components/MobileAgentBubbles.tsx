@@ -42,9 +42,11 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
     triggerPillarBubble,
     consultCouncil,
     isConsulting,
+    isSyncingMemory,
+    syncStatus,
   } = useAgentWorkforce();
 
-  const { playLesson, currentLesson, isPlaying } = useAudioLesson();
+  const { playLesson, currentLesson, isPlaying, tourState } = useAudioLesson();
   const [councilInput, setCouncilInput] = useState("");
   const [lastAnswer, setLastAnswer] = useState<string | null>(null);
 
@@ -91,7 +93,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
     <>
       {/* Smart Contextual Virtual Pop-Up Bubble (Thumb-Zone Floating Card, Non-Intrusive) */}
       <AnimatePresence>
-        {activeBubble && !isMeshSheetOpen && (
+        {activeBubble && !isMeshSheetOpen && !tourState.spotlightVisible && (
           <motion.div
             initial={{ opacity: 0, y: 18, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -242,7 +244,24 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                       Cross-Aware AI Agent Workforce
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      7 synced specialists · 6 AWS Well-Architected Pillars · {activeCertTrack}
+                      7 synced specialists · 6 AWS Pillars · {activeCertTrack} ·{" "}
+                      <span
+                        className={
+                          syncStatus === "cloud"
+                            ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                            : syncStatus === "partial"
+                            ? "text-amber-600 dark:text-amber-400 font-semibold"
+                            : "text-slate-500 dark:text-slate-400"
+                        }
+                      >
+                        {isSyncingMemory
+                          ? "Syncing..."
+                          : syncStatus === "cloud"
+                          ? "Firestore + Cloud SQL"
+                          : syncStatus === "partial"
+                          ? "Cloud Sync Partial"
+                          : "Offline Vault"}
+                      </span>
                     </p>
                   </div>
 
@@ -412,17 +431,31 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {!h.resolved ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  resolveHandoff(h.id);
-                                  setIsMeshSheetOpen(false);
-                                  onNavigateToTab(h.recommendedTab || "question-bank");
-                                }}
-                                className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                              >
-                                Drill
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    resolveHandoff(h.id);
+                                  }}
+                                  className="min-h-[40px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                  title="Mark handoff complete"
+                                >
+                                  Done
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    resolveHandoff(h.id);
+                                    setIsMeshSheetOpen(false);
+                                    onNavigateToTab(h.recommendedTab || "question-bank");
+                                  }}
+                                  className="min-h-[40px] px-3 rounded-lg bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Drill
+                                </button>
+                              </>
                             ) : (
                               <span className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                                 <CheckCircle2 className="w-3.5 h-3.5" /> Done

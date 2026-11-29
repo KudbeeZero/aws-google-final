@@ -22,14 +22,26 @@ import {
   ChevronRight,
   Award,
   BookOpen,
+  Bot,
+  Radio,
+  Loader2,
+  AlignLeft,
 } from "lucide-react";
 import { useAudioLesson, AudioLessonItem } from "../contexts/AudioLessonContext";
+import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { addXP } from "../services/gamificationService";
+import { base64ToBlob } from "../services/audioCacheService";
+import { ExamConfidenceReport } from "../services/readinessService";
+import { ProfessorDrillIntent, WeakDomainBriefingData } from "../types/studyLoop";
 import { triggerHaptic } from "../utils/haptics";
 
 interface BlueprintLessonViewProps {
   onAddMinutes?: (mins: number) => void;
   onNavigateToTab?: (tab: string) => void;
+  readinessReport?: ExamConfidenceReport;
+  onLaunchProfessorDrill?: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
+  initialChapterId?: string;
+  onOpenArchitectureScenario?: (scenarioId: string) => void;
 }
 
 interface ChapterQuestion {
@@ -310,20 +322,40 @@ const SUPPORT_TIERS = [
   },
 ];
 
+const CHAPTER_TO_ARCH_SCENARIO: Record<string, { id: string; label: string }> = {
+  "blueprint-ch-1": { id: "3-tier-vpc", label: "3-Tier High-Availability VPC" },
+  "blueprint-ch-2": { id: "3-tier-vpc", label: "3-Tier High-Availability VPC" },
+  "blueprint-ch-3": { id: "cloudfront-s3", label: "CloudFront Edge + Private S3 OAC" },
+  "blueprint-ch-4": { id: "cloudfront-s3", label: "CloudFront Edge + Private S3 OAC" },
+  "blueprint-ch-5": { id: "serverless-api", label: "Serverless Event-Driven API" },
+  "blueprint-ch-6": { id: "serverless-api", label: "Serverless Event-Driven API" },
+};
+
 export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
   onAddMinutes,
   onNavigateToTab,
+  readinessReport,
+  onLaunchProfessorDrill,
+  initialChapterId,
+  onOpenArchitectureScenario,
 }) => {
   const {
     currentLesson,
     isPlaying,
     isLoading,
     playLesson,
+    playAudioBlob,
     playQueue,
     precacheLessons,
     precacheProgress,
     listenedLessonIds,
+    transcriptSegments,
+    activeSegmentIndex,
+    seekToSegment,
+    currentTime,
+    duration,
   } = useAudioLesson();
+  const { activeCertTrack, memory: workforceMemory, dispatchStudyEvent } = useAgentWorkforce();
 
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [completedIds, setCompletedIds] = useState<string[]>(() => {
@@ -344,6 +376,26 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
   const [capstoneStage, setCapstoneStage] = useState<number>(0);
   const [xpToast, setXpToast] = useState<string | null>(null);
 
+  // Synced Transcript + Weak-Domain AI Briefing states
+  const [showTranscript, setShowTranscript] = useState<boolean>(true);
+  const [manualScrollPaused, setManualScrollPaused] = useState<boolean>(false);
+  const transcriptContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const activeSegRef = React.useRef<HTMLButtonElement | null>(null);
+  const programmaticScrollRef = React.useRef<boolean>(false);
+
+  const [briefingLoading, setBriefingLoading] = useState<boolean>(false);
+  const [briefingError, setBriefingError] = useState<string | null>(null);
+  const [activeBriefing, setActiveBriefing] = useState<WeakDomainBriefingData | null>(null);
+  const [briefingAnswerIdx, setBriefingAnswerIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!initialChapterId) return;
+    const idx = CHAPTERS.findIndex((c) => c.id === initialChapterId);
+    if (idx >= 0) {
+      setActiveIndex(idx);
+    }
+  }, [initialChapterId]);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ completedIds }));
@@ -353,6 +405,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
   }, [completedIds]);
 
   const activeChapter = CHAPTERS[activeIndex];
+  const linkedArchTarget = CHAPTER_TO_ARCH_SCENARIO[activeChapter.id] || CHAPTER_TO_ARCH_SCENARIO["blueprint-ch-1"];
   const chapterAudioItems: AudioLessonItem[] = useMemo(
     () =>
       CHAPTERS.map((ch) => ({
@@ -384,9 +437,16 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
   const handleAnswerSelect = (optIdx: number) => {
     triggerHaptic("light");
     setSelectedAnswers((prev) => ({ ...prev, [activeChapter.id]: optIdx }));
+    const chapterCorrect = optIdx === activeChapter.question.correctIndex;
+    dispatchStudyEvent({
+      sourceTab: "blueprint-lesson",
+      domainId: activeChapter.domainTag,
+      topic: `Blueprint ${activeChapter.number}: ${activeChapter.shortTitle}`,
+      outcome: chapterCorrect ? "correct" : "incorrect",
+    });
 
     if (
-      optIdx === activeChapter.question.correctIndex &&
+      chapterCorrect &&
       !completedIds.includes(activeChapter.id)
     ) {
       triggerHaptic("success");
@@ -394,7 +454,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       addXP(40, `Blueprint ${activeChapter.number}: ${activeChapter.shortTitle}`);
       onAddMinutes?.(2);
       showToast(`+40 XP · Chapter ${activeChapter.number} Mastered`);
-    } else if (optIdx !== activeChapter.question.correctIndex) {
+    } else if (!chapterCorrect) {
       triggerHaptic("error");
     }
   };
@@ -408,7 +468,115 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       addXP(20, `Completed Blueprint ${activeChapter.number}`);
       onAddMinutes?.(2);
       showToast(`+20 XP · Marked Chapter ${activeChapter.number} Complete`);
+      dispatchStudyEvent({
+        sourceTab: "blueprint-lesson",
+        domainId: activeChapter.domainTag,
+        topic: `Blueprint ${activeChapter.number}: ${activeChapter.shortTitle}`,
+        outcome: "mastered",
+      });
     }
+  };
+
+  // Auto-scroll active transcript segment when synced
+  useEffect(() => {
+    if (!showTranscript || manualScrollPaused) return;
+    if (!activeSegRef.current || !transcriptContainerRef.current) return;
+    programmaticScrollRef.current = true;
+    activeSegRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const timer = window.setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [activeSegmentIndex, showTranscript, manualScrollPaused]);
+
+  const handleTranscriptScroll = () => {
+    if (programmaticScrollRef.current) return;
+    if (isPlaying) {
+      setManualScrollPaused(true);
+    }
+  };
+
+  const isBriefingLessonActive = Boolean(activeBriefing && currentLesson?.id === activeBriefing.id);
+
+  // Generate & play personalized Hands-Free AI Professor Weak-Domain Briefing
+  const handlePlayWeakDomainBriefing = async () => {
+    if (briefingLoading) return;
+    triggerHaptic("medium");
+    setBriefingLoading(true);
+    setBriefingError(null);
+    setBriefingAnswerIdx(null);
+
+    try {
+      const weakestDomain = readinessReport?.weakestDomain?.name || "Security and Compliance";
+      const weakestPillar = readinessReport?.weakestPillar?.name || "Security";
+      const res = await fetch("/api/audio/weak-spot-briefing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          certTrack: activeCertTrack,
+          weakestDomain,
+          weakestPillar,
+          scaledScore: readinessReport?.scaledScore || 640,
+          streakDays: readinessReport?.streakDays || 1,
+          weakConcepts: workforceMemory?.weakConcepts || [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || "Unable to synthesize weak-domain briefing.");
+      }
+
+      const briefing: WeakDomainBriefingData = data;
+      setActiveBriefing(briefing);
+      setShowTranscript(true);
+      setManualScrollPaused(false);
+
+      const lessonItem: AudioLessonItem = {
+        id: briefing.id,
+        title: briefing.title,
+        module: `AI Professor Briefing · ${briefing.weakestPillar}`,
+        subtitle: briefing.weakestDomain,
+        text: briefing.summaryScript,
+        turns: briefing.turns,
+        pillar: weakestPillar,
+      };
+
+      if (briefing.audioBase64) {
+        const blob = base64ToBlob(briefing.audioBase64, briefing.mimeType || "audio/wav");
+        await playAudioBlob(lessonItem, blob, "gemini-neural");
+      } else {
+        await playLesson(lessonItem);
+      }
+
+      dispatchStudyEvent({
+        sourceTab: "blueprint-lesson",
+        pillar: (readinessReport?.weakestPillar?.id as any) || "security",
+        topic: briefing.title,
+        outcome: "audio",
+      });
+      onAddMinutes?.(2);
+    } catch (err: any) {
+      setBriefingError(err?.message || "Could not launch weak-domain audio briefing.");
+    } finally {
+      setBriefingLoading(false);
+    }
+  };
+
+  const handleSelectBriefingCheckpoint = (idx: number) => {
+    if (!activeBriefing || briefingAnswerIdx !== null) return;
+    setBriefingAnswerIdx(idx);
+    const correct = idx === activeBriefing.checkpointQuestion.correctIndex;
+    triggerHaptic(correct ? "success" : "error");
+    if (correct) {
+      addXP(50, `Briefing Checkpoint: ${activeBriefing.weakestPillar}`);
+      showToast("+50 XP · Weak-Domain Briefing Verified");
+    }
+    dispatchStudyEvent({
+      sourceTab: "blueprint-lesson",
+      pillar: (readinessReport?.weakestPillar?.id as any) || "security",
+      topic: activeBriefing.checkpointQuestion.prompt.slice(0, 72),
+      outcome: correct ? "correct" : "incorrect",
+    });
   };
 
   const getChapterIcon = (idx: number) => {
@@ -477,6 +645,23 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
             </button>
 
             <button
+              onClick={handlePlayWeakDomainBriefing}
+              disabled={briefingLoading}
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 border border-slate-700 transition-colors cursor-pointer"
+            >
+              {briefingLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#FF9900]" />
+              ) : (
+                <Radio className="w-4 h-4 text-[#FF9900]" />
+              )}
+              <span>
+                {briefingLoading
+                  ? "Synthesizing Briefing..."
+                  : `AI Weak-Domain Briefing${readinessReport?.weakestPillar ? ` (${readinessReport.weakestPillar.shortName})` : ""}`}
+              </span>
+            </button>
+
+            <button
               onClick={() => {
                 triggerHaptic("light");
                 precacheLessons(chapterAudioItems, "AWS CLF-C02 Blueprint");
@@ -514,6 +699,91 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Briefing Error */}
+        {briefingError && (
+          <div className="mt-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+            <span>{briefingError}</span>
+            <button
+              type="button"
+              onClick={handlePlayWeakDomainBriefing}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Active AI Professor Weak-Domain Briefing Checkpoint Card */}
+        {activeBriefing && (
+          <div className="mt-4 p-4 rounded-xl bg-slate-950 text-white border border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-mono text-amber-400 font-semibold">
+                  Hands-Free AI Professor Briefing · {activeBriefing.weakestPillar}
+                </div>
+                <h4 className="text-sm font-bold text-white mt-0.5">{activeBriefing.title}</h4>
+              </div>
+              {onLaunchProfessorDrill && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onLaunchProfessorDrill({
+                      sourceTab: "blueprint-lesson",
+                      topic: activeBriefing.weakestDomain,
+                      preferredMode: "socratic",
+                      prompt: `Following up on my Weak-Domain Briefing on "${activeBriefing.weakestDomain}" (${activeBriefing.weakestPillar}): break down the #1 AWS exam distinction and give me a practice trap question.`,
+                    })
+                  }
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#FF9900] text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>Ask Professor Cloud</span>
+                </button>
+              )}
+            </div>
+
+            {/* Briefing Voice Checkpoint Question */}
+            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="text-amber-400 font-bold">AUDIO CHECKPOINT (+50 XP)</span>
+                <span className="text-slate-400">{activeBriefing.weakestDomain}</span>
+              </div>
+              <p className="text-xs font-semibold text-slate-100 leading-relaxed">
+                {activeBriefing.checkpointQuestion.prompt}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {activeBriefing.checkpointQuestion.options.map((opt, idx) => {
+                  const chosen = briefingAnswerIdx === idx;
+                  const right = idx === activeBriefing.checkpointQuestion.correctIndex;
+                  const revealed = briefingAnswerIdx !== null;
+                  let cls = "bg-slate-950 border-slate-800 text-slate-200 hover:border-amber-500/60";
+                  if (revealed) {
+                    if (right) cls = "bg-emerald-950/90 border-emerald-500 text-emerald-200 font-bold";
+                    else if (chosen) cls = "bg-rose-950/90 border-rose-500 text-rose-200 font-bold";
+                    else cls = "bg-slate-950/50 border-slate-900 text-slate-500 opacity-60";
+                  }
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={revealed}
+                      onClick={() => handleSelectBriefingCheckpoint(idx)}
+                      className={`min-h-[44px] p-2.5 rounded-lg border text-left text-xs transition-all cursor-pointer ${cls}`}
+                    >
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+              {briefingAnswerIdx !== null && (
+                <p className="text-[11px] text-slate-300 leading-relaxed pt-1">
+                  {activeBriefing.checkpointQuestion.rationale}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Chapter Navigation Stepper */}
@@ -602,36 +872,168 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
               </p>
             </div>
 
-            <button
-              onClick={() => {
-                triggerHaptic("light");
-                playLesson(activeAudioItem, { toggleIfSame: true });
-              }}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer border ${
-                isThisChapterPlaying
-                  ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
-                  : "bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700"
-              }`}
-            >
-              {isThisChapterLoading ? (
-                <span>Loading Audio...</span>
-              ) : isThisChapterPlaying ? (
-                <>
-                  <Pause className="w-4 h-4" />
-                  <span>Pause Chapter</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-4 h-4" />
-                  <span>Listen to Chapter</span>
-                </>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenArchitectureScenario && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    onOpenArchitectureScenario(linkedArchTarget.id);
+                  }}
+                  title={`Inspect ${linkedArchTarget.label} in the live topology sandbox`}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border bg-sky-50 dark:bg-sky-950/30 hover:bg-sky-100 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                >
+                  <Layers className="w-4 h-4 shrink-0" />
+                  <span>Open Live Topology Sandbox</span>
+                </button>
               )}
-            </button>
+
+              <button
+                onClick={() => {
+                  triggerHaptic("light");
+                  playLesson(activeAudioItem, { toggleIfSame: true });
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer border ${
+                  isThisChapterPlaying
+                    ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
+                    : "bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700"
+                }`}
+              >
+                {isThisChapterLoading ? (
+                  <span>Loading Audio...</span>
+                ) : isThisChapterPlaying ? (
+                  <>
+                    <Pause className="w-4 h-4" />
+                    <span>Pause Chapter</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4" />
+                    <span>Listen to Chapter</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
             {activeChapter.summary}
           </p>
+
+          {/* Interactive Tap-to-Seek Synced Audio Transcript */}
+          {(() => {
+            const chapterSegments =
+              currentLesson?.id === activeAudioItem.id || isBriefingLessonActive
+                ? transcriptSegments
+                : activeChapter.audioScript
+                    .split(/(?<=[.!?])\s+/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((text, idx, arr) => ({
+                      id: `${activeChapter.id}-preview-${idx}`,
+                      index: idx,
+                      speaker: "Narrator" as const,
+                      text,
+                      startRatio: idx / Math.max(1, arr.length),
+                      endRatio: (idx + 1) / Math.max(1, arr.length),
+                    }));
+            const liveAudioMatchesChapter = currentLesson?.id === activeAudioItem.id || isBriefingLessonActive;
+
+            return (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTranscript((v) => !v)}
+                    className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  >
+                    <AlignLeft className="w-3.5 h-3.5 text-[#FF9900]" />
+                    <span>
+                      {isBriefingLessonActive
+                        ? "Live Synced Briefing Transcript"
+                        : `Synced Chapter ${activeChapter.number} Transcript`}
+                    </span>
+                    {liveAudioMatchesChapter && duration > 0 && (
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        · {Math.floor(currentTime)}s / {Math.floor(duration)}s
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    {manualScrollPaused && liveAudioMatchesChapter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualScrollPaused(false);
+                          activeSegRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        }}
+                        className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold cursor-pointer"
+                      >
+                        Sync to Live
+                      </button>
+                    )}
+                    {onLaunchProfessorDrill && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onLaunchProfessorDrill({
+                            sourceTab: "blueprint-lesson",
+                            topic: `${activeChapter.shortTitle}: ${activeChapter.domainTag}`,
+                            preferredMode: "socratic",
+                            prompt: `I'm studying Blueprint Chapter ${activeChapter.number} (${activeChapter.title}). Give me a crisp Socratic walk-through of the trickiest AWS exam trade-off here and quiz me.`,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#FF9900] text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Bot className="w-3 h-3 text-[#FF9900]" />
+                        <span>Ask Professor</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {showTranscript && (
+                  <div
+                    ref={transcriptContainerRef}
+                    onScroll={handleTranscriptScroll}
+                    className="max-h-48 overflow-y-auto p-2.5 space-y-1.5 touch-scroll"
+                  >
+                    {chapterSegments.map((seg) => {
+                      const isActiveSeg = liveAudioMatchesChapter && activeSegmentIndex === seg.index;
+                      return (
+                        <button
+                          key={seg.id}
+                          ref={isActiveSeg ? activeSegRef : undefined}
+                          type="button"
+                          onClick={async () => {
+                            triggerHaptic("light");
+                            if (!liveAudioMatchesChapter) {
+                              await playLesson(activeAudioItem);
+                              setManualScrollPaused(false);
+                            } else {
+                              seekToSegment(seg.index);
+                              setManualScrollPaused(false);
+                            }
+                          }}
+                          className={`w-full text-left px-3 py-2 rounded-lg text-xs leading-relaxed transition-colors cursor-pointer flex items-start gap-2.5 ${
+                            isActiveSeg
+                              ? "bg-amber-500/15 dark:bg-amber-500/20 text-slate-900 dark:text-white font-semibold border border-amber-500/40"
+                              : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900 border border-transparent"
+                          }`}
+                        >
+                          <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                            {String(seg.index + 1).padStart(2, "0")}
+                          </span>
+                          <span className="flex-1">{seg.text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* CHAPTER-SPECIFIC INTERACTIVE DIAGRAM / EXPLORER */}
           {activeIndex === 0 && (
@@ -1247,6 +1649,23 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   </div>
                 </button>
               </div>
+              {onLaunchProfessorDrill && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onLaunchProfessorDrill({
+                      sourceTab: "blueprint-lesson",
+                      topic: activeChapter.title,
+                      preferredMode: "socratic",
+                      prompt: `Quiz me on Blueprint Chapter ${activeChapter.number}: ${activeChapter.title}. Focus on the key takeaways: ${activeChapter.keyTakeaways.slice(0, 2).join(" | ")}`,
+                    })
+                  }
+                  className="w-full min-h-[44px] p-3 rounded-xl bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-95"
+                >
+                  <Bot className="w-4 h-4" />
+                  <span>Drill Chapter {activeChapter.number} with Professor Cloud</span>
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -24,8 +24,10 @@ import {
   VolumeX
 } from "lucide-react";
 import { TrickQuestion, TrickQuestionOption } from "../types";
+import { ProfessorDrillIntent } from "../types/studyLoop";
 import { ParticleEffect } from "./ParticleEffect";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
+import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { 
   addXP, 
   recordGameSessionMetric, 
@@ -40,6 +42,7 @@ interface TrickQuestionSimulatorProps {
   onResetQuiz: () => void;
   savedState?: any;
   onSaveState?: (state: any) => void;
+  onLaunchProfessorDrill?: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
 }
 
 // Domain-based Agent heuristics for Hint Tier 3 (Agent Whisper)
@@ -72,7 +75,8 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
   onRecordResult,
   onResetQuiz,
   savedState,
-  onSaveState
+  onSaveState,
+  onLaunchProfessorDrill,
 }) => {
   const [currentIdx, setCurrentIdx] = useState(savedState?.currentIdx || 0);
   const [selectedKey, setSelectedKey] = useState<"A" | "B" | "C" | "D" | null>(null);
@@ -125,6 +129,7 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
   };
 
   const { playLesson, currentLesson, isPlaying: isGlobalPlaying } = useAudioLesson();
+  const { dispatchStudyEvent } = useAgentWorkforce();
   const scenarioAudioId = `sim-q-${activeQuestion.id}`;
   const explainAudioId = `sim-exp-${activeQuestion.id}`;
 
@@ -166,6 +171,13 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
 
     onRecordResult(activeQuestion.id, isCorrect);
     setIsSubmitted(true);
+    dispatchStudyEvent({
+      sourceTab: "simulator",
+      domainId: activeQuestion.domainId,
+      topic: `${activeQuestion.domainName}: ${activeQuestion.scenario.slice(0, 65)}`,
+      outcome: isCorrect ? "correct" : "incorrect",
+      reactionMs: responseTime,
+    });
 
     if (isCorrect) {
       const newStreak = streak + 1;
@@ -678,6 +690,26 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                     );
                   })}
                 </div>
+
+                {onLaunchProfessorDrill && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLaunchProfessorDrill({
+                        sourceTab: "simulator",
+                        domainId: activeQuestion.domainId,
+                        topic: activeQuestion.domainName,
+                        preferredMode: "distractor",
+                        summonAgent: "trapmaster",
+                        prompt: `I just reviewed this CLF-C02 scenario (${activeQuestion.domainName}): "${activeQuestion.scenario}". Explain why option ${activeQuestion.correctAnswer} beats the distractors (${activeQuestion.trickAlert}) and test me on a similar trap.`,
+                      })
+                    }
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-lg bg-[#FF9900] hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Bot className="w-4 h-4" />
+                    <span>Ask Professor Cloud Why &amp; Drill Similar Trap</span>
+                  </button>
+                )}
               </div>
 
               {/* Tips block */}

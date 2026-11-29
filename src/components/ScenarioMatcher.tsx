@@ -29,6 +29,7 @@ import {
   getGamificationProfile 
 } from "../services/gamificationService";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
+import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 
 interface Scenario {
   id: string;
@@ -187,6 +188,7 @@ export const ScenarioMatcher: React.FC = () => {
   const [questionStartTime, setQuestionStartTime] = useState<number>(Date.now());
   const [responseTimes, setResponseTimes] = useState<number[]>([]);
   const { playLesson, currentLesson, isPlaying: isGlobalPlaying } = useAudioLesson();
+  const { dispatchStudyEvent } = useAgentWorkforce();
 
   const currentScenario = GAME_SCENARIOS[currentIdx];
 
@@ -240,6 +242,13 @@ export const ScenarioMatcher: React.FC = () => {
         choice: "TIME EXPIRED"
       }
     ]);
+    dispatchStudyEvent({
+      sourceTab: "matching",
+      domainId: currentScenario.domainId,
+      topic: currentScenario.correctService,
+      outcome: "incorrect",
+      reactionMs: reactionTime,
+    });
   };
 
   // Lifelines
@@ -295,6 +304,13 @@ export const ScenarioMatcher: React.FC = () => {
         choice: option
       }
     ]);
+    dispatchStudyEvent({
+      sourceTab: "matching",
+      domainId: currentScenario.domainId,
+      topic: currentScenario.correctService,
+      outcome: isCorrect ? "correct" : "incorrect",
+      reactionMs: reactionTime,
+    });
   };
 
   const handleNext = () => {

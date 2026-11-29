@@ -24,7 +24,7 @@ import {
 import {
   useAudioLesson,
   ELEVENLABS_VOICES,
-  AudioLessonItem,
+  podcastShowCover,
 } from "../contexts/AudioLessonContext";
 import { AmbientSoundscapeMode } from "../services/ambientAudioService";
 import { triggerHaptic } from "../utils/haptics";
@@ -66,8 +66,10 @@ export const GlobalAudioPlayer: React.FC = () => {
     cacheStats,
     serverStatus,
     isDrawerOpen,
+    isTourModalOpen,
     isPlayerDismissed,
     precacheProgress,
+    tourState,
     setIsDrawerOpen,
     setIsTourModalOpen,
     setIsPlayerDismissed,
@@ -93,6 +95,7 @@ export const GlobalAudioPlayer: React.FC = () => {
   } = useAudioLesson();
 
   const [libraryFilter, setLibraryFilter] = useState("");
+  const [miniArtFailed, setMiniArtFailed] = useState(false);
 
   const activeVoice =
     ELEVENLABS_VOICES.find((v) => v.id === voiceId) || ELEVENLABS_VOICES[0];
@@ -154,12 +157,12 @@ export const GlobalAudioPlayer: React.FC = () => {
         </div>
       )}
 
-      {/* Compact Apple-Style Frosted Mini-Player */}
-      {currentLesson && !isPlayerDismissed && (
+      {/* Compact Apple Podcasts Dark-Glass Mini-Player (hidden when Spotlight Tour or full Studio modal is visible) */}
+      {currentLesson && !isPlayerDismissed && !tourState.spotlightVisible && !isTourModalOpen && (
         <div
           role="region"
           aria-label="Lesson Audio Player"
-          className="fixed bottom-[calc(4.15rem+env(safe-area-inset-bottom))] md:bottom-5 left-3 right-3 md:left-auto md:right-6 md:w-[440px] z-30 bg-white/92 dark:bg-slate-900/94 backdrop-blur-2xl border border-slate-200/80 dark:border-slate-700/70 rounded-2xl shadow-xl overflow-hidden transition-all"
+          className="fixed bottom-[calc(4.15rem+env(safe-area-inset-bottom))] md:bottom-5 left-3 right-3 md:left-auto md:right-6 md:w-[440px] z-30 bg-[#0B0F19]/94 text-white backdrop-blur-2xl border border-white/12 rounded-2xl shadow-[0_18px_48px_-10px_rgba(0,0,0,0.65)] overflow-hidden transition-all"
         >
           {/* Interactive Progress Track */}
           <div
@@ -169,57 +172,72 @@ export const GlobalAudioPlayer: React.FC = () => {
               const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
               seekTo(ratio * duration);
             }}
-            className="h-1.5 w-full bg-slate-200/80 dark:bg-slate-800 cursor-pointer relative"
+            className="h-1.5 w-full bg-white/10 cursor-pointer relative"
             title="Seek audio position"
           >
             <div
-              className="h-full bg-amber-500 transition-all duration-150"
+              className="h-full bg-[#FF9900] transition-all duration-150"
               style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          <div className="px-3 py-2 flex items-center gap-2">
-            {/* Play / Pause Button */}
+          <div className="px-3 py-2 flex items-center gap-2.5">
+            {/* Artwork + Play/Pause Trigger */}
             <button
               onClick={togglePlayPause}
-              className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+              className="relative w-11 h-11 rounded-xl bg-slate-900 border border-white/15 text-white flex items-center justify-center shrink-0 overflow-hidden hover:opacity-95 transition-opacity cursor-pointer shadow-xs"
               aria-label={isPlaying ? "Pause lesson audio" : "Play lesson audio"}
             >
-              {isLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : isPlaying ? (
-                <Pause className="w-4 h-4 fill-current" />
-              ) : (
-                <Play className="w-4 h-4 fill-current ml-0.5" />
-              )}
+              {!miniArtFailed ? (
+                <img
+                  src={currentLesson.artworkSrc || podcastShowCover}
+                  alt={currentLesson.title}
+                  referrerPolicy="no-referrer"
+                  onError={() => setMiniArtFailed(true)}
+                  className="absolute inset-0 w-full h-full object-cover opacity-55"
+                />
+              ) : null}
+              <span className="relative z-10 w-7 h-7 rounded-full bg-[#FF9900] text-slate-950 flex items-center justify-center shadow-sm">
+                {isLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                )}
+              </span>
             </button>
 
-            {/* Lesson Title + Live Waveform */}
+            {/* Lesson Title -> Opens Apple Podcast & Tour Studio */}
             <button
               onClick={() => {
                 triggerHaptic("light");
-                setIsDrawerOpen(true);
+                if (currentLesson.turns?.length || currentLesson.episodeId || currentLesson.id.startsWith("ai-tour-stop")) {
+                  setIsTourModalOpen(true);
+                } else {
+                  setIsDrawerOpen(true);
+                }
               }}
               className="flex-1 min-w-0 text-left cursor-pointer group"
-              title="Open Audio Studio & Offline Library"
+              title="Open Audio Studio"
             >
-              <div className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors flex items-center gap-1.5">
+              <div className="text-xs font-bold text-white truncate group-hover:text-amber-400 transition-colors flex items-center gap-1.5">
                 {isPlaying && (
                   <span className="inline-flex items-end gap-0.5 h-3 shrink-0">
-                    <span className="w-0.5 h-2 bg-amber-500 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
-                    <span className="w-0.5 h-3 bg-amber-500 rounded-full animate-bounce" style={{ animationDelay: "140ms" }} />
-                    <span className="w-0.5 h-1.5 bg-amber-500 rounded-full animate-bounce" style={{ animationDelay: "280ms" }} />
+                    <span className="w-0.5 h-2 bg-amber-400 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
+                    <span className="w-0.5 h-3 bg-amber-400 rounded-full animate-bounce" style={{ animationDelay: "140ms" }} />
+                    <span className="w-0.5 h-1.5 bg-amber-400 rounded-full animate-bounce" style={{ animationDelay: "280ms" }} />
                   </span>
                 )}
                 <span className="truncate">{currentLesson.title}</span>
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5 tabular-nums">
-                <span>{currentLesson.module}</span>
+              <div className="text-[11px] text-slate-400 truncate flex items-center gap-1.5 tabular-nums">
+                <span className="truncate">{currentLesson.module}</span>
                 {duration > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      {formatTime(currentTime)} / {formatTime(duration)}
+                    <span className="shrink-0">
+                      {formatTime(currentTime)} / -{formatTime(Math.max(0, duration - currentTime))}
                     </span>
                   </>
                 )}
@@ -230,7 +248,7 @@ export const GlobalAudioPlayer: React.FC = () => {
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 onClick={() => skipBy(-15)}
-                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                className="p-2 rounded-lg text-slate-300 hover:text-white cursor-pointer"
                 aria-label="Rewind 15 seconds"
                 title="Back 15s"
               >
@@ -238,17 +256,17 @@ export const GlobalAudioPlayer: React.FC = () => {
               </button>
 
               <button
-                onClick={() => skipBy(15)}
-                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-                aria-label="Forward 15 seconds"
-                title="Forward 15s"
+                onClick={() => skipBy(30)}
+                className="p-2 rounded-lg text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Forward 30 seconds"
+                title="Forward 30s"
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
 
               <button
                 onClick={cycleSpeed}
-                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-nums cursor-pointer"
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-bold text-slate-100 tabular-nums cursor-pointer"
                 title="Playback Speed"
               >
                 {playbackRate}x
@@ -259,9 +277,9 @@ export const GlobalAudioPlayer: React.FC = () => {
                   triggerHaptic("light");
                   setIsDrawerOpen(true);
                 }}
-                className="p-2 rounded-lg text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                aria-label="Open Audio Studio"
-                title="Audio Studio, Ambience & Offline Library"
+                className="p-2 rounded-lg text-slate-300 hover:text-amber-400 hover:bg-white/10 cursor-pointer"
+                aria-label="Open Audio Settings & Offline Library"
+                title="Audio Settings, Ambience & Offline Vault"
               >
                 <ListMusic className="w-4 h-4" />
               </button>
@@ -271,7 +289,7 @@ export const GlobalAudioPlayer: React.FC = () => {
                   stopAudio();
                   setIsPlayerDismissed(true);
                 }}
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                className="p-2 rounded-lg text-slate-400 hover:text-white cursor-pointer"
                 aria-label="Dismiss mini player"
                 title="Dismiss player"
               >

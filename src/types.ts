@@ -3,6 +3,8 @@ export interface Flashcard {
   domainId: string;
   question: string;
   answer: string;
+  awsTip?: string;
+  difficulty?: "easy" | "medium" | "hard" | "Easy" | "Medium" | "Hard";
 }
 
 export interface TrickQuestionOption {
