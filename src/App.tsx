@@ -1697,10 +1697,11 @@ export default function App() {
       {/* Apple iOS-Style Frosted Bottom Tab Bar */}
       <nav 
         aria-label="Primary mobile navigation"
-        className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/92 dark:bg-slate-900/92 backdrop-blur-xl shrink-0 grid grid-cols-5 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
+        className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)] shrink-0 grid grid-cols-5 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
       >
         <button 
           onClick={() => handleTabChange("dashboard")}
+          aria-current={activeTab === "dashboard" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
             activeTab === "dashboard" 
               ? "text-amber-600 dark:text-amber-400" 
@@ -1716,6 +1717,7 @@ export default function App() {
         
         <button 
           onClick={() => handleTabChange("flashcards")}
+          aria-current={activeTab === "flashcards" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
             activeTab === "flashcards" 
               ? "text-amber-600 dark:text-amber-400" 
@@ -1731,6 +1733,7 @@ export default function App() {
 
         <button 
           onClick={() => handleTabChange("simulator")}
+          aria-current={activeTab === "simulator" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
             activeTab === "simulator" 
               ? "text-amber-600 dark:text-amber-400" 
@@ -1746,6 +1749,7 @@ export default function App() {
 
         <button 
           onClick={() => handleTabChange("professor")}
+          aria-current={activeTab === "professor" ? "page" : undefined}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
             activeTab === "professor" 
               ? "text-amber-600 dark:text-amber-400" 
@@ -1764,6 +1768,7 @@ export default function App() {
             triggerHaptic("light");
             setShowMobileMoreMenu(!showMobileMoreMenu);
           }}
+          aria-expanded={showMobileMoreMenu}
           className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
             ["question-bank", "matching", "slots", "lightning-rush", "blueprint-lesson", "visual-architecture", "interview", "agents", "vault", "backup", "algorand"].includes(activeTab) || showMobileMoreMenu
               ? "text-amber-600 dark:text-amber-400" 
@@ -1786,7 +1791,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-slate-100/98 dark:bg-slate-950/98 backdrop-blur-2xl border-t border-slate-200/60 dark:border-slate-800 rounded-t-3xl px-4 pt-3 space-y-5 max-h-[86dvh] overflow-y-auto touch-scroll shadow-2xl pb-[max(1.75rem,env(safe-area-inset-bottom))]"
+            className="animate-sheet-up bg-slate-100/98 dark:bg-slate-950/98 backdrop-blur-2xl border-t border-slate-200/60 dark:border-slate-800 rounded-t-3xl px-4 pt-3 space-y-5 max-h-[86dvh] overflow-y-auto touch-scroll shadow-2xl pb-[max(1.75rem,env(safe-area-inset-bottom))]"
           >
             {/* Drag handle + clean title */}
             <div className="space-y-2.5 sticky top-0 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md pt-0.5 pb-2 z-10 -mx-4 px-4 border-b border-slate-200/70 dark:border-slate-800/80">

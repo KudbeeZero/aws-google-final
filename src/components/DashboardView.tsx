@@ -1,11 +1,12 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import { motion } from "motion/react";
 import { 
   Award, CheckCircle, Flame, ShieldAlert, Sparkles, BookOpen, Layers, Trophy, 
   AlertTriangle, TrendingUp, ShieldCheck, Bot, HelpCircle, Zap, Lock, Cloud, 
   CloudLightning, Key, UserCheck, RefreshCw, Volume2, VolumeX, ExternalLink, 
   Mail, SlidersHorizontal, Check, X, Compass, Cpu, FileQuestion, Briefcase, 
-  Coins, Database, Server, Puzzle, ArrowRight, Gamepad2, Vault, Crown, Building2, Headphones, Radio
+  Coins, Database, Server, Puzzle, ArrowRight, Gamepad2, Vault, Crown, Building2, Headphones, Radio,
+  Plus, Target, Clock
 } from "lucide-react";
 import { DomainData, Flashcard, Achievement } from "../types";
 import { FirstTimeTools } from "./FirstTimeTools";
@@ -17,12 +18,14 @@ import { Achievements } from "./Achievements";
 import { GlobalLeaderboard } from "./GlobalLeaderboard";
 import { ReadinessMilestones, READINESS_MILESTONES } from "./ReadinessMilestones";
 import { DailySmartSprint } from "./DailySmartSprint";
+import { GoalConfettiBurst } from "./GoalConfettiBurst";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { AWS_SIX_PILLARS, WORKFORCE_AGENTS } from "../types/workforce";
 import { loginWithGoogle, loginAnonymously, logoutUser, registerWithEmail, loginWithEmail, getAuthDiagnostics, FirebaseAuthError } from "../lib/firebase";
 import { DashboardAnalyticsCharts } from "./DashboardAnalyticsCharts";
 import { trickQuestions } from "../data";
+import { triggerHaptic } from "../utils/haptics";
 
 const AchievementIcon: React.FC<{ name: string; unlocked: boolean }> = ({ name, unlocked }) => {
   const baseClass = `w-5 h-5 ${unlocked ? "text-[#FF9900]" : "text-slate-400"}`;
@@ -367,6 +370,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       learningPulse: true,
       leaderboard: true,
       dailyGoal: true,
+      recentActivity: true,
       weeklyChart: true,
       monthlyHeatmap: true,
       analyticsCharts: true,
@@ -383,7 +387,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const toggleWidget = (key: string) => {
     setWidgetVisibility(prev => {
-      const updated = { ...prev, [key]: !prev[key] };
+      const updated = { ...prev, [key]: !(prev[key] ?? true) };
       if (typeof window !== "undefined") {
         localStorage.setItem("aws_dashboard_widget_preferences_v1", JSON.stringify(updated));
       }
@@ -401,8 +405,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       learningPulse: true,
       leaderboard: true,
       dailyGoal: true,
+      recentActivity: true,
       weeklyChart: true,
       monthlyHeatmap: true,
+      analyticsCharts: true,
       diagnostics: true,
       domainBreakdown: true,
       interviewArchive: true,
@@ -416,8 +422,568 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  // Daily goal progress, celebration trigger, and 7-day momentum telemetry
+  const getLocalDateKey = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  const todayDateKey = getLocalDateKey(new Date());
+  const celebrationStorageKey = `aws_daily_goal_celebrated_${todayDateKey}`;
+  const isGoalAchieved = dailyStudyGoal > 0 && todayStudyMinutes >= dailyStudyGoal;
+  const goalProgressPercent =
+    dailyStudyGoal > 0
+      ? Math.min(100, Math.round((todayStudyMinutes / dailyStudyGoal) * 100))
+      : 0;
+  const minutesRemaining = Math.max(0, dailyStudyGoal - todayStudyMinutes);
+  const bonusMinutes = Math.max(0, todayStudyMinutes - dailyStudyGoal);
+
+  const [showGoalConfetti, setShowGoalConfetti] = useState(false);
+  const [confettiBurstKey, setConfettiBurstKey] = useState(0);
+  const [showGoalBanner, setShowGoalBanner] = useState(false);
+  const confettiTimerRef = useRef<number | null>(null);
+
+  const triggerGoalCelebration = useCallback(() => {
+    if (confettiTimerRef.current !== null) {
+      window.clearTimeout(confettiTimerRef.current);
+    }
+    setConfettiBurstKey((prev) => prev + 1);
+    setShowGoalConfetti(true);
+    setShowGoalBanner(true);
+    triggerHaptic("success");
+    confettiTimerRef.current = window.setTimeout(() => {
+      setShowGoalConfetti(false);
+      confettiTimerRef.current = null;
+    }, 2700);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (confettiTimerRef.current !== null) {
+        window.clearTimeout(confettiTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (isGoalAchieved) {
+      try {
+        if (localStorage.getItem(celebrationStorageKey) !== "1") {
+          localStorage.setItem(celebrationStorageKey, "1");
+          triggerGoalCelebration();
+        }
+      } catch {
+        triggerGoalCelebration();
+      }
+    } else {
+      try {
+        localStorage.removeItem(celebrationStorageKey);
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
+      setShowGoalBanner(false);
+      setShowGoalConfetti(false);
+    }
+  }, [isGoalAchieved, celebrationStorageKey, triggerGoalCelebration]);
+
+  const weeklyMomentum = useMemo(() => {
+    const dayLabels = ["S", "M", "T", "W", "T", "F", "S"];
+    const days: { key: string; label: string; minutes: number; isToday: boolean; metGoal: boolean }[] = [];
+    const now = new Date();
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - offset);
+      const key = getLocalDateKey(d);
+      const isToday = offset === 0;
+      const logged = dailyMinutesLog?.[key] ?? 0;
+      const minutes = isToday ? Math.max(todayStudyMinutes, logged) : logged;
+      days.push({
+        key,
+        label: dayLabels[d.getDay()],
+        minutes,
+        isToday,
+        metGoal: dailyStudyGoal > 0 && minutes >= dailyStudyGoal,
+      });
+    }
+    const maxMinutes = Math.max(dailyStudyGoal || 30, ...days.map((d) => d.minutes), 1);
+    const activeDays = days.filter((d) => d.minutes > 0).length;
+    return { days, maxMinutes, activeDays };
+  }, [dailyMinutesLog, todayStudyMinutes, dailyStudyGoal]);
+
+  // Persist exact completion timestamps for study sessions when minutes are logged
+  const [sessionTimestamps, setSessionTimestamps] = useState<{ [dateKey: string]: string }>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = localStorage.getItem("aws_study_session_timestamps_v1");
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const prevTodayMinutesRef = useRef<number>(todayStudyMinutes);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (todayStudyMinutes > prevTodayMinutesRef.current) {
+      const utcTodayKey = new Date().toISOString().split("T")[0];
+      const nowIso = new Date().toISOString();
+      setSessionTimestamps((prev) => {
+        const updated = {
+          ...prev,
+          [utcTodayKey]: nowIso,
+          [todayDateKey]: nowIso,
+        };
+        try {
+          localStorage.setItem("aws_study_session_timestamps_v1", JSON.stringify(updated));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return updated;
+      });
+    }
+    prevTodayMinutesRef.current = todayStudyMinutes;
+  }, [todayStudyMinutes, todayDateKey]);
+
+  const recentActivitySessions = useMemo(() => {
+    const utcTodayKey = new Date().toISOString().split("T")[0];
+    const mergedLog: { [key: string]: number } = { ...(dailyMinutesLog || {}) };
+    if (todayStudyMinutes > 0) {
+      mergedLog[utcTodayKey] = Math.max(mergedLog[utcTodayKey] || 0, todayStudyMinutes);
+    }
+
+    const parseLogDate = (key: string): Date => {
+      if (key.includes("T")) {
+        const parsed = new Date(key);
+        if (!Number.isNaN(parsed.getTime())) return parsed;
+      }
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+      if (match) {
+        return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      }
+      const fallback = new Date(key);
+      return Number.isNaN(fallback.getTime()) ? new Date() : fallback;
+    };
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const completedEntries = Object.entries(mergedLog)
+      .filter(([, mins]) => typeof mins === "number" && mins > 0)
+      .sort(([keyA], [keyB]) => {
+        const timeDiff = parseLogDate(keyB).getTime() - parseLogDate(keyA).getTime();
+        return timeDiff !== 0 ? timeDiff : keyB.localeCompare(keyA);
+      });
+
+    const totalSessions = completedEntries.length;
+
+    const sessions = completedEntries.slice(0, 3).map(([dateKey, minutes]) => {
+      const sessionDate = parseLogDate(dateKey);
+      const isToday = dateKey === utcTodayKey || dateKey === todayDateKey;
+      const dayStart = new Date(sessionDate);
+      dayStart.setHours(0, 0, 0, 0);
+      const diffDays = isToday
+        ? 0
+        : Math.max(0, Math.round((todayStart.getTime() - dayStart.getTime()) / (1000 * 60 * 60 * 24)));
+
+      let relativeLabel = sessionDate.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      if (diffDays === 0) relativeLabel = "Today";
+      else if (diffDays === 1) relativeLabel = "Yesterday";
+      else if (diffDays < 7) relativeLabel = `${diffDays} days ago`;
+
+      const exactIso = dateKey.includes("T") ? dateKey : sessionTimestamps[dateKey];
+      const formattedDate = sessionDate.toLocaleDateString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+
+      let formattedTime: string | null = null;
+      if (exactIso) {
+        const exactDate = new Date(exactIso);
+        if (!Number.isNaN(exactDate.getTime())) {
+          formattedTime = exactDate.toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          });
+        }
+      }
+
+      const goalMet = dailyStudyGoal > 0 && minutes >= dailyStudyGoal;
+      const percentOfGoal =
+        dailyStudyGoal > 0 ? Math.min(100, Math.round((minutes / dailyStudyGoal) * 100)) : 100;
+
+      return {
+        dateKey,
+        minutes,
+        goalMet,
+        percentOfGoal,
+        relativeLabel,
+        dateTimeAttr: exactIso || dateKey,
+        timestampText: formattedTime ? `${formattedDate} · ${formattedTime}` : formattedDate,
+      };
+    });
+
+    return { sessions, totalSessions };
+  }, [dailyMinutesLog, todayStudyMinutes, todayDateKey, dailyStudyGoal, sessionTimestamps]);
+
+  const cockpitRingRadius = 23;
+  const cockpitRingCircumference = 2 * Math.PI * cockpitRingRadius;
+  const cockpitRingOffset =
+    cockpitRingCircumference * (1 - goalProgressPercent / 100);
+
   return (
-    <div className="space-y-6 animate-fade-in pb-10">
+    <div className="space-y-5 sm:space-y-6 animate-fade-in pb-10">
+      {/* Lightweight GPU-Composited CSS Confetti Overlay */}
+      <GoalConfettiBurst active={showGoalConfetti} burstKey={confettiBurstKey} />
+
+      {/* Dismissible Inline Daily Goal Achieved Banner */}
+      {showGoalBanner && isGoalAchieved && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-emerald-900 dark:text-emerald-100 leading-tight">
+                Daily Goal Achieved
+              </div>
+              <div className="text-xs text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5 truncate">
+                {todayStudyMinutes} / {dailyStudyGoal} mins logged today
+                {bonusMinutes > 0 ? ` · +${bonusMinutes}m bonus` : " · Streak locked in"}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={triggerGoalCelebration}
+              className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Replay goal celebration"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Replay</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowGoalBanner(false)}
+              className="min-w-[40px] min-h-[40px] rounded-xl text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Dismiss goal celebration banner"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile-First Cockpit Summary: Daily Goal Ring + Streak & Weekly Momentum */}
+      <section
+        aria-label="Daily study cockpit"
+        className="grid grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4"
+      >
+        {/* Card 1: Daily Goal Progress Ring & Quick-Log */}
+        <div className="col-span-1 lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Target
+                className={`w-4 h-4 shrink-0 ${
+                  isGoalAchieved ? "text-emerald-500" : "text-[#FF9900]"
+                }`}
+              />
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
+                Daily Goal
+              </span>
+            </div>
+            {isGoalAchieved && (
+              <button
+                type="button"
+                onClick={triggerGoalCelebration}
+                className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                title="Replay confetti"
+              >
+                <Sparkles className="w-3 h-3 shrink-0" />
+                <span>Celebrate</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="relative w-14 h-14 shrink-0">
+              <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={cockpitRingRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="5"
+                  className="text-slate-100 dark:text-slate-800"
+                />
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={cockpitRingRadius}
+                  fill="none"
+                  stroke={isGoalAchieved ? "#10B981" : "#FF9900"}
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={cockpitRingCircumference}
+                  strokeDashoffset={cockpitRingOffset}
+                  className="transition-[stroke-dashoffset,stroke] duration-500 ease-out"
+                />
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white">
+                  {goalProgressPercent}%
+                </span>
+              </div>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="text-base sm:text-lg font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">
+                {todayStudyMinutes}
+                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                  /{dailyStudyGoal}m
+                </span>
+              </div>
+              <div
+                className={`text-[11px] font-medium mt-0.5 tabular-nums truncate ${
+                  isGoalAchieved
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                {isGoalAchieved
+                  ? bonusMinutes > 0
+                    ? `+${bonusMinutes}m bonus`
+                    : "Target reached"
+                  : `${minutesRemaining}m left today`}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onAddStudyMinutes(5);
+              }}
+              className="min-h-[44px] rounded-xl bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 dark:hover:bg-amber-950/40 text-slate-800 dark:text-slate-100 hover:text-amber-700 dark:hover:text-amber-300 border border-slate-200/80 dark:border-slate-700/80 text-xs font-bold tabular-nums flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>5m</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onAddStudyMinutes(15);
+              }}
+              className="min-h-[44px] rounded-xl bg-[#FF9900]/12 hover:bg-[#FF9900]/20 text-amber-800 dark:text-amber-300 border border-[#FF9900]/30 text-xs font-bold tabular-nums flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>15m</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Card 2: Streak Meter, 7-Day Momentum & Exam Readiness */}
+        <div className="col-span-1 lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Flame
+                className={`w-4 h-4 shrink-0 ${
+                  streak > 0 ? "text-orange-500" : "text-slate-400"
+                }`}
+              />
+              <span className="text-base sm:text-lg font-extrabold tabular-nums text-slate-900 dark:text-white leading-none">
+                {streak}d
+              </span>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                streak
+              </span>
+            </div>
+            <span className="text-[11px] font-medium tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
+              {weeklyMomentum.activeDays}/7d
+            </span>
+          </div>
+
+          {/* 7-Day Vertical Activity Strip */}
+          <div
+            className="grid grid-cols-7 gap-1 items-end h-12 pt-1"
+            aria-label="Last 7 days study activity"
+          >
+            {weeklyMomentum.days.map((day) => {
+              const barHeight =
+                day.minutes > 0
+                  ? Math.max(22, Math.round((day.minutes / weeklyMomentum.maxMinutes) * 100))
+                  : 12;
+              return (
+                <div
+                  key={day.key}
+                  className="flex flex-col items-center justify-end gap-1 h-full"
+                  title={`${day.key}: ${day.minutes}m`}
+                >
+                  <div className="w-full max-w-[14px] flex-1 flex items-end justify-center">
+                    <div
+                      style={{ height: `${barHeight}%` }}
+                      className={`w-full rounded-full transition-all duration-300 ${
+                        day.metGoal
+                          ? "bg-emerald-500"
+                          : day.minutes > 0
+                            ? "bg-[#FF9900]"
+                            : "bg-slate-200 dark:bg-slate-800"
+                      } ${day.isToday ? "ring-2 ring-amber-400/50 dark:ring-amber-400/40" : ""}`}
+                    />
+                  </div>
+                  <span
+                    className={`text-[10px] leading-none tabular-nums ${
+                      day.isToday
+                        ? "font-extrabold text-slate-900 dark:text-white"
+                        : "font-medium text-slate-400 dark:text-slate-500"
+                    }`}
+                  >
+                    {day.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Interactive Exam Readiness Action Strip */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic("light");
+              if (onOpenExamConfidenceModal) {
+                onOpenExamConfidenceModal();
+              } else {
+                onNavigateToTab("simulator");
+              }
+            }}
+            className="min-h-[44px] w-full px-3 rounded-xl bg-slate-100/90 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white truncate">
+                {readinessScore}% Ready
+              </div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                {readinessLabel}
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+          </button>
+        </div>
+      </section>
+
+      {/* Recent Activity: Last 3 Completed Study Sessions from dailyMinutesLog */}
+      {widgetVisibility.recentActivity !== false && (
+        <section
+          aria-label="Recent study activity"
+          className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="w-4 h-4 text-[#FF9900] shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                Recent Activity
+              </h3>
+            </div>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              {recentActivitySessions.totalSessions > 0
+                ? `Last ${recentActivitySessions.sessions.length} of ${recentActivitySessions.totalSessions} ${recentActivitySessions.totalSessions === 1 ? "session" : "sessions"}`
+                : "No sessions yet"}
+            </span>
+          </div>
+
+          {recentActivitySessions.sessions.length > 0 ? (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {recentActivitySessions.sessions.map((session) => (
+                <li
+                  key={session.dateKey}
+                  className="py-3 first:pt-3 last:pb-0.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        session.goalMet
+                          ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                          : "bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                      }`}
+                    >
+                      {session.goalMet ? (
+                        <CheckCircle className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <Clock className="w-4 h-4 shrink-0" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {session.relativeLabel} Study Session
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                        <time dateTime={session.dateTimeAttr}>{session.timestampText}</time>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            session.goalMet
+                              ? "text-emerald-600 dark:text-emerald-400 font-medium"
+                              : "text-slate-500 dark:text-slate-400"
+                          }
+                        >
+                          {session.goalMet ? "Daily goal met" : `${session.percentOfGoal}% of goal`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white">
+                      {session.minutes}
+                      <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 ml-0.5">
+                        min
+                      </span>
+                    </div>
+                    <div className="w-14 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mt-1 ml-auto">
+                      <div
+                        style={{ width: `${session.percentOfGoal}%` }}
+                        className={`h-full rounded-full ${
+                          session.goalMet ? "bg-emerald-500" : "bg-[#FF9900]"
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="pt-4 pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Complete a study block or log minutes to see your last 3 study sessions with timestamps here.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic("light");
+                  onAddStudyMinutes(5);
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 dark:hover:bg-amber-950/40 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Log 5m Session</span>
+              </button>
+            </div>
+          )}
+        </section>
+      )}
       
       {/* Today's Focus & 3-Minute Smart Sprint Hero */}
       {widgetVisibility.streakCard && (
@@ -1247,6 +1813,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onUpdateDailyGoal={onUpdateDailyGoal}
           onAddStudyMinutes={onAddStudyMinutes}
           onResetStudyMinutes={onResetStudyMinutes}
+          onReplayCelebration={triggerGoalCelebration}
         />
       )}
 
@@ -1547,6 +2114,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 { key: "learningPulse", label: "Learning Pulse & Overview Stats", desc: "Flashcard mastery counters and simulator accuracy metrics." },
                 { key: "leaderboard", label: "Global Streaks Leaderboard", desc: "Real-time candidate rankings and study momentum leaderboard." },
                 { key: "dailyGoal", label: "Daily Study Goal Progress Tracker", desc: "Interactive study minute quota tracker with quick add buttons." },
+                { key: "recentActivity", label: "Recent Activity", desc: "Lists your last 3 completed study sessions with timestamps from the daily log." },
                 { key: "weeklyChart", label: "Weekly Study Progress Line Chart", desc: "7-day study consistency chart with goal benchmarks." },
                 { key: "monthlyHeatmap", label: "Monthly Activity Heatmap", desc: "GitHub-style daily study intensity heatmap." },
                 { key: "analyticsCharts", label: "Learner Progress & Recharts Analytics", desc: "Interactive Recharts visualization for domain mastery, quiz accuracy, and weekly study rhythm." },
