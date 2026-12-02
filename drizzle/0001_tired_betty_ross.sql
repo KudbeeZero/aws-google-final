@@ -1,0 +1,1 @@
+ALTER TABLE "user_progress" ADD COLUMN "custom_flashcards" text DEFAULT '[]' NOT NULL;

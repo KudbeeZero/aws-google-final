@@ -5,6 +5,8 @@ export interface Flashcard {
   answer: string;
   awsTip?: string;
   difficulty?: "easy" | "medium" | "hard" | "Easy" | "Medium" | "Hard";
+  /** Custom cards only: the account that created the card, or null/absent for a guest card never tied to an account. */
+  ownerUid?: string | null;
 }
 
 export interface TrickQuestionOption {

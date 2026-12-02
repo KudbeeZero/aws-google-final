@@ -1,8 +1,22 @@
+import { accountCards, mergeForSignIn, visibleCards } from "./customCards";
 import { Flashcard } from "../types";
 import { FsrsCardRecord, FsrsRating, FsrsSummaryMetrics } from "../types/studyLoop";
 
 const FSRS_STORAGE_KEY = "aws_fsrs_schedule_v1";
 export const CUSTOM_FLASHCARDS_KEY = "aws_custom_flashcards_v2";
+
+// Who is signed in right now (set by App on every auth change). New custom cards are stamped with it, and
+// loadCustomFlashcards() hides cards owned by any other account.
+let customCardOwner: string | null = null;
+export function setCustomCardOwner(uid: string | null): void {
+  if (customCardOwner === uid) return;
+  customCardOwner = uid;
+  try {
+    window.dispatchEvent(new CustomEvent(CUSTOM_FLASHCARDS_UPDATED_EVENT));
+  } catch {
+    /* no window (tests) */
+  }
+}
 export const CUSTOM_FLASHCARDS_UPDATED_EVENT = "aws_flashcards_updated";
 export const FSRS_UPDATED_EVENT = "aws_fsrs_updated";
 
@@ -220,9 +234,35 @@ export function loadCustomFlashcards(): Flashcard[] {
     const raw = localStorage.getItem(CUSTOM_FLASHCARDS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? visibleCards(parsed, customCardOwner) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Everything in storage, including cards owned by other accounts: only for code that must preserve them. */
+function loadAllStoredCustomFlashcards(): Flashcard[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CUSTOM_FLASHCARDS_KEY) || "[]");
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
+  }
+}
+
+/** The signed-in account's own cards (what gets uploaded). Guest cards are never included. */
+export function loadAccountCustomFlashcards(uid: string): Flashcard[] {
+  return accountCards(loadAllStoredCustomFlashcards(), uid);
+}
+
+/** After loading `uid`'s cloud cards: keep guest cards, adopt the cloud copy, drop other accounts' leftovers. */
+export function applySignInCustomCards(uid: string, cloud: Flashcard[]): void {
+  const merged = mergeForSignIn(loadAllStoredCustomFlashcards(), cloud, uid);
+  try {
+    localStorage.setItem(CUSTOM_FLASHCARDS_KEY, JSON.stringify(merged));
+    window.dispatchEvent(new CustomEvent(CUSTOM_FLASHCARDS_UPDATED_EVENT));
+  } catch {
+    /* storage unavailable: cards stay in the cloud copy */
   }
 }
 
@@ -247,10 +287,11 @@ export function mintCustomFlashcardRecord(card: Omit<Flashcard, "id"> & { id?: s
     answer: card.answer.trim().slice(0, 520),
     awsTip: (card.awsTip || "Verified AWS exam takeaway minted into your FSRS Active Recall deck.").trim().slice(0, 320),
     difficulty: card.difficulty || "Medium",
+    ownerUid: customCardOwner,
   };
 
   try {
-    localStorage.setItem(CUSTOM_FLASHCARDS_KEY, JSON.stringify([created, ...existing]));
+    localStorage.setItem(CUSTOM_FLASHCARDS_KEY, JSON.stringify([created, ...loadAllStoredCustomFlashcards()]));
     // Queue immediately as due for review
     const schedules = loadFsrsSchedules();
     schedules[created.id] = {

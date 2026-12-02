@@ -26,9 +26,11 @@
     "ai:guard-test": "tsx scripts/ai-guard-test.ts",
     "boss:test": "tsx scripts/boss-test.ts",
     "daily:test": "tsx scripts/daily-run-test.ts",
+    "cards:test": "tsx scripts/custom-cards-test.ts",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
-    "elevenlabs": "elevenlabs"
+    "elevenlabs": "elevenlabs",
+    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run content:audit && npm run build"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",

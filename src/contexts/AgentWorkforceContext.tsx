@@ -22,10 +22,9 @@ import {
 const STORAGE_KEY = "cloudmaster_agent_workforce_memory_v1";
 
 // Lets sign-out push a pending (debounced) memory sync before the local copy is wiped.
-let flushPendingSync: (() => Promise<void>) | null = null;
-export const flushWorkforceMemory = async (): Promise<void> => {
-  await flushPendingSync?.();
-};
+let flushPendingSync: (() => Promise<boolean>) | null = null;
+// Resolves true when nothing was pending or the pending sync reached the cloud.
+export const flushWorkforceMemory = async (): Promise<boolean> => (flushPendingSync ? flushPendingSync() : true);
 
 const createInitialPillarScores = (): SharedAgentMemoryState["pillarScores"] => ({
   operational_excellence: { attempts: 0, correct: 0, score: 58 },
@@ -328,12 +327,13 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
     if (newHandoff) pendingHandoffRef.current = newHandoff;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
 
-    const doSync = async () => {
+    const doSync = async (): Promise<boolean> => {
       const user = auth.currentUser;
       if (!user) {
         setSyncStatus("offline");
-        return;
+        return false;
       }
+      let reached = false;
       try {
         setIsSyncingMemory(true);
         const token = await user.getIdToken();
@@ -371,6 +371,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
         const sqlOk = Boolean(sqlData?.saved);
         const fsOk = fsRes.status === "fulfilled";
         setSyncStatus(sqlOk && fsOk ? "cloud" : sqlOk || fsOk ? "partial" : "offline");
+        reached = sqlOk || fsOk;
 
         const syncedAt =
           sqlData?.syncedAt ||
@@ -392,12 +393,13 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
       } finally {
         setIsSyncingMemory(false);
       }
+      return reached;
     };
     flushPendingSync = async () => {
-      if (!syncTimerRef.current) return;
+      if (!syncTimerRef.current) return true;
       clearTimeout(syncTimerRef.current);
       syncTimerRef.current = null;
-      await doSync();
+      return doSync();
     };
     syncTimerRef.current = setTimeout(doSync, 1000);
   }, []);
