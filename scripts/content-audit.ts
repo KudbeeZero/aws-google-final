@@ -169,6 +169,12 @@ if (process.argv.includes("--write")) {
   console.log("\nWrote docs/content-review.md");
 }
 
+// --json <file>: export the review list for tools such as scripts/fact-check.ts.
+const jsonAt = process.argv.indexOf("--json");
+if (jsonAt > 0 && process.argv[jsonAt + 1]) {
+  writeFileSync(process.argv[jsonAt + 1], JSON.stringify(review.map((r) => ({ source: r.item.source, id: r.item.id, text: r.item.text, reasons: r.reasons }))));
+}
+
 if (SELF_TEST) {
   const need = ["correctAnswer E", "unknown domainId", "empty trickAlert", "missing explanation for B", "identical text", "duplicate id", "correctIndex 9", "empty scenario"];
   const missing = need.filter((n) => !errors.some((e) => e.includes(n)));
