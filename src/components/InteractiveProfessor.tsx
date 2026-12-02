@@ -829,7 +829,8 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
           let errMessage = `Professor Cloud streaming endpoint returned HTTP ${apiResponse.status}.`;
           try {
             const errJson = await apiResponse.json();
-            if (errJson?.error) errMessage = errJson.error;
+            // The server's `message` says what to do (for example sign in, or when the quota resets); `error` is only a title.
+            if (errJson?.message || errJson?.error) errMessage = errJson.message || errJson.error;
           } catch {}
           throw new Error(formatProfessorError(errMessage));
         }
@@ -898,7 +899,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
           if (!chatFallbackRes.ok || chatFallbackJson?.error) {
             throw new Error(
               formatProfessorError(
-                chatFallbackJson?.error || streamErrMessage || "Unable to reach Professor Cloud right now."
+                chatFallbackJson?.message || chatFallbackJson?.error || streamErrMessage || "Unable to reach Professor Cloud right now."
               )
             );
           }
