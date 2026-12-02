@@ -112,6 +112,9 @@ The active items on our roadmap are:
 *   **Task 42: Cross-Aware Workforce in Tutor & Professor Cloud AI (Completed)**
     *   **Focus:** `InteractiveProfessor` now injects the shared agent-workforce memory (weak concepts, weakest Well-Architected pillar, recent misses, open handoffs) into the Gemini system prompt, and shows a "Cross-aware tutor" strip with one-tap weak-spot drills and an open-handoffs button that opens the Live Mesh sheet.
 
+*   **Task 43: Upstash Audit & Vector Memory Plan (Completed)**
+    *   **Focus:** Verified the Upstash credentials. Vector works (index emptied on request, backup kept outside the repo; it is a SPARSE index without an embedding model, so a new dense index is needed). Redis is dead. A new Box key was verified by creating, exercising and deleting a test box. Planned Phase E (server-side vector service, knowledge-base retrieval for the tutor, per-learner memory, dedupe, privacy) in `ROADMAP.md`. Nothing in the app calls Upstash yet.
+
 ---
 
 ## 🧰 Operating Notes (learned the hard way)
@@ -123,3 +126,6 @@ The active items on our roadmap are:
 *   **Edits to CRLF files:** several components use CRLF line endings. Prefer the Edit tool over multi-line string replacement scripts, which silently fail to match.
 *   **Verify UI changes visually:** use headless Playwright (iPhone 15 and 1440x900) and read the screenshots; do not claim a UI fix from lint alone. Dark mode and real-device checks are still outstanding.
 *   **Key hygiene:** `.env.example` must never contain real keys (`.gitignore` un-ignores it, so it is committable). Rotate any key that was ever placed there.
+*   **Credentials inventory:** `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` and `SQL_*` are used by the app. Inception, xAI, Upstash Vector and Upstash Box keys verified working but unused. Upstash Redis and QStash are dead or local-only. `GITHUB_PRIVATE_KEY` is a fine-grained PAT, not an app key. Never print key values; report only length and prefix.
+*   **Destructive actions:** back up first and delete only what the user explicitly named (e.g. export the vectors before deleting a namespace). Create test cloud resources only with cleanup in a `finally` block and confirm the count afterwards.
+*   **Docs must match reality:** after any change to scripts, env vars, lockfiles, deployment or PR state, update `README.md`, `ROADMAP.md` and this file in the same PR.
