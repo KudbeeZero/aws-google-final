@@ -17,6 +17,7 @@ Runs fully on a developer laptop; **not yet deployed and not yet submitted to th
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
 | [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
 | [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md) | Runbook for deploying the backend to Cloud Run and Cloud SQL |
+| [docs/app-store/listing.md](docs/app-store/listing.md) | App Store listing copy, age-rating answers, review notes and the pre-submit checklist |
 
 ## Legal pages
 
@@ -88,6 +89,7 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run firebase:rules` | Deploy `firestore.rules` |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
+| `npm run store:shots` | App Store screenshots (1290 x 2796, light and dark) into git-ignored `store-assets/`; needs the dev server and `npx playwright install chromium` |
 | `npm run content:audit` | Validate all study content (`-- --write` regenerates `docs/content-review.md`; `-- --self-test` proves the audit catches defects) |
 | `npm run metrics [days]` | Anonymous D1/D7 retention and funnel from the `app_events` table |
 | `npm run db:generate` | Generate SQL migrations in `drizzle/` from `src/db/schema.ts` |

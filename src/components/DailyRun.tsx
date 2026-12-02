@@ -415,7 +415,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={reduce ? { duration: 0.01 } : SPRING_SOFT}
-                className="flex flex-col items-center text-center gap-5 py-6"
+                className="min-h-full flex flex-col items-center justify-center text-center gap-5 py-6"
               >
                 <div className="flex gap-2" aria-label={`${stars} of 3 stars`} role="img">
                   {[1, 2, 3].map((n) => (
