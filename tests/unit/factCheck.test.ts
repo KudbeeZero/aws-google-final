@@ -19,11 +19,12 @@ describe("official pages", () => {
 
 describe("judging a reply", () => {
   it("keeps a verdict backed by a page the search returned", () => {
-    const r = judge(item, reply({ verdict: "outdated", issue: "changed", suggestion: "new", sources: [page] }), [`${page}?utm=1`]);
-    expect(r).toMatchObject({ verdict: "outdated", sources: [page] });
+    const r = judge(item, reply({ verdict: "contradicted", issue: "changed", suggestion: "new", sources: [page] }), [`${page}?utm=1`]);
+    expect(r).toMatchObject({ verdict: "contradicted", sources: [page] });
+    expect(judge(item, reply({ verdict: "outdated", sources: [page] }), [page]).verdict).toBe("contradicted");
   });
   it("downgrades a verdict whose citation was never in the search results", () => {
-    const r = judge(item, reply({ verdict: "wrong", sources: ["https://docs.aws.amazon.com/invented.html"] }), [page]);
+    const r = judge(item, reply({ verdict: "contradicted", sources: ["https://docs.aws.amazon.com/invented.html"] }), [page]);
     expect(r.verdict).toBe("unclear");
     expect(r.sources).toEqual([]);
   });
@@ -44,11 +45,13 @@ describe("prompt and report", () => {
   });
   it("lists problems first and says it is not a sign-off", () => {
     const md = renderReport(
-      [judge(item, reply({ verdict: "supported", sources: [page] }), [page]), judge({ ...item, id: "fc-2" }, reply({ verdict: "wrong", issue: "a|b", sources: [page] }), [page])],
+      [judge(item, reply({ verdict: "supported", sources: [page] }), [page]), judge({ ...item, id: "fc-2" }, reply({ verdict: "contradicted", issue: "a|b", sources: [page] }), [page])],
       { date: "2026-01-01", model: "m", searches: 2, tokens: 10 },
     );
     expect(md.indexOf("fc-2")).toBeLessThan(md.indexOf("fc-1"));
-    expect(md).toContain("not a sign-off");
+    expect(md).toContain("Every item needs human review");
+    expect(md.match(/\| needed \|/g)).toHaveLength(2);
+    expect(md).toContain(page);
     expect(md).toContain("a/b");
   });
 });
