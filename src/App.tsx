@@ -50,6 +50,7 @@ import { useAgentWorkforce } from "./contexts/AgentWorkforceContext";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { CommandPalette } from "./components/CommandPalette";
 import { triggerHaptic, getHapticsEnabled, setHapticsEnabled } from "./utils/haptics";
+import { SoundToggle } from "./components/SoundToggle";
 import { getOfflineHtmlString } from "./utils/offlineTemplate";
 import type { CertTrack } from "./types/workforce";
 import {
@@ -1222,6 +1223,8 @@ export default function App() {
             >
               {darkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-indigo-500" />}
             </button>
+
+            <SoundToggle className="flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors cursor-pointer border border-slate-200/70 dark:border-slate-700/70 shrink-0" />
 
             <button
               data-tour-target="agents"

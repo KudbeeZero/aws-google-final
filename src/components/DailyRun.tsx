@@ -14,7 +14,8 @@ import {
   xpForAnswer,
 } from "../services/dailyRun";
 import { addXP, calculateLevel, getGamificationProfile, getXPForNextLevel } from "../services/gamificationService";
-import { triggerHaptic } from "../utils/haptics";
+import { playCue } from "../utils/sfx";
+import { SoundToggle } from "./SoundToggle";
 import { SPRING_REWARD, SPRING_SNAPPY, SPRING_SOFT } from "../lib/motion";
 import { GoalConfettiBurst } from "./GoalConfettiBurst";
 
@@ -86,7 +87,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     setLeveledTo(null);
     setFloatXp(null);
     setPhase("play");
-    triggerHaptic("medium");
+    playCue("tap");
   };
 
   const finishAnswer = useCallback(
@@ -101,9 +102,14 @@ export const DailyRun: React.FC<DailyRunProps> = ({
         setProfileXp(res.newXP);
         setXpEarned((e) => e + xp);
         setFloatXp({ n: xp, id: Date.now() });
-        if (res.leveledUp) setLeveledTo(res.newLevel);
+        if (res.leveledUp) {
+          setLeveledTo(res.newLevel);
+          window.setTimeout(() => playCue("levelUp"), 280);
+        }
       }
-      triggerHaptic(correct ? "success" : "error");
+      if (!correct) playCue("wrong");
+      else if (nextCombo >= 3) playCue("combo", nextCombo);
+      else playCue("correct");
     },
     [combo]
   );
@@ -133,7 +139,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     setRevealed(false);
     setCardGraded(null);
     setFloatXp(null);
-    triggerHaptic("light");
+    playCue("tap");
   }, [idx, total]);
 
   // Finish: record the run and the study minutes exactly once.
@@ -143,6 +149,10 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     const rec = recordDailyRun(correctCount, total);
     setRuns(rec.runsToday);
     onAddStudyMinutes(Math.max(1, Math.round((Date.now() - startRef.current) / 60000)));
+    playCue("finish");
+    const earned = starsFor(correctCount, total);
+    const timers = Array.from({ length: earned }, (_, i) => window.setTimeout(() => playCue("star", i), 450 + i * 150));
+    return () => timers.forEach((t) => window.clearTimeout(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
@@ -216,6 +226,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
               </div>
             ))}
           </div>
+          <SoundToggle className="w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cm-press cursor-pointer" />
           <div
             className={`shrink-0 inline-flex items-center gap-1 px-3 h-10 rounded-full text-sm font-bold tabular-nums ${
               combo >= 3 ? "bg-orange-500/15 text-orange-600 dark:text-orange-300" : "bg-slate-100 dark:bg-slate-800 text-slate-500"
