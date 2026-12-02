@@ -1,6 +1,11 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Markdown from "react-markdown";
-import { getChatHistoryFromCloud, saveChatHistoryToCloud } from "../lib/db-client.js";
+import {
+  checkProfessorBackendHealth,
+  CloudFetchResult,
+  getChatHistoryFromCloudDetailed,
+  saveChatHistoryToCloud,
+} from "../lib/db-client.js";
 import {
   Bot,
   Send,
@@ -35,6 +40,9 @@ import {
   ChevronUp,
   ArrowUpRight,
   BookmarkPlus,
+  RefreshCw,
+  WifiOff,
+  AlertTriangle,
 } from "lucide-react";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
@@ -49,11 +57,20 @@ import {
 } from "../services/gamificationService";
 import {
   saveActiveSocraticSessionState,
-  getMostRecentActiveSocraticSession,
+  getMostRecentActiveSocraticSessionDetailed,
   markSocraticSessionCompleted,
   ActiveSocraticSessionDoc,
 } from "../lib/firebase";
 import { domainsData, initialFlashcards, trickQuestions } from "../data";
+
+type ProfessorCloudStatus = "connecting" | "ready" | "degraded" | "error";
+
+interface ProfessorLoadError {
+  source: "backend-api" | "cloud-history" | "firestore" | "stream";
+  title: string;
+  detail: string;
+  timestamp: string;
+}
 
 export type TeachingMode = "socratic" | "rapid" | "whiteboard" | "distractor" | "voice";
 
@@ -92,6 +109,28 @@ const ELEVENLABS_VOICES = [
   { id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", label: "Senior Coach" },
   { id: "AZnzlk1XvdvUeBnXmlld", name: "Domi", label: "FinOps Advisor" },
 ];
+
+const formatProfessorError = (raw?: string): string => {
+  if (!raw) return "Unable to reach Professor Cloud. Please check your connection and retry.";
+  const trimmed = raw.trim();
+  const jsonStart = trimmed.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart));
+      const nested = parsed?.error || parsed;
+      if (typeof nested?.message === "string" && nested.message.trim()) {
+        const inner = nested.message.trim();
+        if (inner.toLowerCase().includes("quota") || inner.toLowerCase().includes("resource_exhausted") || nested?.code === 429) {
+          return "Gemini API quota reached for a moment. Tap Retry to continue.";
+        }
+        return inner.length > 200 ? `${inner.slice(0, 197)}...` : inner;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed.length > 220 ? `${trimmed.slice(0, 217)}...` : trimmed;
+};
 
 const cleanTextForSpeech = (text: string): string => {
   return text
@@ -251,12 +290,23 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   onNavigateToTab,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_WELCOME]);
+  const messagesRef = useRef<ChatMessage[]>([INITIAL_WELCOME]);
+  const [historySettled, setHistorySettled] = useState(false);
+  const [cloudLoadStatus, setCloudLoadStatus] = useState<ProfessorCloudStatus>("connecting");
+  const [loadError, setLoadError] = useState<ProfessorLoadError | null>(null);
+  const [backendLatencyMs, setBackendLatencyMs] = useState<number | null>(null);
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [activeMode, setActiveMode] = useState<TeachingMode>("socratic");
   const [apiError, setApiError] = useState<string | null>(null);
   const [mintedMsgIds, setMintedMsgIds] = useState<Record<string, boolean>>({});
   const lastHandledDrillIdRef = useRef<string | null>(null);
+  const lastAttemptRef = useRef<{ text: string; summonedAgent?: string; mode: TeachingMode } | null>(null);
+  const timedOutRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   // Audio & Hands-Free Coach states
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => {
@@ -466,21 +516,89 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   const [activeSessionDoc, setActiveSessionDoc] = useState<ActiveSocraticSessionDoc | null>(null);
   const [currentSessionId, setCurrentSessionId] = useState<string>(`socratic-${Date.now()}`);
 
-  useEffect(() => {
-    if (user?.uid) {
-      getMostRecentActiveSocraticSession(user.uid)
-        .then((docData) => {
-          if (docData && docData.status === "active" && docData.messages && docData.messages.length > 1) {
-            setActiveSessionDoc(docData);
-          } else {
-            setActiveSessionDoc(null);
-          }
-        })
-        .catch(() => {});
+  const loadLocalMessagesFallback = useCallback(() => {
+    const savedChat = localStorage.getItem("aws_professor_chat_history_v1");
+    if (savedChat) {
+      try {
+        const parsed = JSON.parse(savedChat);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages((prev) => (prev.some((m) => m.isStreaming) || prev.length > 1 ? prev : parsed));
+          return;
+        }
+      } catch {}
+    }
+    setMessages((prev) => (prev.length > 1 ? prev : [INITIAL_WELCOME]));
+  }, []);
+
+  const loadProfessorCloudState = useCallback(async () => {
+    setCloudLoadStatus("connecting");
+    setHistorySettled(false);
+
+    const healthPromise = checkProfessorBackendHealth();
+    const chatPromise: Promise<CloudFetchResult<any[]>> = user
+      ? getChatHistoryFromCloudDetailed()
+      : Promise.resolve({ ok: true, data: null });
+    const firestorePromise: Promise<{ doc: ActiveSocraticSessionDoc | null; error?: string }> = user?.uid
+      ? getMostRecentActiveSocraticSessionDetailed(user.uid)
+      : Promise.resolve({ doc: null });
+
+    const [healthRes, chatRes, fsRes] = await Promise.all([healthPromise, chatPromise, firestorePromise]);
+
+    if (typeof healthRes.latencyMs === "number") {
+      setBackendLatencyMs(healthRes.latencyMs);
+    } else {
+      setBackendLatencyMs(null);
+    }
+
+    if (fsRes.doc && fsRes.doc.status === "active" && fsRes.doc.messages && fsRes.doc.messages.length > 1) {
+      setActiveSessionDoc(fsRes.doc);
     } else {
       setActiveSessionDoc(null);
     }
-  }, [user]);
+
+    if (user && chatRes.ok && Array.isArray(chatRes.data) && chatRes.data.length > 0) {
+      setMessages((prev) => {
+        if (prev.some((m) => m.isStreaming) || prev.length > 1) {
+          return prev;
+        }
+        return chatRes.data as ChatMessage[];
+      });
+    } else {
+      loadLocalMessagesFallback();
+    }
+
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (!healthRes.ok || healthRes.aiConfigured === false) {
+      setCloudLoadStatus("error");
+      setLoadError({
+        source: "backend-api",
+        title: "Socratic Professor Cloud Failed to Load",
+        detail: healthRes.error || "Unable to verify backend Professor AI connectivity.",
+        timestamp: nowLabel,
+      });
+    } else if (user && !chatRes.ok) {
+      setCloudLoadStatus("degraded");
+      setLoadError({
+        source: "cloud-history",
+        title: "Cloud History Sync Unavailable (Local Fallback Active)",
+        detail: chatRes.error || "Could not load your saved Socratic conversation from Cloud SQL.",
+        timestamp: nowLabel,
+      });
+    } else if (user?.uid && fsRes.error) {
+      setCloudLoadStatus("degraded");
+      setLoadError({
+        source: "firestore",
+        title: "Firestore Session Sync Degraded",
+        detail: `Using local study state (${fsRes.error.slice(0, 140)}).`,
+        timestamp: nowLabel,
+      });
+    } else {
+      setCloudLoadStatus("ready");
+      setLoadError(null);
+    }
+
+    setHistorySettled(true);
+  }, [user, loadLocalMessagesFallback]);
 
   const handleResumeActiveSocraticSession = () => {
     if (!activeSessionDoc) return;
@@ -499,43 +617,31 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   };
 
   useEffect(() => {
-    if (user) {
-      getChatHistoryFromCloud()
-        .then((history) => {
-          if (history && history.length > 0) {
-            setMessages(history);
-          } else {
-            setMessages([INITIAL_WELCOME]);
-          }
-        })
-        .catch(() => setMessages([INITIAL_WELCOME]));
-    } else {
-      const savedChat = localStorage.getItem("aws_professor_chat_history_v1");
-      if (savedChat) {
-        try {
-          const parsed = JSON.parse(savedChat);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setMessages(parsed);
-          }
-        } catch {
-          setMessages([INITIAL_WELCOME]);
-        }
-      }
-    }
-  }, [user]);
+    let active = true;
+    void (async () => {
+      if (!active) return;
+      await loadProfessorCloudState();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadProfessorCloudState]);
 
   const persistMessages = async (newMessages: ChatMessage[], sessionIdOverride?: string) => {
     const cleanForStorage = newMessages.map(({ isStreaming: _s, ...rest }) =>
       Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined))
     ) as unknown as ChatMessage[];
-    if (user) {
-      await saveChatHistoryToCloud(cleanForStorage);
-      await saveActiveSocraticSessionState(user.uid, sessionIdOverride || currentSessionId, {
-        status: "active",
-        messages: cleanForStorage,
-      });
-    } else {
+    try {
       localStorage.setItem("aws_professor_chat_history_v1", JSON.stringify(cleanForStorage));
+    } catch {}
+    if (user) {
+      await Promise.allSettled([
+        saveChatHistoryToCloud(cleanForStorage),
+        saveActiveSocraticSessionState(user.uid, sessionIdOverride || currentSessionId, {
+          status: "active",
+          messages: cleanForStorage,
+        }),
+      ]);
     }
   };
 
@@ -607,6 +713,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     const effectiveMode = overrideMode || activeMode;
     if (overrideMode) setActiveMode(overrideMode);
 
+    lastAttemptRef.current = { text: trimmed, summonedAgent, mode: effectiveMode };
     setShowStarterDrawer(false);
     setApiError(null);
 
@@ -629,14 +736,20 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
       isStreaming: true,
     };
 
-    const historyBeforeStream = [...messages, userMessage];
-    setMessages([...historyBeforeStream, streamingPlaceholder]);
+    const historyBeforeStream = [...messagesRef.current.filter((m) => !m.isStreaming), userMessage];
+    messagesRef.current = [...historyBeforeStream, streamingPlaceholder];
+    setMessages(messagesRef.current);
     setInputText("");
     setIsLoading(true);
     onAddMinutes?.(2);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    timedOutRef.current = false;
+    const streamTimeoutId = setTimeout(() => {
+      timedOutRef.current = true;
+      controller.abort();
+    }, 28000);
 
     try {
       const contents = historyBeforeStream
@@ -656,61 +769,113 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
           ? `\n\nSPECIAL COLLABORATION: You are collaborating with Swarm Specialist @${summonedAgent}. Channel their specialized AWS expertise directly in your response.`
           : "");
 
-      const apiResponse = await fetch("/api/gemini/professor-stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents,
-          aiModelMode,
-          systemInstruction: finalInstruction,
-        }),
-      });
-
-      if (!apiResponse.ok || !apiResponse.body) {
-        let errMessage = "Failed to connect to Professor Cloud streaming service.";
-        try {
-          const errJson = await apiResponse.json();
-          if (errJson?.error) errMessage = errJson.error;
-        } catch {
-          // ignore
-        }
-        throw new Error(errMessage);
-      }
-
-      const reader = apiResponse.body.getReader();
-      const decoder = new TextDecoder();
       let accumulated = "";
-      let buffer = "";
+      let streamFailed = false;
+      let streamErrMessage = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      try {
+        const apiResponse = await fetch("/api/gemini/professor-stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents,
+            aiModelMode,
+            systemInstruction: finalInstruction,
+          }),
+        });
 
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
+        if (!apiResponse.ok || !apiResponse.body) {
+          let errMessage = `Professor Cloud streaming endpoint returned HTTP ${apiResponse.status}.`;
           try {
-            const payload = JSON.parse(line.slice(6));
-            if (payload.error) {
-              throw new Error(payload.error);
-            }
-            if (payload.delta) {
-              accumulated += payload.delta;
-              const liveText = accumulated.replace(/\[Answer:\s*[A-D]?\]?/gi, "");
-              setMessages((prev) =>
-                prev.map((m) => (m.id === assistantId ? { ...m, text: liveText } : m))
-              );
-            }
-          } catch (parseErr: any) {
-            if (parseErr?.message && !parseErr.message.includes("JSON")) {
-              throw parseErr;
+            const errJson = await apiResponse.json();
+            if (errJson?.error) errMessage = errJson.error;
+          } catch {}
+          throw new Error(formatProfessorError(errMessage));
+        }
+
+        const reader = apiResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            if (!line.startsWith("data: ")) continue;
+            try {
+              const payload = JSON.parse(line.slice(6));
+              if (payload.error) {
+                throw new Error(formatProfessorError(payload.error));
+              }
+              if (payload.delta) {
+                accumulated += payload.delta;
+                const liveText = accumulated.replace(/\[Answer:\s*[A-D]?\]?/gi, "");
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === assistantId ? { ...m, text: liveText } : m))
+                );
+              }
+            } catch (parseErr: any) {
+              if (parseErr?.message && !parseErr.message.includes("JSON")) {
+                throw parseErr;
+              }
             }
           }
         }
+      } catch (streamErr: any) {
+        if (streamErr?.name === "AbortError" && !timedOutRef.current) {
+          throw streamErr;
+        }
+        streamFailed = true;
+        streamErrMessage = timedOutRef.current
+          ? "Live AI stream timed out after 28s."
+          : formatProfessorError(streamErr?.message);
+      } finally {
+        clearTimeout(streamTimeoutId);
+      }
+
+      // If stream stalled/timed out or closed without text chunks, fall back once to synchronous /api/gemini/professor-chat
+      if (!accumulated.trim()) {
+        const fallbackController = new AbortController();
+        const fallbackTimer = setTimeout(() => fallbackController.abort(), 16000);
+        try {
+          const chatFallbackRes = await fetch("/api/gemini/professor-chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: fallbackController.signal,
+            body: JSON.stringify({
+              contents,
+              aiModelMode,
+              systemInstruction: finalInstruction,
+            }),
+          });
+          const chatFallbackJson = await chatFallbackRes.json();
+          if (!chatFallbackRes.ok || chatFallbackJson?.error) {
+            throw new Error(
+              formatProfessorError(
+                chatFallbackJson?.error || streamErrMessage || "Unable to reach Professor Cloud right now."
+              )
+            );
+          }
+          accumulated = String(chatFallbackJson.text || "");
+        } catch (fallbackErr: any) {
+          const detail =
+            fallbackErr?.name === "AbortError"
+              ? streamErrMessage || "Professor Cloud backend timed out across stream and chat fallback."
+              : formatProfessorError(fallbackErr?.message || streamErrMessage);
+          throw new Error(detail);
+        } finally {
+          clearTimeout(fallbackTimer);
+        }
+      }
+
+      if (streamFailed && !accumulated.trim()) {
+        throw new Error(streamErrMessage || "Professor Cloud returned an empty response.");
       }
 
       const finalRaw = accumulated.trim() || "Ready when you are — ask a follow-up to continue.";
@@ -728,30 +893,47 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
       };
 
       const finalMessages = [...historyBeforeStream, completedMessage];
+      messagesRef.current = finalMessages;
       setMessages(finalMessages);
+      if (cloudLoadStatus === "error" || loadError?.source === "stream") {
+        setCloudLoadStatus("ready");
+        setLoadError(null);
+      }
       await persistMessages(finalMessages);
 
       if (autoSpeak || effectiveMode === "voice") {
         handlePlaySpeech(assistantId, parsed.cleanedText);
       }
     } catch (err: any) {
-      if (err?.name === "AbortError") {
+      clearTimeout(streamTimeoutId);
+      if (err?.name === "AbortError" && !timedOutRef.current) {
         setMessages((prev) => {
           const updated = prev.map((m) =>
             m.id === assistantId
               ? { ...m, text: m.text || "Generation stopped.", isStreaming: false }
               : m
           );
+          messagesRef.current = updated;
           persistMessages(updated);
           return updated;
         });
       } else {
-        setApiError(err?.message || "Unable to reach Professor Cloud. Please check your connection and try again.");
+        const readableErr = formatProfessorError(err?.message);
+        setApiError(readableErr);
+        setCloudLoadStatus("error");
+        setLoadError({
+          source: "stream",
+          title: "Professor Cloud AI Request Failed",
+          detail: readableErr,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        });
+        messagesRef.current = historyBeforeStream;
         setMessages(historyBeforeStream);
         await persistMessages(historyBeforeStream);
       }
     } finally {
       abortControllerRef.current = null;
+      timedOutRef.current = false;
       setIsLoading(false);
     }
   };
@@ -805,15 +987,15 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     }
   };
 
-  // Auto-consume cross-module Professor Drill Intent launched from Blueprint, Flashcards, Simulator, Vault, or Confidence Hub
+  // Auto-consume cross-module Professor Drill Intent once initial history load has settled
   useEffect(() => {
-    if (!drillIntent || isLoading) return;
+    if (!historySettled || !drillIntent || isLoading) return;
     if (lastHandledDrillIdRef.current === drillIntent.id) return;
     lastHandledDrillIdRef.current = drillIntent.id;
     onConsumeDrillIntent?.();
     handleSendMessage(drillIntent.prompt, drillIntent.summonAgent, drillIntent.preferredMode || "socratic");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillIntent, isLoading]);
+  }, [drillIntent, isLoading, historySettled]);
 
   // 1-Tap Mint Flashcard from any completed Professor explanation
   const handleMintFlashcardFromMessage = (msgId: string, msgText: string) => {
@@ -866,9 +1048,42 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                 <h3 className="text-sm font-black text-white tracking-tight truncate">
                   Professor Cloud
                 </h3>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Live
+                <span
+                  role="status"
+                  aria-live="polite"
+                  title={
+                    cloudLoadStatus === "ready" && backendLatencyMs
+                      ? `Connected to Professor Cloud (${backendLatencyMs}ms)`
+                      : loadError?.detail || "Professor Cloud status"
+                  }
+                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${
+                    cloudLoadStatus === "error"
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                      : cloudLoadStatus === "degraded"
+                      ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                      : cloudLoadStatus === "connecting"
+                      ? "bg-slate-800 text-slate-300 border-slate-700"
+                      : "bg-emerald-500/15 text-emerald-300 border-emerald-500/25"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      cloudLoadStatus === "error"
+                        ? "bg-rose-400"
+                        : cloudLoadStatus === "degraded"
+                        ? "bg-amber-400"
+                        : cloudLoadStatus === "connecting"
+                        ? "bg-amber-300 animate-pulse"
+                        : "bg-emerald-400 animate-pulse"
+                    }`}
+                  />
+                  {cloudLoadStatus === "error"
+                    ? "Failed to Load"
+                    : cloudLoadStatus === "degraded"
+                    ? "Local Fallback"
+                    : cloudLoadStatus === "connecting"
+                    ? "Connecting…"
+                    : "Live"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate">
@@ -1130,6 +1345,74 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               className="w-full py-2.5 bg-[#FF9900] text-slate-950 font-black text-xs rounded-xl cursor-pointer"
             >
               Collect Reward
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Socratic Professor Load / Connectivity Error State Indicator */}
+      {loadError && (
+        <div
+          role="alert"
+          data-testid="professor-load-error-indicator"
+          className={`border-b px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+            cloudLoadStatus === "error"
+              ? "bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/80 text-rose-900 dark:text-rose-100"
+              : "bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/80 text-amber-950 dark:text-amber-100"
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            {cloudLoadStatus === "error" ? (
+              <WifiOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            )}
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-black tracking-tight">{loadError.title}</span>
+                <span
+                  className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase ${
+                    cloudLoadStatus === "error"
+                      ? "bg-rose-200/70 dark:bg-rose-900/80 text-rose-800 dark:text-rose-200"
+                      : "bg-amber-200/70 dark:bg-amber-900/80 text-amber-900 dark:text-amber-200"
+                  }`}
+                >
+                  {loadError.source === "backend-api"
+                    ? "Backend API"
+                    : loadError.source === "cloud-history"
+                    ? "Cloud Sync"
+                    : loadError.source === "firestore"
+                    ? "Firestore"
+                    : "AI Stream"}
+                </span>
+                <span className="text-[10px] font-mono opacity-70">{loadError.timestamp}</span>
+              </div>
+              <p className="text-[11px] opacity-90 break-words leading-snug">{loadError.detail}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadProfessorCloudState()}
+              disabled={cloudLoadStatus === "connecting"}
+              className={`min-h-[34px] px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                cloudLoadStatus === "error"
+                  ? "bg-rose-600 hover:bg-rose-500 text-white"
+                  : "bg-amber-500 hover:bg-amber-400 text-slate-950"
+              }`}
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${cloudLoadStatus === "connecting" ? "animate-spin" : ""}`}
+              />
+              <span>Retry Connection</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLoadError(null)}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold border border-current/20 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            >
+              Dismiss
             </button>
           </div>
         </div>
@@ -1441,12 +1724,30 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
         )}
 
         {apiError && (
-          <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 p-3.5 rounded-xl text-xs flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold">Connection Notice</div>
-              <p className="text-rose-700 dark:text-rose-300 mt-0.5">{apiError}</p>
+          <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 p-3.5 rounded-xl text-xs flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="font-bold">Connection Notice</div>
+                <p className="text-rose-700 dark:text-rose-300 mt-0.5 break-words">{apiError}</p>
+              </div>
             </div>
+            {lastAttemptRef.current && (
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => {
+                  const attempt = lastAttemptRef.current;
+                  if (attempt) {
+                    handleSendMessage(attempt.text, attempt.summonedAgent, attempt.mode);
+                  }
+                }}
+                className="shrink-0 min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            )}
           </div>
         )}
 

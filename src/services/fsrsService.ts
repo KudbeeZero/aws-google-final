@@ -272,3 +272,110 @@ export function mintCustomFlashcardRecord(card: Omit<Flashcard, "id"> & { id?: s
 
   return created;
 }
+
+export interface PrioritizedFsrsQueueResult {
+  orderedDueCards: Flashcard[];
+  overdueCards: Flashcard[];
+  mintedTrapCards: Flashcard[];
+  weakDomainCards: Flashcard[];
+  dueNowCount: number;
+  overdueCount: number;
+  lapsedCount: number;
+  mintedTrapCount: number;
+}
+
+/**
+ * Ranks due cards into an intelligent Apple-caliber Smart Review Queue:
+ * 1) Overdue / Lapsed cards first
+ * 2) Auto-minted repair cards from missed Simulator/Placement traps
+ * 3) Weakest-domain due cards
+ * 4) Remaining due / unseen cards
+ */
+export function getPrioritizedFsrsQueue(
+  cards: Flashcard[],
+  studyHistory: Record<string, "known" | "review" | null>,
+  weakestDomainId?: string,
+  schedules?: Record<string, FsrsCardRecord>,
+  nowMs: number = Date.now()
+): PrioritizedFsrsQueueResult {
+  const activeSchedules = schedules ?? loadFsrsSchedules();
+  const dueEntries: Array<{
+    card: Flashcard;
+    priorityTier: number;
+    dueMs: number;
+    isOverdue: boolean;
+    isMinted: boolean;
+    isLapsed: boolean;
+  }> = [];
+
+  for (const card of cards) {
+    if (!isCardDueForReview(card.id, activeSchedules, studyHistory, nowMs)) continue;
+    const rec = activeSchedules[card.id];
+    const parsedDue = rec?.dueAt ? Date.parse(rec.dueAt) : nowMs;
+    const dueMs = Number.isNaN(parsedDue) ? nowMs : parsedDue;
+    const isLapsed = Boolean(rec && rec.lapses > 0);
+    const isOverdue = Boolean(rec && (rec.status === "review" || dueMs <= nowMs));
+    const isMinted = card.id.startsWith("trap-mint-") || card.id.startsWith("minted-") || card.id.startsWith("placement-");
+
+    let priorityTier = 4;
+    if (isLapsed || (rec?.status === "review")) {
+      priorityTier = 1;
+    } else if (isMinted) {
+      priorityTier = 2;
+    } else if (isOverdue && weakestDomainId && card.domainId === weakestDomainId) {
+      priorityTier = 3;
+    } else if (weakestDomainId && card.domainId === weakestDomainId) {
+      priorityTier = 3;
+    }
+
+    dueEntries.push({
+      card,
+      priorityTier,
+      dueMs,
+      isOverdue,
+      isMinted,
+      isLapsed,
+    });
+  }
+
+  dueEntries.sort((a, b) => {
+    if (a.priorityTier !== b.priorityTier) return a.priorityTier - b.priorityTier;
+    return a.dueMs - b.dueMs;
+  });
+
+  const orderedDueCards = dueEntries.map((e) => e.card);
+  const overdueCards = dueEntries.filter((e) => e.isOverdue || e.isLapsed).map((e) => e.card);
+  const mintedTrapCards = dueEntries.filter((e) => e.isMinted).map((e) => e.card);
+  const weakDomainCards = weakestDomainId
+    ? dueEntries.filter((e) => e.card.domainId === weakestDomainId).map((e) => e.card)
+    : [];
+
+  return {
+    orderedDueCards,
+    overdueCards,
+    mintedTrapCards,
+    weakDomainCards,
+    dueNowCount: orderedDueCards.length,
+    overdueCount: overdueCards.length,
+    lapsedCount: dueEntries.filter((e) => e.isLapsed).length,
+    mintedTrapCount: mintedTrapCards.length,
+  };
+}
+
+export function mintQuizTrapCardIfMissed(input: {
+  id: string;
+  domainId: string;
+  domainName?: string;
+  question: string;
+  answer: string;
+  tip?: string;
+}): Flashcard {
+  return mintCustomFlashcardRecord({
+    id: `trap-mint-${input.id}`,
+    domainId: input.domainId || "cloud-technology",
+    question: `${input.domainName ? `${input.domainName}: ` : ""}${input.question.slice(0, 210)}`,
+    answer: input.answer.slice(0, 480),
+    awsTip: input.tip || "Auto-queued into your Smart Review Queue after a missed practice check.",
+    difficulty: "Hard",
+  });
+}

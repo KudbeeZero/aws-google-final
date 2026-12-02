@@ -93,7 +93,7 @@ export const TOUR_STOPS: TourStop[] = [
     id: "ai-tour-stop-2",
     step: 2,
     title: "CLF-C02 Blueprint Masterclass",
-    subtitle: "6 Interactive Chapters with Offline Caching",
+    subtitle: "10 Interactive Chapters with Synced Diagrams",
     duration: "0:40",
     tabKey: "blueprint-lesson",
     tourTargetKey: "blueprint-lesson",

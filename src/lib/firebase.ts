@@ -23,6 +23,7 @@ import {
   deleteDoc,
   collection,
   query,
+  where,
   orderBy,
   limit,
   getDocs
@@ -566,18 +567,19 @@ export const saveActiveSocraticSessionState = async (
   const path = `users/${userId}/socraticSessions/${sessionId}`;
   try {
     const docRef = doc(db, "users", userId, "socraticSessions", sessionId);
-    const existingSnap = await getDoc(docRef).catch(() => null);
+    const existingSnap = await withTimeout(getDoc(docRef), 1500, null as any);
+    const boundedMessages = Array.isArray(data.messages) ? data.messages.slice(-80) : [];
     const payload = sanitizeForFirestore({
       sessionId,
       status: data.status || "active",
-      messages: data.messages || [],
+      messages: boundedMessages,
       topic: data.topic || "General Socratic Study",
       updatedAt: new Date().toISOString(),
       ...(existingSnap && existingSnap.exists()
         ? {}
         : { createdAt: data.createdAt || new Date().toISOString() }),
     });
-    await setDoc(docRef, payload, { merge: true });
+    await withTimeout(setDoc(docRef, payload, { merge: true }), 2500, null as any);
   } catch (error) {
     try {
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -587,13 +589,22 @@ export const saveActiveSocraticSessionState = async (
   }
 };
 
-export const getMostRecentActiveSocraticSession = async (userId: string): Promise<ActiveSocraticSessionDoc | null> => {
-  if (!auth.currentUser || auth.currentUser.uid !== userId) return null;
+export const getMostRecentActiveSocraticSessionDetailed = async (
+  userId: string
+): Promise<{ doc: ActiveSocraticSessionDoc | null; error?: string }> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) {
+    return { doc: null };
+  }
   const path = `users/${userId}/socraticSessions`;
   try {
     const colRef = collection(db, "users", userId, "socraticSessions");
     const q = query(colRef, orderBy("updatedAt", "desc"), limit(5));
-    const snapshot = await getDocs(q);
+    const snapshot = await Promise.race([
+      getDocs(q),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Firestore active session query timed out")), 3500)
+      ),
+    ]);
 
     let activeDoc: ActiveSocraticSessionDoc | null = null;
     snapshot.forEach((docSnap) => {
@@ -603,15 +614,21 @@ export const getMostRecentActiveSocraticSession = async (userId: string): Promis
         activeDoc = { ...data, sessionId: docSnap.id };
       }
     });
-    return activeDoc;
-  } catch (error) {
+    return { doc: activeDoc };
+  } catch (error: any) {
+    const errMsg = error instanceof Error ? error.message : String(error);
     try {
       handleFirestoreError(error, OperationType.GET, path);
     } catch {
-      return null;
+      return { doc: null, error: errMsg };
     }
-    return null;
+    return { doc: null, error: errMsg };
   }
+};
+
+export const getMostRecentActiveSocraticSession = async (userId: string): Promise<ActiveSocraticSessionDoc | null> => {
+  const res = await getMostRecentActiveSocraticSessionDetailed(userId);
+  return res.doc;
 };
 
 export const markSocraticSessionCompleted = async (userId: string, sessionId: string) => {
@@ -1136,6 +1153,300 @@ export const getHonePathwayFromFirestore = async (
     const snap = await withTimeout(getDoc(doc(db, "users", safeUid, "honePathway", "state")), 1800, null as any);
     if (!snap || !snap.exists()) return null;
     return snap.data() as HonePathwayFirestoreDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+};
+
+export interface BlueprintProgressFirestoreDoc {
+  userId: string;
+  completedIds: string[];
+  selectedAnswers: Record<string, number>;
+  exploredNodeIds: string[];
+  claimedQuestIds: string[];
+  activePlaylistIds?: string[];
+  updatedAt: string;
+}
+
+export const syncBlueprintProgressToFirestore = async (
+  userId: string,
+  state: Omit<BlueprintProgressFirestoreDoc, "userId" | "updatedAt">
+): Promise<void> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/blueprintProgress/state`;
+  try {
+    const docRef = doc(db, "users", safeUid, "blueprintProgress", "state");
+    const safeSelectedAnswers: Record<string, number> = {};
+    Object.entries(state.selectedAnswers || {})
+      .slice(0, 30)
+      .forEach(([k, v]) => {
+        if (typeof v === "number" && Number.isFinite(v)) {
+          safeSelectedAnswers[String(k).slice(0, 64)] = Math.max(0, Math.min(10, Math.round(v)));
+        }
+      });
+
+    const payload = sanitizeForFirestore({
+      userId: safeUid,
+      completedIds: (state.completedIds || []).slice(0, 30).map((s) => String(s).slice(0, 64)),
+      selectedAnswers: safeSelectedAnswers,
+      exploredNodeIds: (state.exploredNodeIds || []).slice(0, 100).map((s) => String(s).slice(0, 80)),
+      claimedQuestIds: (state.claimedQuestIds || []).slice(0, 30).map((s) => String(s).slice(0, 64)),
+      activePlaylistIds: (state.activePlaylistIds || []).slice(0, 20).map((s) => String(s).slice(0, 64)),
+      updatedAt: new Date().toISOString(),
+    });
+    await withTimeout(setDoc(docRef, payload, { merge: true }), 1800, null as any);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+};
+
+export const getBlueprintProgressFromFirestore = async (
+  userId: string
+): Promise<BlueprintProgressFirestoreDoc | null> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return null;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/blueprintProgress/state`;
+  try {
+    const snap = await withTimeout(getDoc(doc(db, "users", safeUid, "blueprintProgress", "state")), 1800, null as any);
+    if (!snap || !snap.exists()) return null;
+    const data = snap.data();
+    return {
+      userId: String(data.userId || safeUid),
+      completedIds: Array.isArray(data.completedIds) ? data.completedIds : [],
+      selectedAnswers: data.selectedAnswers && typeof data.selectedAnswers === "object" ? data.selectedAnswers : {},
+      exploredNodeIds: Array.isArray(data.exploredNodeIds) ? data.exploredNodeIds : [],
+      claimedQuestIds: Array.isArray(data.claimedQuestIds) ? data.claimedQuestIds : [],
+      activePlaylistIds: Array.isArray(data.activePlaylistIds) ? data.activePlaylistIds : [],
+      updatedAt: String(data.updatedAt || new Date().toISOString()),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+};
+
+export interface LearningPathProfileDoc {
+  userId: string;
+  placementCompleted: boolean;
+  placementScore: number;
+  placementAnswers?: number[];
+  certTrack: "CLF-C02" | "SAA-C03";
+  dailyGoalMinutes: number;
+  targetExamDate?: string;
+  weakestDomainId?: string;
+  dailyPathDate: string;
+  completedDailyStepIds: string[];
+  dismissedOnboarding?: boolean;
+  updatedAt: string;
+}
+
+export const syncLearningPathToFirestore = async (
+  userId: string,
+  state: Omit<LearningPathProfileDoc, "userId" | "updatedAt">
+): Promise<void> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/learningPath/state`;
+  try {
+    const docRef = doc(db, "users", safeUid, "learningPath", "state");
+    const payload = sanitizeForFirestore({
+      userId: safeUid,
+      placementCompleted: Boolean(state.placementCompleted),
+      placementScore: Math.max(0, Math.min(10, Math.round(state.placementScore || 0))),
+      placementAnswers: Array.isArray(state.placementAnswers)
+        ? state.placementAnswers.slice(0, 10).map((n) => Math.max(-1, Math.min(10, Math.round(Number(n) || 0))))
+        : [],
+      certTrack: state.certTrack === "SAA-C03" ? "SAA-C03" : "CLF-C02",
+      dailyGoalMinutes: Math.max(5, Math.min(240, Math.round(state.dailyGoalMinutes || 15))),
+      targetExamDate: String(state.targetExamDate || "").slice(0, 32),
+      weakestDomainId: String(state.weakestDomainId || "").slice(0, 64),
+      dailyPathDate: String(state.dailyPathDate || new Date().toISOString().split("T")[0]).slice(0, 32),
+      completedDailyStepIds: (state.completedDailyStepIds || []).slice(0, 10).map((s) => String(s).slice(0, 64)),
+      dismissedOnboarding: Boolean(state.dismissedOnboarding),
+      updatedAt: new Date().toISOString(),
+    });
+    await withTimeout(setDoc(docRef, payload, { merge: true }), 1800, null as any);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+};
+
+export const getLearningPathFromFirestore = async (
+  userId: string
+): Promise<LearningPathProfileDoc | null> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return null;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/learningPath/state`;
+  try {
+    const snap = await withTimeout(getDoc(doc(db, "users", safeUid, "learningPath", "state")), 1800, null as any);
+    if (!snap || !snap.exists()) return null;
+    const data = snap.data();
+    return {
+      userId: String(data.userId || safeUid),
+      placementCompleted: Boolean(data.placementCompleted),
+      placementScore: Number(data.placementScore) || 0,
+      placementAnswers: Array.isArray(data.placementAnswers) ? data.placementAnswers : [],
+      certTrack: data.certTrack === "SAA-C03" ? "SAA-C03" : "CLF-C02",
+      dailyGoalMinutes: Number(data.dailyGoalMinutes) || 15,
+      targetExamDate: typeof data.targetExamDate === "string" ? data.targetExamDate : "",
+      weakestDomainId: typeof data.weakestDomainId === "string" ? data.weakestDomainId : "",
+      dailyPathDate: String(data.dailyPathDate || new Date().toISOString().split("T")[0]),
+      completedDailyStepIds: Array.isArray(data.completedDailyStepIds) ? data.completedDailyStepIds : [],
+      dismissedOnboarding: Boolean(data.dismissedOnboarding),
+      updatedAt: String(data.updatedAt || new Date().toISOString()),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+};
+
+export interface ConfidenceSnapshotDoc {
+  id: string;
+  userId: string;
+  certTrack: "CLF-C02" | "SAA-C03";
+  scaledScore: number;
+  readinessScore: number;
+  cmi16Score: number;
+  passProbability: number;
+  weakestDomainId?: string;
+  weakestPillarId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface ConfidenceConfigDoc {
+  userId: string;
+  checklistState: Record<string, boolean>;
+  targetBufferScore: number;
+  updatedAt: string;
+}
+
+export const saveConfidenceSnapshotToFirestore = async (
+  userId: string,
+  snapshot: Omit<ConfidenceSnapshotDoc, "userId">
+): Promise<ConfidenceSnapshotDoc | null> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return null;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const safeId = sanitizeSafeFirestoreId(snapshot.id || `snap_${Date.now()}`);
+  const path = `users/${safeUid}/confidenceSnapshots/${safeId}`;
+  const docPayload: ConfidenceSnapshotDoc = {
+    id: safeId,
+    userId: safeUid,
+    certTrack: snapshot.certTrack === "SAA-C03" ? "SAA-C03" : "CLF-C02",
+    scaledScore: Math.max(100, Math.min(1000, Math.round(Number(snapshot.scaledScore) || 100))),
+    readinessScore: Math.max(0, Math.min(100, Math.round(Number(snapshot.readinessScore) || 0))),
+    cmi16Score: Math.max(0, Math.min(100, Math.round(Number(snapshot.cmi16Score) || 0))),
+    passProbability: Math.max(0, Math.min(100, Math.round(Number(snapshot.passProbability) || 0))),
+    ...(snapshot.weakestDomainId ? { weakestDomainId: String(snapshot.weakestDomainId).slice(0, 64) } : {}),
+    ...(snapshot.weakestPillarId ? { weakestPillarId: String(snapshot.weakestPillarId).slice(0, 64) } : {}),
+    ...(snapshot.note ? { note: String(snapshot.note).slice(0, 160) } : {}),
+    createdAt: String(snapshot.createdAt || new Date().toISOString()).slice(0, 40),
+  };
+  try {
+    await withTimeout(
+      setDoc(doc(db, "users", safeUid, "confidenceSnapshots", safeId), sanitizeForFirestore(docPayload)),
+      1800,
+      null as any
+    );
+    return docPayload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+};
+
+export const getConfidenceSnapshotsFromFirestore = async (
+  userId: string
+): Promise<ConfidenceSnapshotDoc[]> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return [];
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/confidenceSnapshots`;
+  try {
+    const q = query(
+      collection(db, "users", safeUid, "confidenceSnapshots"),
+      where("userId", "==", safeUid),
+      limit(30)
+    );
+    const snap = await withTimeout(getDocs(q), 1800, null as any);
+    if (!snap || !snap.docs) return [];
+    const items: ConfidenceSnapshotDoc[] = snap.docs.map((d: any) => {
+      const data = d.data();
+      return {
+        id: String(data.id || d.id),
+        userId: String(data.userId || safeUid),
+        certTrack: data.certTrack === "SAA-C03" ? "SAA-C03" : "CLF-C02",
+        scaledScore: Number(data.scaledScore) || 100,
+        readinessScore: Number(data.readinessScore) || 0,
+        cmi16Score: Number(data.cmi16Score) || 0,
+        passProbability: Number(data.passProbability) || 0,
+        weakestDomainId: typeof data.weakestDomainId === "string" ? data.weakestDomainId : undefined,
+        weakestPillarId: typeof data.weakestPillarId === "string" ? data.weakestPillarId : undefined,
+        note: typeof data.note === "string" ? data.note : undefined,
+        createdAt: String(data.createdAt || new Date().toISOString()),
+      };
+    });
+    return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+};
+
+export const deleteConfidenceSnapshotInFirestore = async (
+  userId: string,
+  snapshotId: string
+): Promise<void> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const safeId = sanitizeSafeFirestoreId(snapshotId);
+  const path = `users/${safeUid}/confidenceSnapshots/${safeId}`;
+  try {
+    await withTimeout(deleteDoc(doc(db, "users", safeUid, "confidenceSnapshots", safeId)), 1500, null as any);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+};
+
+export const saveConfidenceConfigToFirestore = async (
+  userId: string,
+  config: Omit<ConfidenceConfigDoc, "userId" | "updatedAt">
+): Promise<void> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/confidenceConfig/state`;
+  const cleanChecklist: Record<string, boolean> = {};
+  Object.entries(config.checklistState || {})
+    .slice(0, 10)
+    .forEach(([k, v]) => {
+      cleanChecklist[String(k).slice(0, 32)] = Boolean(v);
+    });
+  try {
+    const payload = sanitizeForFirestore({
+      userId: safeUid,
+      checklistState: cleanChecklist,
+      targetBufferScore: Math.max(700, Math.min(950, Math.round(Number(config.targetBufferScore) || 755))),
+      updatedAt: new Date().toISOString(),
+    });
+    await withTimeout(setDoc(doc(db, "users", safeUid, "confidenceConfig", "state"), payload, { merge: true }), 1800, null as any);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+};
+
+export const getConfidenceConfigFromFirestore = async (
+  userId: string
+): Promise<ConfidenceConfigDoc | null> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return null;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const path = `users/${safeUid}/confidenceConfig/state`;
+  try {
+    const snap = await withTimeout(getDoc(doc(db, "users", safeUid, "confidenceConfig", "state")), 1800, null as any);
+    if (!snap || !snap.exists()) return null;
+    const data = snap.data();
+    return {
+      userId: String(data.userId || safeUid),
+      checklistState: data.checklistState && typeof data.checklistState === "object" ? data.checklistState : {},
+      targetBufferScore: Math.max(700, Math.min(950, Number(data.targetBufferScore) || 755)),
+      updatedAt: String(data.updatedAt || new Date().toISOString()),
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }

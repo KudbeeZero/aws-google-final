@@ -401,6 +401,7 @@ export const TechnicalInterviewSimulator: React.FC<TechnicalInterviewSimulatorPr
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [evalNotice, setEvalNotice] = useState<string | null>(null);
   const [hasSubmitted, setHasSubmitted] = useState<boolean>(false);
   const [scorecard, setScorecard] = useState<ScorecardResult | null>(null);
   const [showHints, setShowHints] = useState<boolean>(false);
@@ -582,6 +583,7 @@ export const TechnicalInterviewSimulator: React.FC<TechnicalInterviewSimulatorPr
     setSessionSaved(false);
     setFollowUpTurn(null);
     setVoiceError(null);
+    setEvalNotice(null);
     setMintedFeedback(null);
   };
 
@@ -762,6 +764,7 @@ export const TechnicalInterviewSimulator: React.FC<TechnicalInterviewSimulatorPr
     if (!userResponse.trim()) return;
     triggerHaptic("medium");
     setIsEvaluating(true);
+    setEvalNotice(null);
     try {
       const prompt = `You are an expert AWS technical interviewer: ${selectedInterviewer.name}, a ${selectedInterviewer.role}.
 Tone: ${selectedInterviewer.tone}
@@ -783,20 +786,20 @@ Evaluate the user's response strictly out of 100 on AWS architecture correctness
           systemInstruction:
             "You are an elite AWS solutions architect evaluating a candidate. Be precise and provide deep Socratic architectural analysis. Output strictly as JSON.",
           responseSchema: {
-            type: "object",
+            type: "OBJECT",
             properties: {
-              matchPercent: { type: "integer" },
-              grade: { type: "string", enum: ["Exemplary", "Proficient", "Developing", "Needs Review"] },
-              foundKeywords: { type: "array", items: { type: "string" } },
-              missingKeywords: { type: "array", items: { type: "string" } },
-              interviewerFeedback: { type: "string" },
+              matchPercent: { type: "INTEGER" },
+              grade: { type: "STRING", enum: ["Exemplary", "Proficient", "Developing", "Needs Review"] },
+              foundKeywords: { type: "ARRAY", items: { type: "STRING" } },
+              missingKeywords: { type: "ARRAY", items: { type: "STRING" } },
+              interviewerFeedback: { type: "STRING" },
               rubricScores: {
-                type: "object",
+                type: "OBJECT",
                 properties: {
-                  accuracy: { type: "integer" },
-                  communication: { type: "integer" },
-                  bestPractices: { type: "integer" },
-                  businessValue: { type: "integer" },
+                  accuracy: { type: "INTEGER" },
+                  communication: { type: "INTEGER" },
+                  bestPractices: { type: "INTEGER" },
+                  businessValue: { type: "INTEGER" },
                 },
                 required: ["accuracy", "communication", "bestPractices", "businessValue"],
               },
@@ -813,9 +816,28 @@ Evaluate the user's response strictly out of 100 on AWS architecture correctness
         }),
       });
 
-      if (!apiResponse.ok) throw new Error("Failed to reach Gemini API backend");
-      const response = await apiResponse.json();
-      const result = JSON.parse(response.text || "") as ScorecardResult;
+      const response = await apiResponse.json().catch(() => ({}));
+      if (!apiResponse.ok) {
+        throw new Error(response?.error || `HTTP ${apiResponse.status}: Failed to reach live AI evaluator`);
+      }
+
+      if (typeof response?.text !== "string" || !response.text.trim()) {
+        throw new Error("Empty evaluation payload returned from AI service");
+      }
+
+      const result = JSON.parse(response.text) as ScorecardResult;
+      if (
+        typeof result?.matchPercent !== "number" ||
+        typeof result?.grade !== "string" ||
+        !Array.isArray(result?.foundKeywords) ||
+        !Array.isArray(result?.missingKeywords) ||
+        typeof result?.interviewerFeedback !== "string" ||
+        !result?.rubricScores ||
+        typeof result.rubricScores.accuracy !== "number"
+      ) {
+        throw new Error("AI evaluator returned an unexpected scorecard format");
+      }
+
       setScorecard(result);
       setHasSubmitted(true);
       addXP(result.matchPercent >= 65 ? 40 : 20, `HONE Interview · ${selectedScenario.title}`);
@@ -825,14 +847,19 @@ Evaluate the user's response strictly out of 100 on AWS architecture correctness
         topic: `Boardroom: ${selectedScenario.title}`,
         outcome: result.matchPercent >= 65 ? "correct" : "review",
       });
-    } catch {
-      fallbackEvaluateResponse();
+    } catch (err: any) {
+      const reason =
+        err instanceof Error && err.message
+          ? err.message
+          : "Live AI evaluation timed out or was unavailable.";
+      console.warn("HONE live interview eval failed, using local rubric fallback:", reason);
+      fallbackEvaluateResponse(reason);
     } finally {
       setIsEvaluating(false);
     }
   };
 
-  const fallbackEvaluateResponse = () => {
+  const fallbackEvaluateResponse = (fallbackReason?: string) => {
     const responseLower = userResponse.toLowerCase();
     const foundKeywords = selectedScenario.requiredKeywords.filter((kw) =>
       responseLower.includes(kw.toLowerCase())
@@ -869,6 +896,11 @@ Evaluate the user's response strictly out of 100 on AWS architecture correctness
         ? `Strong executive walkthrough. You addressed every core architectural guardrail for ${selectedScenario.title}.`
         : `Solid foundation (${matchPercent}% keyword match). Strengthen your architecture by explicitly integrating ${missingKeywords.join(", ")}.`;
 
+    setEvalNotice(
+      fallbackReason
+        ? `Live AI evaluation unavailable (${fallbackReason}). Showing local architectural keyword rubric.`
+        : "Showing local architectural keyword rubric."
+    );
     setScorecard({
       matchPercent,
       grade,
@@ -1397,6 +1429,24 @@ Evaluate the user's response strictly out of 100 on AWS architecture correctness
                     <span>Hear Feedback</span>
                   </button>
                 </div>
+
+                {evalNotice && (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200 font-medium">
+                      <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                      <span>{evalNotice}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleEvaluateResponse}
+                      disabled={isEvaluating}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0 self-end sm:self-auto cursor-pointer disabled:opacity-50"
+                    >
+                      {isEvaluating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                      <span>Retry Live AI</span>
+                    </button>
+                  </div>
+                )}
 
                 {mintedFeedback && (
                   <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">

@@ -44,6 +44,7 @@ import {
 import { useAgentWorkforce, inferPillarFromDomainOrTopic } from "../contexts/AgentWorkforceContext";
 import { SavedPodcastEpisode } from "../services/audioCacheService";
 import { AmbientSoundscapeMode } from "../services/ambientAudioService";
+import { ProfessorDrillIntent } from "../types/studyLoop";
 import { auth } from "../lib/firebase";
 import { triggerHaptic } from "../utils/haptics";
 
@@ -52,6 +53,7 @@ interface AIAudioTourStudioProps {
   onClose: () => void;
   onNavigateToTab: (tabKey: string) => void;
   onOpenConfidenceHub: () => void;
+  onLaunchProfessorDrill?: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
 }
 
 const PODCAST_PRESETS = [
@@ -104,6 +106,7 @@ function formatClock(seconds: number): string {
 export const AIAudioTourStudio: React.FC<AIAudioTourStudioProps> = ({
   isOpen,
   onClose,
+  onLaunchProfessorDrill,
 }) => {
   const {
     currentLesson,
@@ -553,7 +556,18 @@ export const AIAudioTourStudio: React.FC<AIAudioTourStudioProps> = ({
         outcome: "audio",
       });
     } catch (err: any) {
-      setVoiceError(err?.message || "Voice coaching failed.");
+      let msg = String(err?.message || "Voice coaching failed.");
+      const jsonStart = msg.indexOf("{");
+      if (jsonStart >= 0) {
+        try {
+          const parsed = JSON.parse(msg.slice(jsonStart));
+          const nested = parsed?.error || parsed;
+          if (typeof nested?.message === "string" && nested.message.trim()) {
+            msg = nested.message.trim();
+          }
+        } catch {}
+      }
+      setVoiceError(msg.length > 200 ? `${msg.slice(0, 197)}...` : msg);
     } finally {
       setVoiceAskBusy(false);
     }
@@ -1459,12 +1473,31 @@ export const AIAudioTourStudio: React.FC<AIAudioTourStudioProps> = ({
             <p className="text-xs font-bold text-white mt-0.5">“{voiceTranscript}”</p>
           </div>
           {voiceAnswer && (
-            <div className="pt-2.5 border-t border-white/10">
+            <div className="pt-2.5 border-t border-white/10 space-y-2.5">
               <span className="text-[11px] font-semibold text-amber-400 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                 Professor Cloud (Narrated)
               </span>
               <p className="text-xs text-slate-300 leading-relaxed mt-1">{voiceAnswer}</p>
+              {onLaunchProfessorDrill && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    onClose();
+                    onLaunchProfessorDrill({
+                      topic: voiceTranscript.slice(0, 80),
+                      prompt: `Follow up on my spoken question: "${voiceTranscript}". Go deeper with a clear analogy and give me an AWS CLF-C02 exam checkpoint question.`,
+                      sourceTab: "audio-studio",
+                      preferredMode: "voice",
+                    });
+                  }}
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#FF9900] hover:bg-amber-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Continue in Professor Cloud</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -639,3 +639,218 @@ export const calculateComprehensiveReadiness = (
     councilAudioBriefing,
   };
 };
+
+export interface WhatIfDomainOutcome {
+  domainId: string;
+  name: string;
+  weightPct: number;
+  baselineScore: number;
+  simulatedScore: number;
+  deltaScore: number;
+}
+
+export interface WhatIfSimulationResult {
+  baselineScaledScore: number;
+  simulatedScaledScore: number;
+  scaledDelta: number;
+  simulatedReadinessScore: number;
+  simulatedCmi16Score: number;
+  simulatedPassProbability: number;
+  passProbabilityDelta: number;
+  targetBufferScore: number;
+  daysToTargetBuffer: number;
+  domainOutcomes: WhatIfDomainOutcome[];
+  highestLeverageDomain: {
+    domainId: string;
+    name: string;
+    weightPct: number;
+    currentScore: number;
+    gainPerTenPct: number;
+  } | null;
+}
+
+export function simulateWhatIfConfidence(
+  report: ExamConfidenceReport,
+  domainOverrides: Record<string, number>,
+  dailyStudyMinutes: number = 20,
+  targetBufferScore?: number
+): WhatIfSimulationResult {
+  const effectiveTarget = Math.max(
+    report.passingThreshold,
+    Math.min(950, Math.round(targetBufferScore ?? report.passingThreshold + 55))
+  );
+
+  const pillarDims = report.dimensions16.filter((d) => d.group === "pillar");
+  const skillDims = report.dimensions16.filter((d) => d.group === "skill");
+  const baseAvgPillar =
+    pillarDims.length > 0 ? pillarDims.reduce((s, d) => s + d.score, 0) / pillarDims.length : 60;
+  const baseAvgSkill =
+    skillDims.length > 0 ? skillDims.reduce((s, d) => s + d.score, 0) / skillDims.length : 60;
+
+  let baseWeightedDomain = 0;
+  let simWeightedDomain = 0;
+
+  const domainOutcomes: WhatIfDomainOutcome[] = report.domainDetails.map((d) => {
+    const simScore = Math.max(0, Math.min(100, Math.round(domainOverrides[d.domainId] ?? d.score)));
+    baseWeightedDomain += d.score * d.weight;
+    simWeightedDomain += simScore * d.weight;
+    return {
+      domainId: d.domainId,
+      name: d.name.replace(/\s*\(\d+%\)$/, ""),
+      weightPct: Math.round(d.weight * 100),
+      baselineScore: d.score,
+      simulatedScore: simScore,
+      deltaScore: simScore - d.score,
+    };
+  });
+
+  const weightedDomainDelta = simWeightedDomain - baseWeightedDomain;
+  // Focused domain drilling naturally lifts Well-Architected Pillar & Exam Skill execution proportionally
+  const coupledPillarAvg = Math.max(0, Math.min(100, baseAvgPillar + weightedDomainDelta * 0.35));
+  const coupledSkillAvg = Math.max(0, Math.min(100, baseAvgSkill + weightedDomainDelta * 0.25));
+
+  const simulatedCmi16Score = Math.min(
+    100,
+    Math.max(0, Math.round(simWeightedDomain * 0.45 + coupledPillarAvg * 0.3 + coupledSkillAvg * 0.25))
+  );
+
+  // Preserve exact offset from current report when overrides match baseline so 0 slider change === 0 delta
+  const baselineFromFormula = Math.round(baseWeightedDomain * 0.6 + report.cmi16Score * 0.4);
+  const simFromFormula = Math.round(simWeightedDomain * 0.6 + simulatedCmi16Score * 0.4);
+  const readinessDelta = simFromFormula - baselineFromFormula;
+  const simulatedReadinessScore = Math.min(100, Math.max(0, report.readinessScore + readinessDelta));
+
+  const simulatedScaledScore = Math.min(
+    1000,
+    Math.max(100, Math.round(100 + (simulatedReadinessScore / 100) * 900))
+  );
+  const scaledDelta = simulatedScaledScore - report.scaledScore;
+
+  const deltaFromPass = simulatedScaledScore - report.passingThreshold;
+  const rawProb = 1 / (1 + Math.exp(-deltaFromPass / 58));
+  const simulatedPassProbability = Math.min(99, Math.max(5, Math.round(rawProb * 100)));
+  const passProbabilityDelta = simulatedPassProbability - report.passProbability;
+
+  const clampedMinutes = Math.max(5, Math.min(120, dailyStudyMinutes));
+  const pacePtsPerDay = Math.max(8, Math.min(48, Math.round(clampedMinutes * 0.72 + Math.min(12, report.streakDays * 1.5))));
+  const remainingToTarget = Math.max(0, effectiveTarget - simulatedScaledScore);
+  const daysToTargetBuffer = remainingToTarget === 0 ? 0 : Math.ceil(remainingToTarget / pacePtsPerDay);
+
+  // Calculate which single domain gives maximum scaled pts for a +10% score gain from current level
+  let highestLeverageDomain: WhatIfSimulationResult["highestLeverageDomain"] = null;
+  let bestGain = -1;
+  report.domainDetails.forEach((d) => {
+    const currentScore = Math.max(0, Math.min(100, Math.round(domainOverrides[d.domainId] ?? d.score)));
+    const lift = Math.min(10, 100 - currentScore);
+    const estScaledGain = Math.round(lift * d.weight * 8.2);
+    if (lift > 0 && estScaledGain > bestGain) {
+      bestGain = estScaledGain;
+      highestLeverageDomain = {
+        domainId: d.domainId,
+        name: d.name.replace(/\s*\(\d+%\)$/, ""),
+        weightPct: Math.round(d.weight * 100),
+        currentScore,
+        gainPerTenPct: Math.max(1, estScaledGain),
+      };
+    }
+  });
+
+  return {
+    baselineScaledScore: report.scaledScore,
+    simulatedScaledScore,
+    scaledDelta,
+    simulatedReadinessScore,
+    simulatedCmi16Score,
+    simulatedPassProbability,
+    passProbabilityDelta,
+    targetBufferScore: effectiveTarget,
+    daysToTargetBuffer,
+    domainOutcomes,
+    highestLeverageDomain,
+  };
+}
+
+export interface ConfidenceCheckpointItem {
+  id: string;
+  certTrack: CertTrack;
+  scaledScore: number;
+  readinessScore: number;
+  cmi16Score: number;
+  passProbability: number;
+  weakestDomainId?: string;
+  weakestPillarId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface ConfidenceChecklistConfig {
+  checklistState: Record<string, boolean>;
+  targetBufferScore: number;
+  updatedAt: string;
+}
+
+export const CONFIDENCE_SNAPSHOTS_STORAGE_KEY = "aws_confidence_snapshots_v1";
+export const CONFIDENCE_CONFIG_STORAGE_KEY = "aws_confidence_config_v1";
+
+export function loadLocalConfidenceSnapshots(): ConfidenceCheckpointItem[] {
+  try {
+    const raw = localStorage.getItem(CONFIDENCE_SNAPSHOTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.id === "string" && typeof item.scaledScore === "number")
+      .slice(-30);
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalConfidenceSnapshots(items: ConfidenceCheckpointItem[]): void {
+  try {
+    localStorage.setItem(CONFIDENCE_SNAPSHOTS_STORAGE_KEY, JSON.stringify(items.slice(-30)));
+  } catch {}
+}
+
+export function loadLocalConfidenceConfig(passingThreshold: number = 700): ConfidenceChecklistConfig {
+  const defaultTarget = Math.min(900, passingThreshold + 55);
+  try {
+    const raw = localStorage.getItem(CONFIDENCE_CONFIG_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        checklistState:
+          parsed.checklistState && typeof parsed.checklistState === "object"
+            ? parsed.checklistState
+            : { item1: false, item2: false, item3: false, item4: false },
+        targetBufferScore:
+          typeof parsed.targetBufferScore === "number"
+            ? Math.max(700, Math.min(950, parsed.targetBufferScore))
+            : defaultTarget,
+        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+      };
+    }
+    // Migrate legacy checklist key seamlessly if present
+    const legacy = localStorage.getItem("aws_exam_checklist_state_v1");
+    if (legacy) {
+      return {
+        checklistState: JSON.parse(legacy),
+        targetBufferScore: defaultTarget,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+  } catch {}
+  return {
+    checklistState: { item1: false, item2: false, item3: false, item4: false },
+    targetBufferScore: defaultTarget,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function saveLocalConfidenceConfig(config: ConfidenceChecklistConfig): void {
+  try {
+    localStorage.setItem(CONFIDENCE_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem("aws_exam_checklist_state_v1", JSON.stringify(config.checklistState));
+  } catch {}
+}
+

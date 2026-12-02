@@ -1,0 +1,1 @@
+{"text":"An IAM policy is a document that explicitly defines the specific permissions and actions allowed or denied for a resource. An IAM role is a secure identity with its own set of policies that can be assumed by users, applications, or services to temporarily gain those defined permissions."}

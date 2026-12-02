@@ -182,6 +182,72 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "bypassLocks", "dailyGoal", "studyStreak", "updatedAt"]
+    },
+    "BlueprintProgress": {
+      "title": "BlueprintProgress",
+      "description": "Synchronized 10-chapter Blueprint Lesson mastery, diagram exploration, adaptive playlist, and quest state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "completedIds": { "type": "array" },
+        "selectedAnswers": { "type": "object" },
+        "exploredNodeIds": { "type": "array" },
+        "claimedQuestIds": { "type": "array" },
+        "activePlaylistIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "completedIds", "selectedAnswers", "exploredNodeIds", "claimedQuestIds", "updatedAt"]
+    },
+    "LearningPathProfile": {
+      "title": "LearningPathProfile",
+      "description": "60-second placement diagnostic results, exam countdown target, and guided daily mastery path progress",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "placementCompleted": { "type": "boolean" },
+        "placementScore": { "type": "number" },
+        "placementAnswers": { "type": "array" },
+        "certTrack": { "type": "string", "enum": ["CLF-C02", "SAA-C03"] },
+        "dailyGoalMinutes": { "type": "number" },
+        "targetExamDate": { "type": "string", "maxLength": 32 },
+        "weakestDomainId": { "type": "string", "maxLength": 64 },
+        "dailyPathDate": { "type": "string", "maxLength": 32 },
+        "completedDailyStepIds": { "type": "array" },
+        "dismissedOnboarding": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "placementCompleted", "placementScore", "certTrack", "dailyGoalMinutes", "dailyPathDate", "completedDailyStepIds", "updatedAt"]
+    },
+    "ConfidenceSnapshot": {
+      "title": "ConfidenceSnapshot",
+      "description": "Timestamped CMI-16 exam passing confidence checkpoint for historical trajectory charts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "certTrack": { "type": "string", "enum": ["CLF-C02", "SAA-C03"] },
+        "scaledScore": { "type": "number" },
+        "readinessScore": { "type": "number" },
+        "cmi16Score": { "type": "number" },
+        "passProbability": { "type": "number" },
+        "weakestDomainId": { "type": "string", "maxLength": 64 },
+        "weakestPillarId": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "certTrack", "scaledScore", "readinessScore", "cmi16Score", "passProbability", "createdAt"]
+    },
+    "ConfidenceConfig": {
+      "title": "ConfidenceConfig",
+      "description": "User-persisted Test-Day Readiness Checklist state and scaled score target buffer",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "checklistState": { "type": "object" },
+        "targetBufferScore": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "checklistState", "targetBufferScore", "updatedAt"]
     }
   },
   "firestore": {
@@ -228,6 +294,22 @@
     "/users/{userId}/honePathway/{docId}": {
       "schema": "HonePathwayState",
       "description": "HONE Interview Prep & Recall Pathway synced user preferences and streaks"
+    },
+    "/users/{userId}/blueprintProgress/{docId}": {
+      "schema": "BlueprintProgress",
+      "description": "10-chapter Featured Blueprint Lesson mastery, diagram cues explored, adaptive playlists, and blueprint quests"
+    },
+    "/users/{userId}/learningPath/{docId}": {
+      "schema": "LearningPathProfile",
+      "description": "User placement diagnostic state, exam countdown target, and guided daily path progress"
+    },
+    "/users/{userId}/confidenceSnapshots/{snapshotId}": {
+      "schema": "ConfidenceSnapshot",
+      "description": "Historical CMI-16 Exam Passing Confidence checkpoints for score trajectory"
+    },
+    "/users/{userId}/confidenceConfig/{docId}": {
+      "schema": "ConfidenceConfig",
+      "description": "Persisted Test-Day Readiness Checklist and target scaled score buffer"
     }
   }
 }

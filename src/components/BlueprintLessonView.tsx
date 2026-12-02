@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Building2,
   Globe,
@@ -26,16 +26,35 @@ import {
   Radio,
   Loader2,
   AlignLeft,
+  HardDrive,
+  Network,
+  Eye,
+  Target,
+  Gift,
+  ListMusic,
 } from "lucide-react";
 import { useAudioLesson, AudioLessonItem } from "../contexts/AudioLessonContext";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
-import { addXP } from "../services/gamificationService";
+import { addXP, awardLootCrate } from "../services/gamificationService";
 import { base64ToBlob } from "../services/audioCacheService";
 import { ExamConfidenceReport } from "../services/readinessService";
 import { ProfessorDrillIntent, WeakDomainBriefingData } from "../types/studyLoop";
 import { triggerHaptic } from "../utils/haptics";
+import {
+  BLUEPRINT_CHAPTERS,
+  buildAdaptiveBlueprintPlaylist,
+  evaluateBlueprintQuests,
+  EvaluatedBlueprintQuest,
+} from "../data/blueprintChapters";
+import { BlueprintDiagramStage } from "./BlueprintDiagramStage";
+import {
+  auth,
+  getBlueprintProgressFromFirestore,
+  syncBlueprintProgressToFirestore,
+} from "../lib/firebase";
 
 interface BlueprintLessonViewProps {
+  user?: any;
   onAddMinutes?: (mins: number) => void;
   onNavigateToTab?: (tab: string) => void;
   readinessReport?: ExamConfidenceReport;
@@ -44,255 +63,92 @@ interface BlueprintLessonViewProps {
   onOpenArchitectureScenario?: (scenarioId: string) => void;
 }
 
-interface ChapterQuestion {
-  prompt: string;
-  options: string[];
-  correctIndex: number;
-  rationale: string;
-}
-
-interface BlueprintChapter {
-  id: string;
-  number: string;
-  shortTitle: string;
-  title: string;
-  analogy: string;
-  domainTag: string;
-  durationLabel: string;
-  summary: string;
-  keyTakeaways: string[];
-  audioScript: string;
-  question: ChapterQuestion;
-}
-
 const STORAGE_KEY = "aws_clf_c02_blueprint_lesson_v1";
-
-const CHAPTERS: BlueprintChapter[] = [
-  {
-    id: "blueprint-ch-1",
-    number: "01",
-    shortTitle: "Global Infra",
-    title: "Global Infrastructure: Building the Foundation",
-    analogy: "Skyscraper Foundation & Bedrock",
-    domainTag: "Domain 1 & 3 · Cloud Concepts & Technology",
-    durationLabel: "~1m 20s",
-    summary:
-      "Treat AWS Cloud architecture like designing a digital skyscraper rather than memorizing 200 disconnected services. Every resilient workload rests on physically isolated Availability Zones inside carefully chosen Regions.",
-    keyTakeaways: [
-      "An Availability Zone (AZ) is one or more discrete data centers with redundant power, networking, and connectivity inside an AWS Region.",
-      "AZs sit in physically separate buildings miles apart to survive local floods or grid outages, connected by ultra-low latency private fiber for static stability (Multi-AZ).",
-      "Choose an AWS Region using four weighted factors: Compliance & Data Residency laws, Latency to end users, Service Availability, and Pricing variations.",
-    ],
-    audioScript:
-      "Chapter 1: Global Infrastructure, Building the Foundation. Imagine designing a digital skyscraper instead of memorizing two hundred isolated acronyms. Every resilient AWS workload starts with Availability Zones inside a Region. An Availability Zone is one or more discrete data centers with redundant power, networking, and connectivity. They are physically separated by miles so a localized flood or power grid failure cannot take down your whole application, yet connected via ultra-low latency private links for static Multi-AZ stability. When choosing which AWS Region to build in, evaluate four core factors: compliance and data residency laws, proximity and latency to your users, whether the specific AWS services you need are available in that Region, and regional pricing differences.",
-    question: {
-      prompt:
-        "A European healthcare startup must guarantee patient records never leave Germany while keeping synchronous database replication resilient to a single data-center power outage. Which architectural choice satisfies both rules?",
-      options: [
-        "Deploy across multiple Availability Zones within the eu-central-1 (Frankfurt) Region",
-        "Deploy a single EC2 instance in us-east-1 with S3 Cross-Region Replication to Tokyo",
-        "Use a single Availability Zone with two identical server racks for redundancy",
-        "Place CloudFront edge caches in front of an on-premises server in London",
-      ],
-      correctIndex: 0,
-      rationale:
-        "Multiple Availability Zones inside eu-central-1 keep data strictly inside Germany (Compliance & Data Residency) while protecting against facility-level power or flood outages over low-latency private links.",
-    },
-  },
-  {
-    id: "blueprint-ch-2",
-    number: "02",
-    shortTitle: "Well-Architected",
-    title: "Well-Architected Framework: Raising the Structural Pillars",
-    analogy: "Load-Bearing Structural Columns",
-    domainTag: "Domain 1 & 3 · Architecture & Reliability",
-    durationLabel: "~1m 35s",
-    summary:
-      "The AWS Well-Architected Framework turns uptime and recovery goals into measurable engineering targets. Balancing RTO, RPO, and automated rollbacks prevents human hesitation during bad deployments.",
-    keyTakeaways: [
-      "Core structural pillars: Operational Excellence, Security, Reliability, Performance Efficiency, Cost Optimization (plus Sustainability).",
-      "RTO (Recovery Time Objective) is your maximum acceptable downtime delay to restore service; RPO (Recovery Point Objective) is your maximum acceptable data-loss window since the last backup.",
-      "Automated Rollbacks follow Plan -> Test -> Rollback: test in a mirrored network with an automated runner, and automatically revert when failure thresholds trigger to eliminate human delay and preserve RTO.",
-    ],
-    audioScript:
-      "Chapter 2: Well-Architected Framework, Raising the Structural Pillars. Structural pillars keep your cloud skyscraper standing under stress: Operational Excellence, Security, Reliability, Performance Efficiency, and Cost Optimization. On the exam, pay sharp attention to RTO versus RPO. Recovery Time Objective, RTO, measures how much downtime your business can tolerate before service must be restored. Recovery Point Objective, RPO, measures the maximum amount of data loss you can accept, measured back to your last backup. To protect tight RTO targets during software updates, implement Automated Rollbacks in three steps: Plan a verified reversion path to a known good state, Test the deployment in a mirrored production environment using an automated test runner, and automatically trigger a Rollback when failure conditions fire—removing slow manual intervention.",
-    question: {
-      prompt:
-        "An e-commerce checkout platform can lose at most 5 minutes of recent transactions during an outage (data loss tolerance) and must be back online within 15 minutes (downtime tolerance). How do these map to AWS recovery objectives?",
-      options: [
-        "RPO = 5 minutes; RTO = 15 minutes",
-        "RTO = 5 minutes; RPO = 15 minutes",
-        "Both RPO and RTO equal 20 minutes combined",
-        "RPO applies only to Spot Instances, while RTO applies to S3 Glacier",
-      ],
-      correctIndex: 0,
-      rationale:
-        "RPO (Recovery Point Objective) governs acceptable data loss back to the last backup (5 minutes), whereas RTO (Recovery Time Objective) governs acceptable downtime delay to restore service (15 minutes).",
-    },
-  },
-  {
-    id: "blueprint-ch-3",
-    number: "03",
-    shortTitle: "Security & Incidents",
-    title: "Security & Incidents: Installing the Security System",
-    analogy: "Biometric Access & Automated Sprinklers",
-    domainTag: "Domain 2 · Security & Compliance (30% Exam Weight)",
-    durationLabel: "~1m 25s",
-    summary:
-      "Security (Domain 2) carries the heaviest weight on CLF-C02. Eliminate static long-lived keys wherever possible, isolate workloads by account, and automate incident detection through runbooks.",
-    keyTakeaways: [
-      "Enforce Least Privilege: audit permissions continuously and avoid static IAM access keys by using IAM Roles for temporary credentials.",
-      "If long-term IAM access keys are unavoidable, rotate them at least every 90 days and isolate distinct workloads into separate AWS accounts as hard guardrails.",
-      "Automated Incident Pipeline: CloudWatch / EventBridge detects anomalies -> AWS Incident Manager centralizes triage -> AWS Systems Manager (SSM) executes predefined Automation Runbooks to slash MTTR.",
-    ],
-    audioScript:
-      "Chapter 3: Security and Incidents, Installing the Security System. Security carries thirty percent of the CLF-C02 exam. Enforce the principle of least privilege everywhere. Whenever possible, eliminate permanent IAM access keys and rely on IAM Roles that issue short-lived temporary credentials. If a legacy workload forces you to keep static IAM access keys, rotate them at least every ninety days. Isolate different environments and workloads into separate AWS accounts for strict blast-radius guardrails. Finally, automate your incident pipeline: Amazon CloudWatch or EventBridge detects an operational anomaly, AWS Incident Manager centralizes the alert and response plan, and AWS Systems Manager Automation runs predefined remediation runbooks—dramatically cutting Mean Time to Resolution without waiting for a human to wake up.",
-    question: {
-      prompt:
-        "A legacy script requires a static IAM user access key while migrating to IAM Roles. According to AWS security best practices highlighted in the blueprint, what is the maximum recommended interval for rotating that key?",
-      options: [
-        "Every 90 days",
-        "Every 365 days",
-        "Only after a security breach is reported in Trusted Advisor",
-        "Once every 3 years alongside a Savings Plan renewal",
-      ],
-      correctIndex: 0,
-      rationale:
-        "While temporary IAM Role credentials are strongly preferred, unavoidable long-term IAM access keys must be audited and rotated at least every 90 days.",
-    },
-  },
-  {
-    id: "blueprint-ch-4",
-    number: "04",
-    shortTitle: "Support Plans",
-    title: "AWS Support Plans: Establishing Building Management",
-    analogy: "24/7 Concierge & Structural Engineering Retainer",
-    domainTag: "Domain 4 · Billing, Pricing & Support",
-    durationLabel: "~55s",
-    summary:
-      "Know exact response SLAs for every AWS Support tier. Exam scenarios frequently describe an outage severity and ask for the most cost-effective plan that guarantees the required response window.",
-    keyTakeaways: [
-      "Developer Support: Best for early experimentation and non-production workloads; technical guidance during Business Hours (< 12h/24h guidance).",
-      "Business Support: Minimum tier for production workloads; 24/7 phone/chat/email access with < 1 hour response for urgent Production System Down cases.",
-      "Enterprise Support: Mission-critical tier adding a Technical Account Manager (TAM) and < 5 minutes response time for Business-Critical System Down incidents (plus < 15 min on Enterprise On-Ramp).",
-    ],
-    audioScript:
-      "Chapter 4: AWS Support Plans, Establishing Building Management. Exam questions love testing Support Plan Service Level Agreements. Developer Support gives you technical email guidance during business hours and is suited for testing and non-production environments. Business Support unlocks twenty-four seven support with a response time under one hour when your production system goes down, making it the minimum baseline for production workloads. For mission-critical operations that demand unified operations management and a dedicated Technical Account Manager, Enterprise Support guarantees a response time under five minutes for business-critical incidents.",
-    question: {
-      prompt:
-        "A global financial trading platform requires unified operations support and a guaranteed maximum response time of under 5 minutes if a business-critical production system goes down. Which AWS Support plan is required?",
-      options: [
-        "AWS Enterprise Support",
-        "AWS Business Support (< 1 hour SLA)",
-        "AWS Developer Support (Business hours)",
-        "AWS Basic Support (Billing & account only)",
-      ],
-      correctIndex: 0,
-      rationale:
-        "Only AWS Enterprise Support provides the < 5 minute SLA for Business-Critical System Down incidents (Business Support tops out at < 1 hour for Production System Down).",
-    },
-  },
-  {
-    id: "blueprint-ch-5",
-    number: "05",
-    shortTitle: "Cloud Economics",
-    title: "Cloud Economics: Reviewing the Lease",
-    analogy: "Flexible Lease vs Buying Empty Floors",
-    domainTag: "Domain 1 & 4 · Cloud Value & Pricing Models",
-    durationLabel: "~1m 20s",
-    summary:
-      "Cloud economics replaces rigid upfront hardware guesses (CapEx) with elastic pay-as-you-go operations (OpEx), letting you blend On-Demand, Savings Plans, and Spot capacity by workload predictability.",
-    keyTakeaways: [
-      "CapEx -> OpEx: Stop spending millions upfront guessing peak capacity three years out; pay variable operating costs that scale automatically with real demand.",
-      "On-Demand Instances: Pay by the hour or second with zero commitment—best for short-term, spiky, or unpredictable workloads.",
-      "Savings Plans (1- or 3-year commitment): Major discounts in exchange for steady compute spend commitments.",
-      "Spot Instances: Purchase spare AWS EC2 capacity at up to 90% discount—ideal for stateless, fault-tolerant, or interruptible batch jobs.",
-    ],
-    audioScript:
-      "Chapter 5: Cloud Economics, Reviewing the Lease. Moving to AWS shifts your organization from Capital Expenditure, CapEx, to Operational Expenditure, OpEx. Instead of guessing demand and spending millions upfront on physical hardware that sits idle half the year, you pay variable operating expenses strictly as traffic scales. For EC2 compute, match each workload to one of three core models: On-Demand Instances let you pay by the hour or second with zero commitment for spiky workloads. Savings Plans deliver steep discounts when you commit to consistent compute usage over a one or three year term. And Spot Instances tap into spare AWS capacity for up to ninety percent off On-Demand rates, built for stateless, fault-tolerant jobs that can handle interruptions.",
-    question: {
-      prompt:
-        "A media studio runs nightly video transcoding jobs using stateless containers that can checkpoint and resume seamlessly if an instance is reclaimed. Which EC2 purchasing option delivers up to 90% savings?",
-      options: [
-        "Spot Instances",
-        "On-Demand Instances",
-        "Dedicated Hosts with no commitment",
-        "1-Year Convertible Reserved Capacity without interruption",
-      ],
-      correctIndex: 0,
-      rationale:
-        "Spot Instances utilize spare AWS capacity at up to 90% discount and fit stateless, fault-tolerant, checkpointed workloads.",
-    },
-  },
-  {
-    id: "blueprint-ch-6",
-    number: "06",
-    shortTitle: "Capstone Loop",
-    title: "Capstone: How Architectural Concepts Work Together",
-    analogy: "Full Building Stress Test Under Live Load",
-    domainTag: "Full CLF-C02 Synthesis",
-    durationLabel: "~1m 10s",
-    summary:
-      "Real exam scenarios combine economics, reliability, automation, and support in a single chain reaction. Watch how Auto Scaling, CloudWatch Rollbacks, and Enterprise Support interlock during a live crisis.",
-    keyTakeaways: [
-      "1. Elastic Scale (Economics + Reliability): Sudden viral traffic triggers Auto Scaling automatically, converting demand into variable OpEx without pre-buying hardware.",
-      "2. Self-Healing Rollback (Operations + Reliability): A buggy concurrent deploy triggers CloudWatch alarms; Automated Rollback restores the known good release in seconds, safeguarding RTO.",
-      "3. Critical Escalation (Security + Support): Incident Manager runs SSM diagnostics while Enterprise Support engineers join inside 5 minutes to protect business continuity.",
-    ],
-    audioScript:
-      "Chapter 6, Capstone Synthesis: How Architectural Concepts Work Together. On the actual CLF-C02 exam, questions weave these blueprints into one scenario. Picture a sudden traffic surge hitting your platform right as a buggy software update deploys. First, Auto Scaling provisions extra compute automatically under a variable OpEx model so you never run out of capacity. Second, CloudWatch catches the spike in deployment errors and triggers an Automated Rollback, reverting to the last known good state in seconds to preserve your Recovery Time Objective. Third, for any deeper underlying infrastructure fault, AWS Incident Manager runs Systems Manager automation while Enterprise Support engineers step in within five minutes. Every pillar of your skyscraper works together as one cohesive system.",
-    question: {
-      prompt:
-        "During a Black Friday traffic spike, a faulty deployment pushes error rates up just as Auto Scaling adds capacity. Which combined AWS workflow minimizes customer downtime (RTO) without manual engineer intervention?",
-      options: [
-        "CloudWatch alarm triggers Automated Rollback to the previous known good state while Auto Scaling handles elastic OpEx load",
-        "An engineer manually SSHs into every EC2 instance in one Availability Zone to downgrade packages",
-        "Delete the AWS Region and purchase a 3-year Savings Plan before redeploying",
-        "Wait for Developer Support business hours to inspect static IAM user keys",
-      ],
-      correctIndex: 0,
-      rationale:
-        "Combining elastic Auto Scaling (variable OpEx) with CloudWatch-driven Automated Rollbacks removes human reaction lag and protects the Recovery Time Objective (RTO).",
-    },
-  },
-];
 
 const REGION_FACTORS = [
   {
     id: "compliance",
     label: "1. Compliance & Data Residency",
     metric: "Legal Priority #1",
-    summary: "Strict national or industry regulations (GDPR, HIPAA, sovereign healthcare/finance laws) dictate which country or geographic boundary data may never leave.",
-    examCue: "When a question says 'data must reside strictly within country X', choose Region selection for Compliance first—even over lower price.",
+    cueIndex: 3,
+    summary:
+      "Strict national or industry regulations (GDPR, HIPAA, sovereign healthcare/finance laws) dictate which country or geographic boundary data may never leave.",
+    examCue:
+      "When a question says 'data must reside strictly within country X', choose Region selection for Compliance first—even over lower price.",
   },
   {
     id: "latency",
     label: "2. Latency & User Proximity",
     metric: "Speed Priority",
-    summary: "Deploy Regions physically closest to your end-user clusters to minimize round-trip network milliseconds (complemented by CloudFront edge locations for static/cached assets).",
-    examCue: "When users in Tokyo complain of slow dynamic API responses from us-east-1, launch in ap-northeast-1.",
+    cueIndex: 2,
+    summary:
+      "Deploy Regions physically closest to your end-user clusters to minimize round-trip network milliseconds (complemented by CloudFront edge locations for static/cached assets).",
+    examCue:
+      "When users in Tokyo complain of slow dynamic API responses from us-east-1, launch in ap-northeast-1.",
   },
   {
     id: "services",
     label: "3. Service & Feature Availability",
     metric: "Capability Check",
-    summary: "Not every newly released AWS service or specialized GPU/AI instance family is immediately available in all 30+ global Regions.",
-    examCue: "Verify target Region supports required managed services (e.g., Bedrock, specialized RDS engines) before provisioning.",
+    cueIndex: 0,
+    summary:
+      "Not every newly released AWS service or specialized GPU/AI instance family is immediately available in all 30+ global Regions.",
+    examCue:
+      "Verify target Region supports required managed services (e.g., Bedrock, specialized RDS engines) before provisioning.",
   },
   {
     id: "pricing",
     label: "4. Regional Pricing Differences",
     metric: "FinOps Tie-Breaker",
-    summary: "Taxation, local real estate, and utility energy costs vary globally—for instance, us-east-1 often costs less per compute hour than sa-east-1 (São Paulo).",
-    examCue: "If compliance, latency, and services are already satisfied, pick the lower-cost Region to optimize spend.",
+    cueIndex: 3,
+    summary:
+      "Taxation, local real estate, and utility energy costs vary globally—for instance, us-east-1 often costs less per compute hour than sa-east-1 (São Paulo).",
+    examCue:
+      "If compliance, latency, and services are already satisfied, pick the lower-cost Region to optimize spend.",
   },
 ];
 
 const DR_TIERS = [
-  { id: "backup", name: "Backup & Restore", rto: "Hours", rpo: "Hours", cost: "$", detail: "Cheapest option: snapshots stored in Amazon S3; infrastructure rebuilt only after a disaster." },
-  { id: "pilot", name: "Pilot Light", rto: "10s of Mins", rpo: "Minutes", cost: "$$", detail: "Core database replicates live; compute stays off or minimal until failover scales it up." },
-  { id: "warm", name: "Warm Standby", rto: "Minutes", rpo: "Seconds–Mins", cost: "$$$", detail: "Scaled-down copy of full production always running; scales rapidly on traffic shift." },
-  { id: "active", name: "Multi-Site Active-Active", rto: "Near Zero", rpo: "Near Zero", cost: "$$$$", detail: "Full production running simultaneously in multiple Regions behind Route 53; highest cost, tightest RTO/RPO." },
+  {
+    id: "backup",
+    name: "Backup & Restore",
+    rto: "Hours",
+    rpo: "Hours",
+    cost: "$",
+    cueIndex: 2,
+    detail:
+      "Cheapest option: snapshots stored in Amazon S3; infrastructure rebuilt only after a disaster.",
+  },
+  {
+    id: "pilot",
+    name: "Pilot Light",
+    rto: "10s of Mins",
+    rpo: "Minutes",
+    cost: "$$",
+    cueIndex: 1,
+    detail:
+      "Core database replicates live; compute stays off or minimal until failover scales it up.",
+  },
+  {
+    id: "warm",
+    name: "Warm Standby",
+    rto: "Minutes",
+    rpo: "Seconds–Mins",
+    cost: "$$$",
+    cueIndex: 1,
+    detail:
+      "Scaled-down copy of full production always running; scales rapidly on traffic shift.",
+  },
+  {
+    id: "active",
+    name: "Multi-Site Active-Active",
+    rto: "Near Zero",
+    rpo: "Near Zero",
+    cost: "$$$$",
+    cueIndex: 3,
+    detail:
+      "Full production running simultaneously in multiple Regions behind Route 53; highest cost, tightest RTO/RPO.",
+  },
 ];
 
 const SUPPORT_TIERS = [
@@ -311,14 +167,77 @@ const SUPPORT_TIERS = [
   {
     tier: "Business",
     sla: "< 1 Hour (Production Down)",
-    scope: "Minimum tier for production; 24/7 phone/chat/email + full Trusted Advisor checks",
+    scope:
+      "Minimum tier for production; 24/7 phone/chat/email + full Trusted Advisor checks",
     highlight: false,
   },
   {
     tier: "Enterprise",
     sla: "< 5 Minutes (Business-Critical)",
-    scope: "Mission-critical SLA (< 5 min unified operations response) + dedicated TAM + Incident Management",
+    scope:
+      "Mission-critical SLA (< 5 min unified operations response) + dedicated TAM + Incident Management",
     highlight: true,
+  },
+];
+
+const COMPUTE_MODELS = [
+  {
+    id: "ec2",
+    name: "Amazon EC2",
+    control: "Full OS & Kernel",
+    scaling: "Auto Scaling Groups (Minutes)",
+    billing: "Per Hour / Sec · Spot / Savings",
+    cueIndex: 0,
+    fit: "Custom OS kernels, legacy licensed apps, or jobs running longer than 15 minutes.",
+  },
+  {
+    id: "fargate",
+    name: "ECS / EKS + Fargate",
+    control: "Docker Container Task",
+    scaling: "Task Elastic (Seconds–Min)",
+    billing: "vCPU + Memory per Second",
+    cueIndex: 1,
+    fit: "Microservices packaged in containers with zero EC2 worker node patching.",
+  },
+  {
+    id: "lambda",
+    name: "AWS Lambda",
+    control: "Function Code Only",
+    scaling: "Event-Driven (Milliseconds)",
+    billing: "Requests + GB-Second (0 Idle)",
+    cueIndex: 3,
+    fit: "Event-triggered APIs, S3 file processors, and burst workloads under 15 minutes.",
+  },
+];
+
+const GOVERNANCE_TOOLS = [
+  {
+    id: "cloudwatch",
+    name: "Amazon CloudWatch",
+    question: "Is CPU spiking or are HTTP 5xx errors rising right now?",
+    cueIndex: 0,
+    scope: "Real-time metrics, application logs, dashboards, and threshold alarms.",
+  },
+  {
+    id: "cloudtrail",
+    name: "AWS CloudTrail",
+    question: "Who terminated that EC2 instance and from which IP address?",
+    cueIndex: 1,
+    scope: "Immutable API audit log covering Console, CLI, and SDK calls across AWS.",
+  },
+  {
+    id: "config",
+    name: "AWS Config",
+    question: "Was this S3 bucket encrypted or public yesterday at 2 PM?",
+    cueIndex: 2,
+    scope: "Tracks configuration snapshots over time and flags non-compliant resource drift.",
+  },
+  {
+    id: "advisor",
+    name: "AWS Trusted Advisor",
+    question: "Are there idle RDS DBs, open port 22 rules, or quota warnings?",
+    cueIndex: 3,
+    scope: "Real-time best-practice audits across Cost, Performance, Security, Fault Tolerance, and Limits.",
   },
 ];
 
@@ -329,9 +248,42 @@ const CHAPTER_TO_ARCH_SCENARIO: Record<string, { id: string; label: string }> = 
   "blueprint-ch-4": { id: "cloudfront-s3", label: "CloudFront Edge + Private S3 OAC" },
   "blueprint-ch-5": { id: "serverless-api", label: "Serverless Event-Driven API" },
   "blueprint-ch-6": { id: "serverless-api", label: "Serverless Event-Driven API" },
+  "blueprint-ch-7": { id: "serverless-api", label: "Serverless Event-Driven API" },
+  "blueprint-ch-8": { id: "cloudfront-s3", label: "CloudFront Edge + Private S3 OAC" },
+  "blueprint-ch-9": { id: "3-tier-vpc", label: "3-Tier High-Availability VPC" },
+  "blueprint-ch-10": { id: "cloudfront-s3", label: "CloudFront Edge + Private S3 OAC" },
 };
 
+interface StoredBlueprintState {
+  completedIds: string[];
+  selectedAnswers: Record<string, number>;
+  exploredNodeIds: string[];
+  claimedQuestIds: string[];
+}
+
+function loadLocalBlueprintState(): StoredBlueprintState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return { completedIds: [], selectedAnswers: {}, exploredNodeIds: [], claimedQuestIds: [] };
+    }
+    const parsed = JSON.parse(raw);
+    return {
+      completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds : [],
+      selectedAnswers:
+        parsed.selectedAnswers && typeof parsed.selectedAnswers === "object"
+          ? parsed.selectedAnswers
+          : {},
+      exploredNodeIds: Array.isArray(parsed.exploredNodeIds) ? parsed.exploredNodeIds : [],
+      claimedQuestIds: Array.isArray(parsed.claimedQuestIds) ? parsed.claimedQuestIds : [],
+    };
+  } catch {
+    return { completedIds: [], selectedAnswers: {}, exploredNodeIds: [], claimedQuestIds: [] };
+  }
+}
+
 export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
+  user,
   onAddMinutes,
   onNavigateToTab,
   readinessReport,
@@ -357,31 +309,40 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
   } = useAudioLesson();
   const { activeCertTrack, memory: workforceMemory, dispatchStudyEvent } = useAgentWorkforce();
 
+  const initialState = useMemo(() => loadLocalBlueprintState(), []);
   const [activeIndex, setActiveIndex] = useState<number>(0);
-  const [completedIds, setCompletedIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed.completedIds) ? parsed.completedIds : [];
-    } catch {
-      return [];
-    }
-  });
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
+  const [completedIds, setCompletedIds] = useState<string[]>(initialState.completedIds);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>(
+    initialState.selectedAnswers
+  );
+  const [exploredNodeIds, setExploredNodeIds] = useState<string[]>(
+    initialState.exploredNodeIds
+  );
+  const [claimedQuestIds, setClaimedQuestIds] = useState<string[]>(
+    initialState.claimedQuestIds
+  );
+
+  // Chapter-specific interactive lab states (Chapters 01-10)
   const [selectedRegionFactor, setSelectedRegionFactor] = useState<string>("compliance");
   const [selectedDrTier, setSelectedDrTier] = useState<string>("pilot");
   const [incidentStep, setIncidentStep] = useState<number>(0);
   const [economicsView, setEconomicsView] = useState<"opex" | "capex">("opex");
   const [capstoneStage, setCapstoneStage] = useState<number>(0);
-  const [xpToast, setXpToast] = useState<string | null>(null);
+  const [selectedComputeId, setSelectedComputeId] = useState<string>("fargate");
+  const [lifecycleDay, setLifecycleDay] = useState<number>(45);
+  const [vpcPathMode, setVpcPathMode] = useState<"public" | "nat" | "endpoint">("endpoint");
+  const [selectedGovToolId, setSelectedGovToolId] = useState<string>("cloudtrail");
+  const [externalDiagramCueIndex, setExternalDiagramCueIndex] = useState<number | null>(null);
 
-  // Synced Transcript + Weak-Domain AI Briefing states
+  const [xpToast, setXpToast] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState<boolean>(true);
   const [manualScrollPaused, setManualScrollPaused] = useState<boolean>(false);
-  const transcriptContainerRef = React.useRef<HTMLDivElement | null>(null);
-  const activeSegRef = React.useRef<HTMLButtonElement | null>(null);
-  const programmaticScrollRef = React.useRef<boolean>(false);
+  const [showQuestsDrawer, setShowQuestsDrawer] = useState<boolean>(false);
+  const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeSegRef = useRef<HTMLButtonElement | null>(null);
+  const programmaticScrollRef = useRef<boolean>(false);
+  const pendingSeekSegmentRef = useRef<{ chapterId: string; segmentIndex: number } | null>(null);
+  const hasHydratedCloudRef = useRef<boolean>(false);
 
   const [briefingLoading, setBriefingLoading] = useState<boolean>(false);
   const [briefingError, setBriefingError] = useState<string | null>(null);
@@ -390,49 +351,184 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
 
   useEffect(() => {
     if (!initialChapterId) return;
-    const idx = CHAPTERS.findIndex((c) => c.id === initialChapterId);
+    const idx = BLUEPRINT_CHAPTERS.findIndex((c) => c.id === initialChapterId);
     if (idx >= 0) {
       setActiveIndex(idx);
+      setExternalDiagramCueIndex(null);
     }
   }, [initialChapterId]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ completedIds }));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [completedIds]);
+  const activeChapter = BLUEPRINT_CHAPTERS[activeIndex];
+  const linkedArchTarget =
+    CHAPTER_TO_ARCH_SCENARIO[activeChapter.id] || CHAPTER_TO_ARCH_SCENARIO["blueprint-ch-1"];
 
-  const activeChapter = CHAPTERS[activeIndex];
-  const linkedArchTarget = CHAPTER_TO_ARCH_SCENARIO[activeChapter.id] || CHAPTER_TO_ARCH_SCENARIO["blueprint-ch-1"];
   const chapterAudioItems: AudioLessonItem[] = useMemo(
     () =>
-      CHAPTERS.map((ch) => ({
+      BLUEPRINT_CHAPTERS.map((ch) => ({
         id: ch.id,
         title: `Blueprint ${ch.number}: ${ch.shortTitle}`,
         module: "AWS CLF-C02 Blueprint",
         subtitle: ch.title,
         text: ch.audioScript,
+        domainId: ch.domainId,
+        pillar: ch.pillarId,
       })),
     []
   );
 
+  // Build Adaptive Weak-Spot Playlist & evaluate Blueprint Quests dynamically
+  const adaptivePlaylist = useMemo(
+    () =>
+      buildAdaptiveBlueprintPlaylist({
+        readinessReport,
+        completedIds,
+        listenedLessonIds,
+        weakConcepts: workforceMemory?.weakConcepts || [],
+      }),
+    [readinessReport, completedIds, listenedLessonIds, workforceMemory?.weakConcepts]
+  );
+
+  const playlistChapterIds = useMemo(
+    () => adaptivePlaylist.chapters.map((c) => c.id),
+    [adaptivePlaylist]
+  );
+
+  const blueprintQuests: EvaluatedBlueprintQuest[] = useMemo(
+    () =>
+      evaluateBlueprintQuests({
+        playlist: adaptivePlaylist,
+        completedIds,
+        listenedLessonIds,
+        exploredNodeIds,
+        claimedQuestIds,
+      }),
+    [adaptivePlaylist, completedIds, listenedLessonIds, exploredNodeIds, claimedQuestIds]
+  );
+
+  const eligibleQuestsCount = blueprintQuests.filter((q) => q.isEligible).length;
+
+  // Hydrate BlueprintProgress from Firestore once when authenticated
+  const resolvedUid = user?.uid || auth.currentUser?.uid;
+  useEffect(() => {
+    if (!resolvedUid) return;
+    let active = true;
+    (async () => {
+      try {
+        const cloud = await getBlueprintProgressFromFirestore(resolvedUid);
+        if (!active || !cloud) {
+          hasHydratedCloudRef.current = true;
+          return;
+        }
+        setCompletedIds((prev) => Array.from(new Set([...prev, ...cloud.completedIds])));
+        setSelectedAnswers((prev) => ({ ...cloud.selectedAnswers, ...prev }));
+        setExploredNodeIds((prev) => Array.from(new Set([...prev, ...cloud.exploredNodeIds])));
+        setClaimedQuestIds((prev) => Array.from(new Set([...prev, ...cloud.claimedQuestIds])));
+      } catch {
+        // Silent local fallback preserved
+      } finally {
+        hasHydratedCloudRef.current = true;
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [resolvedUid]);
+
+  // Persist locally & sync to Firestore on state changes
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          completedIds,
+          selectedAnswers,
+          exploredNodeIds,
+          claimedQuestIds,
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+
+    if (!resolvedUid || !hasHydratedCloudRef.current) return;
+    const timer = window.setTimeout(() => {
+      syncBlueprintProgressToFirestore(resolvedUid, {
+        completedIds,
+        selectedAnswers,
+        exploredNodeIds,
+        claimedQuestIds,
+        activePlaylistIds: playlistChapterIds,
+      }).catch(() => {
+        // Offline / fallback resilient
+      });
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [
+    resolvedUid,
+    completedIds,
+    selectedAnswers,
+    exploredNodeIds,
+    claimedQuestIds,
+    playlistChapterIds,
+  ]);
+
   const activeAudioItem = chapterAudioItems[activeIndex];
-  const isThisChapterPlaying =
-    currentLesson?.id === activeAudioItem.id && isPlaying;
-  const isThisChapterLoading =
-    currentLesson?.id === activeAudioItem.id && isLoading;
+  const isThisChapterActive = currentLesson?.id === activeAudioItem.id;
+  const isThisChapterPlaying = isThisChapterActive && isPlaying;
+  const isThisChapterLoading = isThisChapterActive && isLoading;
+
+  // Execute deferred segment seek after starting chapter audio from a diagram node click
+  useEffect(() => {
+    const pending = pendingSeekSegmentRef.current;
+    if (!pending) return;
+    if (
+      currentLesson?.id === pending.chapterId &&
+      duration > 0 &&
+      transcriptSegments.length > 0
+    ) {
+      pendingSeekSegmentRef.current = null;
+      seekToSegment(pending.segmentIndex);
+    }
+  }, [currentLesson?.id, duration, transcriptSegments.length, seekToSegment]);
+
+  // Follow audio queue automatically when playing Full Lesson or Adaptive Playlist
+  useEffect(() => {
+    if (!currentLesson?.id) return;
+    const playingIdx = BLUEPRINT_CHAPTERS.findIndex((c) => c.id === currentLesson.id);
+    if (playingIdx >= 0 && playingIdx !== activeIndex && isPlaying) {
+      setActiveIndex(playingIdx);
+      setExternalDiagramCueIndex(null);
+    }
+  }, [currentLesson?.id, isPlaying]);
 
   const isChapterDone = completedIds.includes(activeChapter.id);
   const selectedOpt = selectedAnswers[activeChapter.id];
   const isCorrect = selectedOpt === activeChapter.question.correctIndex;
-  const completionPct = Math.round((completedIds.length / CHAPTERS.length) * 100);
+  const completionPct = Math.round(
+    (completedIds.length / BLUEPRINT_CHAPTERS.length) * 100
+  );
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setXpToast(msg);
-    setTimeout(() => setXpToast(null), 2800);
-  };
+    window.setTimeout(() => setXpToast(null), 3000);
+  }, []);
+
+  const handleExploreNode = useCallback((compositeNodeId: string) => {
+    setExploredNodeIds((prev) =>
+      prev.includes(compositeNodeId) ? prev : [...prev, compositeNodeId]
+    );
+  }, []);
+
+  const handleStartChapterAudioAtSegment = useCallback(
+    async (segmentIndex: number) => {
+      pendingSeekSegmentRef.current = {
+        chapterId: activeAudioItem.id,
+        segmentIndex,
+      };
+      await playLesson(activeAudioItem);
+    },
+    [activeAudioItem, playLesson]
+  );
 
   const handleAnswerSelect = (optIdx: number) => {
     triggerHaptic("light");
@@ -440,15 +536,13 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
     const chapterCorrect = optIdx === activeChapter.question.correctIndex;
     dispatchStudyEvent({
       sourceTab: "blueprint-lesson",
-      domainId: activeChapter.domainTag,
+      domainId: activeChapter.domainId,
+      pillar: activeChapter.pillarId,
       topic: `Blueprint ${activeChapter.number}: ${activeChapter.shortTitle}`,
       outcome: chapterCorrect ? "correct" : "incorrect",
     });
 
-    if (
-      chapterCorrect &&
-      !completedIds.includes(activeChapter.id)
-    ) {
+    if (chapterCorrect && !completedIds.includes(activeChapter.id)) {
       triggerHaptic("success");
       setCompletedIds((prev) => [...prev, activeChapter.id]);
       addXP(40, `Blueprint ${activeChapter.number}: ${activeChapter.shortTitle}`);
@@ -470,10 +564,41 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       showToast(`+20 XP · Marked Chapter ${activeChapter.number} Complete`);
       dispatchStudyEvent({
         sourceTab: "blueprint-lesson",
-        domainId: activeChapter.domainTag,
+        domainId: activeChapter.domainId,
+        pillar: activeChapter.pillarId,
         topic: `Blueprint ${activeChapter.number}: ${activeChapter.shortTitle}`,
         outcome: "mastered",
       });
+    }
+  };
+
+  const handleClaimQuest = (quest: EvaluatedBlueprintQuest) => {
+    if (!quest.isEligible || quest.isClaimed) return;
+    triggerHaptic("success");
+    setClaimedQuestIds((prev) => [...prev, quest.id]);
+    addXP(quest.xpReward, `Blueprint Quest: ${quest.title}`);
+    if (quest.crateRarity) {
+      awardLootCrate(
+        quest.crateRarity,
+        `${quest.title} Crate`,
+        "Blueprint Adaptive Quests"
+      );
+    }
+    showToast(
+      `+${quest.xpReward} XP${quest.crateRarity ? ` + ${quest.crateRarity.toUpperCase()} Crate` : ""} Claimed`
+    );
+  };
+
+  const handlePlayAdaptivePlaylist = () => {
+    triggerHaptic("medium");
+    const items = adaptivePlaylist.chapters
+      .map((ch) => chapterAudioItems.find((a) => a.id === ch.id))
+      .filter(Boolean) as AudioLessonItem[];
+    if (items.length > 0) {
+      const firstIdx = BLUEPRINT_CHAPTERS.findIndex((c) => c.id === items[0].id);
+      if (firstIdx >= 0) setActiveIndex(firstIdx);
+      playQueue(items, 0);
+      showToast(`Playing ${adaptivePlaylist.targetTitle}`);
     }
   };
 
@@ -496,7 +621,9 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
     }
   };
 
-  const isBriefingLessonActive = Boolean(activeBriefing && currentLesson?.id === activeBriefing.id);
+  const isBriefingLessonActive = Boolean(
+    activeBriefing && currentLesson?.id === activeBriefing.id
+  );
 
   // Generate & play personalized Hands-Free AI Professor Weak-Domain Briefing
   const handlePlayWeakDomainBriefing = async () => {
@@ -507,7 +634,8 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
     setBriefingAnswerIdx(null);
 
     try {
-      const weakestDomain = readinessReport?.weakestDomain?.name || "Security and Compliance";
+      const weakestDomain =
+        readinessReport?.weakestDomain?.name || "Security and Compliance";
       const weakestPillar = readinessReport?.weakestPillar?.name || "Security";
       const res = await fetch("/api/audio/weak-spot-briefing", {
         method: "POST",
@@ -542,7 +670,10 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       };
 
       if (briefing.audioBase64) {
-        const blob = base64ToBlob(briefing.audioBase64, briefing.mimeType || "audio/wav");
+        const blob = base64ToBlob(
+          briefing.audioBase64,
+          briefing.mimeType || "audio/wav"
+        );
         await playAudioBlob(lessonItem, blob, "gemini-neural");
       } else {
         await playLesson(lessonItem);
@@ -556,7 +687,9 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       });
       onAddMinutes?.(2);
     } catch (err: any) {
-      setBriefingError(err?.message || "Could not launch weak-domain audio briefing.");
+      setBriefingError(
+        err?.message || "Could not launch weak-domain audio briefing."
+      );
     } finally {
       setBriefingLoading(false);
     }
@@ -591,8 +724,16 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
         return LifeBuoy;
       case 4:
         return TrendingUp;
-      default:
+      case 5:
         return Layers;
+      case 6:
+        return Cpu;
+      case 7:
+        return HardDrive;
+      case 8:
+        return Network;
+      default:
+        return Eye;
     }
   };
 
@@ -600,6 +741,43 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
     REGION_FACTORS.find((f) => f.id === selectedRegionFactor) || REGION_FACTORS[0];
   const activeDrObj =
     DR_TIERS.find((t) => t.id === selectedDrTier) || DR_TIERS[1];
+  const activeComputeObj =
+    COMPUTE_MODELS.find((c) => c.id === selectedComputeId) || COMPUTE_MODELS[1];
+  const activeGovObj =
+    GOVERNANCE_TOOLS.find((g) => g.id === selectedGovToolId) || GOVERNANCE_TOOLS[1];
+
+  const lifecycleTierInfo = useMemo(() => {
+    if (lifecycleDay < 30) {
+      return {
+        tier: "S3 Standard",
+        costIndex: "$0.023 / GB",
+        retrieval: "Millisecond Instant Access",
+        cueIndex: 2,
+      };
+    }
+    if (lifecycleDay < 90) {
+      return {
+        tier: "S3 Standard-IA",
+        costIndex: "$0.0125 / GB",
+        retrieval: "Millisecond + Small Retrieval Fee",
+        cueIndex: 2,
+      };
+    }
+    if (lifecycleDay < 180) {
+      return {
+        tier: "S3 Glacier Flexible",
+        costIndex: "$0.0036 / GB",
+        retrieval: "Minutes to Hours Retrieval",
+        cueIndex: 3,
+      };
+    }
+    return {
+      tier: "S3 Glacier Deep Archive",
+      costIndex: "$0.00099 / GB",
+      retrieval: "12 to 48 Hours Compliance Archive",
+      cueIndex: 3,
+    };
+  }, [lifecycleDay]);
 
   return (
     <div className="space-y-6 pb-8 animate-fade-in">
@@ -612,7 +790,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       )}
 
       {/* Top Studio Header Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
@@ -620,14 +798,14 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
               <span>Featured Audio + Visual Lesson</span>
               <span aria-hidden="true">·</span>
               <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                7m 42s Curriculum · 6 Chapters
+                12m 45s Curriculum · 10 Synced Chapters
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               AWS CLF-C02 Blueprint: The Digital Skyscraper
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-              Stop memorizing disconnected acronyms. Master how AWS Global Infrastructure, Well-Architected RTO/RPO, 90-day Identity Security, Support SLAs, and Cloud Economics lock together on the exam.
+              Master Cloud Foundations, Serverless Compute, S3 Lifecycle, VPC Private Endpoints, and Governance through interactive SVG blueprints synced in real time with studio audio narration.
             </p>
           </div>
 
@@ -638,16 +816,16 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                 triggerHaptic("medium");
                 playQueue(chapterAudioItems, 0);
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FF9900] hover:bg-amber-600 text-slate-950 text-xs font-extrabold flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FF9900] hover:bg-amber-600 text-slate-950 text-xs font-extrabold flex items-center gap-2 transition-all shadow-sm cursor-pointer whitespace-nowrap"
             >
               <Headphones className="w-4 h-4" />
-              <span>Play Full Audio Lesson</span>
+              <span>Play All 10 Chapters</span>
             </button>
 
             <button
               onClick={handlePlayWeakDomainBriefing}
               disabled={briefingLoading}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 border border-slate-700 transition-colors cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 border border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
             >
               {briefingLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin text-[#FF9900]" />
@@ -657,17 +835,17 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
               <span>
                 {briefingLoading
                   ? "Synthesizing Briefing..."
-                  : `AI Weak-Domain Briefing${readinessReport?.weakestPillar ? ` (${readinessReport.weakestPillar.shortName})` : ""}`}
+                  : `AI Briefing${readinessReport?.weakestPillar ? ` (${readinessReport.weakestPillar.shortName})` : ""}`}
               </span>
             </button>
 
             <button
               onClick={() => {
                 triggerHaptic("light");
-                precacheLessons(chapterAudioItems, "AWS CLF-C02 Blueprint");
+                precacheLessons(chapterAudioItems, "AWS CLF-C02 Blueprint (10 Ch)");
               }}
               disabled={precacheProgress?.active}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-2 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-2 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
             >
               <DownloadCloud className="w-4 h-4 text-sky-500" />
               <span>
@@ -679,8 +857,168 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
           </div>
         </div>
 
+        {/* Adaptive Weak-Spot Playlist & Daily Blueprint Quests Strip */}
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          {/* Adaptive Playlist */}
+          <div className="xl:col-span-7 p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  <span>Adaptive Weak-Spot Playlist</span>
+                  <span aria-hidden="true" className="text-slate-400">
+                    ·
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {adaptivePlaylist.totalDurationLabel} · {adaptivePlaylist.completedCount}/
+                    {adaptivePlaylist.chapters.length} Mastered
+                  </span>
+                </div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {adaptivePlaylist.targetTitle}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {adaptivePlaylist.targetReason}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handlePlayAdaptivePlaylist}
+                className="min-h-[42px] px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-[#FF9900] hover:bg-slate-800 dark:hover:bg-amber-400 text-white dark:text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap self-start sm:self-center"
+              >
+                <ListMusic className="w-3.5 h-3.5" />
+                <span>Play Gap-Fix Playlist</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {adaptivePlaylist.chapters.map((ch, idx) => {
+                const isSelected = ch.id === activeChapter.id;
+                const isDone = completedIds.includes(ch.id);
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      const targetIdx = BLUEPRINT_CHAPTERS.findIndex((c) => c.id === ch.id);
+                      if (targetIdx >= 0) {
+                        setActiveIndex(targetIdx);
+                        setExternalDiagramCueIndex(null);
+                      }
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                      isSelected
+                        ? "bg-white dark:bg-slate-900 border-amber-500 text-slate-900 dark:text-white"
+                        : "bg-white/80 dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-amber-400"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono font-bold text-slate-400 tabular-nums">
+                        Step {idx + 1} · CH {ch.number}
+                      </div>
+                      <div className="text-xs font-bold truncate">{ch.shortTitle}</div>
+                    </div>
+                    {isDone ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    ) : (
+                      <Play className="w-3 h-3 text-[#FF9900] shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Daily Blueprint Quests Summary + Expandable Rewards */}
+          <div className="xl:col-span-5 p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                  <span>Blueprint Mastery Quests</span>
+                  {eligibleQuestsCount > 0 && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-400">
+                        ·
+                      </span>
+                      <span className="text-amber-600 dark:text-amber-400 font-extrabold tabular-nums">
+                        {eligibleQuestsCount} Ready to Claim
+                      </span>
+                    </>
+                  )}
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Earn bonus XP and loot crates by completing adaptive chapters & diagram cues.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuestsDrawer((v) => !v)}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {showQuestsDrawer ? "Hide Details" : "View Quests"}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {(showQuestsDrawer ? blueprintQuests : blueprintQuests.slice(0, 2)).map((quest) => {
+                const pct = Math.min(
+                  100,
+                  Math.round((quest.currentCount / Math.max(1, quest.targetCount)) * 100)
+                );
+                return (
+                  <div
+                    key={quest.id}
+                    className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-900 dark:text-white">
+                        <span className="truncate">{quest.title}</span>
+                        <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                          {quest.currentCount}/{quest.targetCount}
+                        </span>
+                      </div>
+                      {showQuestsDrawer && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          {quest.description}
+                        </p>
+                      )}
+                      <div className="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#FF9900] rounded-full transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {quest.isClaimed ? (
+                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                        Claimed
+                      </span>
+                    ) : quest.isEligible ? (
+                      <button
+                        type="button"
+                        onClick={() => handleClaimQuest(quest)}
+                        className="min-h-[34px] px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        Claim +{quest.xpReward} XP
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                        +{quest.xpReward} XP
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
         {/* Lesson Mastery Progress Bar */}
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-1">
             <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
               <div
@@ -689,20 +1027,20 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
               />
             </div>
             <span className="text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums shrink-0">
-              {completedIds.length} / {CHAPTERS.length} Mastered ({completionPct}%)
+              {completedIds.length} / {BLUEPRINT_CHAPTERS.length} Mastered ({completionPct}%)
             </span>
           </div>
-          {completedIds.length === CHAPTERS.length && (
+          {completedIds.length === BLUEPRINT_CHAPTERS.length && (
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
               <Award className="w-4 h-4" />
-              <span>Blueprint Complete — Ready for Scenario Drills</span>
+              <span>All 10 Blueprints Mastered — Exam Ready</span>
             </div>
           )}
         </div>
 
         {/* Briefing Error */}
         {briefingError && (
-          <div className="mt-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
             <span>{briefingError}</span>
             <button
               type="button"
@@ -716,7 +1054,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
 
         {/* Active AI Professor Weak-Domain Briefing Checkpoint Card */}
         {activeBriefing && (
-          <div className="mt-4 p-4 rounded-xl bg-slate-950 text-white border border-slate-800 space-y-3">
+          <div className="p-4 rounded-xl bg-slate-950 text-white border border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="text-[11px] font-mono text-amber-400 font-semibold">
@@ -743,7 +1081,6 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
               )}
             </div>
 
-            {/* Briefing Voice Checkpoint Question */}
             <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between text-[11px] font-mono">
                 <span className="text-amber-400 font-bold">AUDIO CHECKPOINT (+50 XP)</span>
@@ -757,10 +1094,13 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   const chosen = briefingAnswerIdx === idx;
                   const right = idx === activeBriefing.checkpointQuestion.correctIndex;
                   const revealed = briefingAnswerIdx !== null;
-                  let cls = "bg-slate-950 border-slate-800 text-slate-200 hover:border-amber-500/60";
+                  let cls =
+                    "bg-slate-950 border-slate-800 text-slate-200 hover:border-amber-500/60";
                   if (revealed) {
-                    if (right) cls = "bg-emerald-950/90 border-emerald-500 text-emerald-200 font-bold";
-                    else if (chosen) cls = "bg-rose-950/90 border-rose-500 text-rose-200 font-bold";
+                    if (right)
+                      cls = "bg-emerald-950/90 border-emerald-500 text-emerald-200 font-bold";
+                    else if (chosen)
+                      cls = "bg-rose-950/90 border-rose-500 text-rose-200 font-bold";
                     else cls = "bg-slate-950/50 border-slate-900 text-slate-500 opacity-60";
                   }
                   return (
@@ -786,14 +1126,15 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
         )}
       </div>
 
-      {/* Chapter Navigation Stepper */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        {CHAPTERS.map((ch, idx) => {
+      {/* 10-Chapter Navigation Stepper Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        {BLUEPRINT_CHAPTERS.map((ch, idx) => {
           const IconComp = getChapterIcon(idx);
           const isActive = idx === activeIndex;
           const done = completedIds.includes(ch.id);
           const listened = listenedLessonIds.includes(ch.id);
           const isNowPlaying = currentLesson?.id === ch.id && isPlaying;
+          const isGapPick = playlistChapterIds.includes(ch.id);
 
           return (
             <button
@@ -801,8 +1142,9 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
               onClick={() => {
                 triggerHaptic("light");
                 setActiveIndex(idx);
+                setExternalDiagramCueIndex(null);
               }}
-              className={`min-h-[68px] p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+              className={`min-h-[72px] p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 isActive
                   ? "bg-slate-900 dark:bg-slate-800 border-amber-500 text-white shadow-md"
                   : done
@@ -810,23 +1152,20 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700"
               }`}
             >
-              <div className="flex items-center justify-between w-full">
+              <div className="flex items-center justify-between w-full gap-1">
                 <span
-                  className={`text-[10px] font-mono font-bold tabular-nums ${
+                  className={`text-[10px] font-mono font-bold tabular-nums truncate ${
                     isActive ? "text-amber-400" : "text-slate-400"
                   }`}
                 >
                   CH {ch.number}
+                  {isGapPick && !done ? " · Gap" : ""}
                 </span>
-                <div className="flex items-center gap-1">
-                  {isNowPlaying && (
-                    <Headphones className="w-3.5 h-3.5 text-amber-400" />
-                  )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {isNowPlaying && <Headphones className="w-3.5 h-3.5 text-amber-400" />}
                   {!isNowPlaying && listened && (
                     <Headphones
-                      className={`w-3 h-3 ${
-                        isActive ? "text-sky-300" : "text-sky-500"
-                      }`}
+                      className={`w-3 h-3 ${isActive ? "text-sky-300" : "text-sky-500"}`}
                     />
                   )}
                   {done ? (
@@ -848,10 +1187,10 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
         })}
       </div>
 
-      {/* Main Active Chapter Workspace */}
+      {/* Main Active Chapter Two-Zone Sandbox Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left/Center Interactive Lesson Stage (7 cols) */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-6">
+        {/* Left/Center Interactive Visual Stage (7 cols) */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
           {/* Chapter Header + Audio Trigger */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
             <div className="space-y-1">
@@ -881,10 +1220,10 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                     onOpenArchitectureScenario(linkedArchTarget.id);
                   }}
                   title={`Inspect ${linkedArchTarget.label} in the live topology sandbox`}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border bg-sky-50 dark:bg-sky-950/30 hover:bg-sky-100 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer border bg-sky-50 dark:bg-sky-950/30 hover:bg-sky-100 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800 whitespace-nowrap"
                 >
                   <Layers className="w-4 h-4 shrink-0" />
-                  <span>Open Live Topology Sandbox</span>
+                  <span>Full Sandbox</span>
                 </button>
               )}
 
@@ -893,7 +1232,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   triggerHaptic("light");
                   playLesson(activeAudioItem, { toggleIfSame: true });
                 }}
-                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer border ${
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer border whitespace-nowrap ${
                   isThisChapterPlaying
                     ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
                     : "bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700"
@@ -920,6 +1259,19 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
             {activeChapter.summary}
           </p>
 
+          {/* LIVE AUDIO-SYNCED INTERACTIVE SVG BLUEPRINT STAGE */}
+          <BlueprintDiagramStage
+            chapter={activeChapter}
+            isChapterAudioActive={isThisChapterActive}
+            isChapterAudioPlaying={isThisChapterPlaying}
+            activeSegmentIndex={activeSegmentIndex}
+            exploredNodeIds={exploredNodeIds}
+            onExploreNode={handleExploreNode}
+            onSeekToSegment={seekToSegment}
+            onStartChapterAudioAtSegment={handleStartChapterAudioAtSegment}
+            externalHighlightedCueIndex={externalDiagramCueIndex}
+          />
+
           {/* Interactive Tap-to-Seek Synced Audio Transcript */}
           {(() => {
             const chapterSegments =
@@ -937,7 +1289,8 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                       startRatio: idx / Math.max(1, arr.length),
                       endRatio: (idx + 1) / Math.max(1, arr.length),
                     }));
-            const liveAudioMatchesChapter = currentLesson?.id === activeAudioItem.id || isBriefingLessonActive;
+            const liveAudioMatchesChapter =
+              currentLesson?.id === activeAudioItem.id || isBriefingLessonActive;
 
             return (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 overflow-hidden">
@@ -966,7 +1319,10 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                         type="button"
                         onClick={() => {
                           setManualScrollPaused(false);
-                          activeSegRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                          activeSegRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "nearest",
+                          });
                         }}
                         className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold cursor-pointer"
                       >
@@ -997,10 +1353,11 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   <div
                     ref={transcriptContainerRef}
                     onScroll={handleTranscriptScroll}
-                    className="max-h-48 overflow-y-auto p-2.5 space-y-1.5 touch-scroll"
+                    className="max-h-44 overflow-y-auto p-2.5 space-y-1.5 touch-scroll"
                   >
                     {chapterSegments.map((seg) => {
-                      const isActiveSeg = liveAudioMatchesChapter && activeSegmentIndex === seg.index;
+                      const isActiveSeg =
+                        liveAudioMatchesChapter && activeSegmentIndex === seg.index;
                       return (
                         <button
                           key={seg.id}
@@ -1008,12 +1365,11 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                           type="button"
                           onClick={async () => {
                             triggerHaptic("light");
+                            setManualScrollPaused(false);
                             if (!liveAudioMatchesChapter) {
-                              await playLesson(activeAudioItem);
-                              setManualScrollPaused(false);
+                              await handleStartChapterAudioAtSegment(seg.index);
                             } else {
                               seekToSegment(seg.index);
-                              setManualScrollPaused(false);
                             }
                           }}
                           className={`w-full text-left px-3 py-2 rounded-lg text-xs leading-relaxed transition-colors cursor-pointer flex items-start gap-2.5 ${
@@ -1035,465 +1391,8 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
             );
           })()}
 
-          {/* CHAPTER-SPECIFIC INTERACTIVE DIAGRAM / EXPLORER */}
-          {activeIndex === 0 && (
-            <div className="space-y-4">
-              {/* Availability Zone Anatomy Card */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                    Inside an AWS Region · Multi-AZ Static Stability
-                  </span>
-                  <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 font-bold">
-                    Miles Apart · Private Fiber
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {["Availability Zone A", "Availability Zone B", "Availability Zone C"].map(
-                    (az, i) => (
-                      <div
-                        key={az}
-                        className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1"
-                      >
-                        <div className="text-xs font-bold text-slate-900 dark:text-white">
-                          {az}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Discrete Data Center{i === 0 ? " (1+)" : ""}
-                        </div>
-                        <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 pt-1">
-                          Independent Power & Cooling
-                        </div>
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-
-              {/* Interactive 4-Factor Region Selector */}
-              <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-800/50 space-y-3">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
-                  Interactive Inspector: How to Choose an AWS Region (4 Factors)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {REGION_FACTORS.map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => {
-                        triggerHaptic("light");
-                        setSelectedRegionFactor(f.id);
-                      }}
-                      className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold text-left border transition-all cursor-pointer ${
-                        selectedRegionFactor === f.id
-                          ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
-                          : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-400"
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
-                    <span>{activeFactorObj.label}</span>
-                    <span className="text-amber-600 dark:text-amber-400 font-mono">
-                      {activeFactorObj.metric}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {activeFactorObj.summary}
-                  </p>
-                  <p className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 pt-1">
-                    Exam Rule: {activeFactorObj.examCue}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeIndex === 1 && (
-            <div className="space-y-4">
-              {/* RTO vs RPO Explorer */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                    Interactive RTO vs. RPO Strategy Selector
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    RPO = Data Loss · RTO = Downtime
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {DR_TIERS.map((tier) => (
-                    <button
-                      key={tier.id}
-                      onClick={() => {
-                        triggerHaptic("light");
-                        setSelectedDrTier(tier.id);
-                      }}
-                      className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                        selectedDrTier === tier.id
-                          ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
-                          : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-400"
-                      }`}
-                    >
-                      {tier.name}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
-                      <div className="text-[10px] uppercase text-slate-400 font-bold">
-                        RTO (Downtime)
-                      </div>
-                      <div className="text-xs font-extrabold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
-                        {activeDrObj.rto}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
-                      <div className="text-[10px] uppercase text-slate-400 font-bold">
-                        RPO (Data Loss)
-                      </div>
-                      <div className="text-xs font-extrabold text-sky-600 dark:text-sky-400 tabular-nums mt-0.5">
-                        {activeDrObj.rpo}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
-                      <div className="text-[10px] uppercase text-slate-400 font-bold">
-                        Cost Profile
-                      </div>
-                      <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
-                        {activeDrObj.cost}
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {activeDrObj.detail}
-                  </p>
-                </div>
-              </div>
-
-              {/* Automated Rollback 3-Step Flow */}
-              <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-800/50 space-y-2.5">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
-                  Automated Rollback Sequence (Eliminates Human Delay)
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {[
-                    { step: "1. Plan", text: "Define reversion to a verified known good state before deploying." },
-                    { step: "2. Test", text: "Run an automated test runner inside a mirrored production network." },
-                    { step: "3. Rollback", text: "Trigger instant automatic revert when pre-set failure thresholds fire." },
-                  ].map((item) => (
-                    <div
-                      key={item.step}
-                      className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                    >
-                      <div className="text-xs font-extrabold text-amber-600 dark:text-amber-400">
-                        {item.step}
-                      </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-snug">
-                        {item.text}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeIndex === 2 && (
-            <div className="space-y-4">
-              {/* Identity Guardrails */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                    <Lock className="w-3.5 h-3.5 text-amber-500" />
-                    <span>IAM Roles First</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                    Prefer temporary STS role credentials over static IAM access keys.
-                  </p>
-                </div>
-                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                    <Clock className="w-3.5 h-3.5 text-rose-500" />
-                    <span className="tabular-nums">90-Day Key Rotation</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                    Audit and rotate unavoidable long-term IAM keys at least every 90 days.
-                  </p>
-                </div>
-                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Account Isolation</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                    Isolate workloads across separate AWS accounts as hard permission guardrails.
-                  </p>
-                </div>
-              </div>
-
-              {/* Interactive Incident Pipeline */}
-              <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-800/50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
-                    Interactive Pipeline: Cutting MTTR Automatically
-                  </span>
-                  <button
-                    onClick={() => {
-                      triggerHaptic("light");
-                      setIncidentStep((s) => (s + 1) % 3);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-[11px] font-bold cursor-pointer"
-                  >
-                    Step Pipeline →
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {[
-                    {
-                      stage: "1. Detect",
-                      svc: "CloudWatch / EventBridge",
-                      desc: "Spots latency spikes, error thresholds, or unauthorized API events in real time.",
-                    },
-                    {
-                      stage: "2. Centralize",
-                      svc: "AWS Incident Manager",
-                      desc: "Aggregates alarms, activates response plans, and alerts responders cleanly.",
-                    },
-                    {
-                      stage: "3. Respond",
-                      svc: "SSM Automation Runbook",
-                      desc: "Executes pre-approved remediation scripts automatically, cutting MTTR.",
-                    },
-                  ].map((node, idx) => (
-                    <button
-                      key={node.stage}
-                      onClick={() => {
-                        triggerHaptic("light");
-                        setIncidentStep(idx);
-                      }}
-                      className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                        incidentStep === idx
-                          ? "bg-slate-900 dark:bg-slate-800 border-amber-500 text-white shadow-sm"
-                          : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold text-amber-500">
-                        {node.stage}
-                      </div>
-                      <div className="text-xs font-bold mt-0.5">{node.svc}</div>
-                      <p
-                        className={`text-[11px] mt-1 leading-snug ${
-                          incidentStep === idx
-                            ? "text-slate-300"
-                            : "text-slate-500 dark:text-slate-400"
-                        }`}
-                      >
-                        {node.desc}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeIndex === 3 && (
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                  AWS Support Plan SLA Response Matrix
-                </span>
-                <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 font-bold">
-                  High-Frequency Exam Table
-                </span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500 dark:text-slate-400">
-                      <th className="py-2 pr-3 font-bold">Support Plan</th>
-                      <th className="py-2 pr-3 font-bold">Fastest SLA</th>
-                      <th className="py-2 font-bold">Best Fit & Capabilities</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-xs">
-                    {SUPPORT_TIERS.map((row) => (
-                      <tr
-                        key={row.tier}
-                        className={
-                          row.highlight
-                            ? "bg-amber-500/10 dark:bg-amber-500/15 font-semibold"
-                            : ""
-                        }
-                      >
-                        <td className="py-2.5 pr-3 font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
-                          {row.tier}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap tabular-nums">
-                          {row.sla}
-                        </td>
-                        <td className="py-2.5 text-slate-600 dark:text-slate-300">
-                          {row.scope}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {activeIndex === 4 && (
-            <div className="space-y-4">
-              {/* Compute Purchasing Options */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[
-                  {
-                    name: "On-Demand",
-                    tag: "Zero Commitment",
-                    metric: "Per Hour / Sec",
-                    desc: "Full flexibility for short-term, spiky, or unpredictable workloads.",
-                  },
-                  {
-                    name: "Savings Plans",
-                    tag: "1- or 3-Year Term",
-                    metric: "Up to ~72% Off",
-                    desc: "Major discounts when committing to steady $/hr compute usage.",
-                  },
-                  {
-                    name: "Spot Instances",
-                    tag: "Spare EC2 Capacity",
-                    metric: "Up to 90% Off",
-                    desc: "Deepest discount for stateless, fault-tolerant, interruptible workloads.",
-                  },
-                ].map((opt) => (
-                  <div
-                    key={opt.name}
-                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-1.5"
-                  >
-                    <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                      {opt.name}
-                    </div>
-                    <div className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                      {opt.metric} · {opt.tag}
-                    </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                      {opt.desc}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              {/* CapEx vs OpEx Toggle */}
-              <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-800/50 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
-                    Economics Shift: Fixed CapEx vs. Variable OpEx
-                  </span>
-                  <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-800">
-                    <button
-                      onClick={() => setEconomicsView("opex")}
-                      className={`px-3 py-1.5 rounded-md text-[11px] font-bold cursor-pointer ${
-                        economicsView === "opex"
-                          ? "bg-emerald-500 text-slate-950"
-                          : "text-slate-500 dark:text-slate-400"
-                      }`}
-                    >
-                      Cloud OpEx
-                    </button>
-                    <button
-                      onClick={() => setEconomicsView("capex")}
-                      className={`px-3 py-1.5 rounded-md text-[11px] font-bold cursor-pointer ${
-                        economicsView === "capex"
-                          ? "bg-rose-500 text-white"
-                          : "text-slate-500 dark:text-slate-400"
-                      }`}
-                    >
-                      Legacy CapEx
-                    </button>
-                  </div>
-                </div>
-                <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                  {economicsView === "opex"
-                    ? "Variable Operational Expense (OpEx): Pay only for resources actively consumed. Capacity scales out automatically during holiday spikes and scales back in overnight—eliminating stranded capital."
-                    : "Fixed Capital Expense (CapEx): Guess maximum traffic three years ahead, spend millions upfront on physical racks, and pay depreciation whether servers run at 95% or 8% utilization."}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {activeIndex === 5 && (
-            <div className="p-4 rounded-xl bg-slate-950 text-slate-100 border border-slate-800 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400">
-                    Live Blueprint Stress Simulation
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Step through how all 5 architectural domains respond together during a simultaneous traffic spike + bad deploy.
-                  </p>
-                </div>
-                <button
-                  onClick={() => {
-                    triggerHaptic("medium");
-                    setCapstoneStage((s) => (s + 1) % 3);
-                  }}
-                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>Advance Event ({capstoneStage + 1}/3)</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {[
-                  {
-                    title: "T+00s · Traffic Surge",
-                    badge: "Economics + Reliability",
-                    body: "Auto Scaling provisions multi-AZ compute on demand, turning sudden demand into variable OpEx with zero hardware wait.",
-                  },
-                  {
-                    title: "T+12s · Bad Deployment",
-                    badge: "Operations + RTO",
-                    body: "CloudWatch detects rising HTTP 5xx alarms and fires Automated Rollback to the last known good state in seconds.",
-                  },
-                  {
-                    title: "T+45s · Critical Escalation",
-                    badge: "Security + Support",
-                    body: "Incident Manager runs SSM diagnostics while Enterprise Support (< 5 min SLA) joins operations triage.",
-                  },
-                ].map((ev, idx) => (
-                  <div
-                    key={ev.title}
-                    onClick={() => setCapstoneStage(idx)}
-                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
-                      capstoneStage === idx
-                        ? "bg-slate-900 border-amber-400 shadow-md"
-                        : "bg-slate-900/40 border-slate-800 opacity-65 hover:opacity-100"
-                    }`}
-                  >
-                    <div className="text-[10px] font-mono font-bold text-amber-400">
-                      {ev.badge}
-                    </div>
-                    <div className="text-xs font-bold text-white mt-0.5">
-                      {ev.title}
-                    </div>
-                    <p className="text-[11px] text-slate-300 mt-1 leading-snug">
-                      {ev.body}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Key Takeaways List */}
-          <div className="space-y-2 pt-2">
+          <div className="space-y-2 pt-1">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Blueprint Key Takeaways
             </h4>
@@ -1511,8 +1410,478 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Chapter Mastery Check + Navigation (5 cols) */}
+        {/* Right Column: Interactive Control Lab + Chapter Mastery Check (5 cols) */}
         <div className="lg:col-span-5 space-y-5">
+          {/* CHAPTER-SPECIFIC INTERACTIVE PARAMETER EXPLORER */}
+          {activeIndex === 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                Interactive Region Selection Lab (4 Factors)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {REGION_FACTORS.map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setSelectedRegionFactor(f.id);
+                      setExternalDiagramCueIndex(f.cueIndex);
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold text-left border transition-all cursor-pointer ${
+                      selectedRegionFactor === f.id
+                        ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-400"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                  <span>{activeFactorObj.label}</span>
+                  <span className="text-amber-600 dark:text-amber-400 font-mono">
+                    {activeFactorObj.metric}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {activeFactorObj.summary}
+                </p>
+                <p className="text-[11px] font-semibold text-sky-700 dark:text-sky-400 pt-1">
+                  Exam Rule: {activeFactorObj.examCue}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {activeIndex === 1 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                  Interactive RTO vs. RPO Tier Lab
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  RPO = Data Loss · RTO = Downtime
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {DR_TIERS.map((tier) => (
+                  <button
+                    key={tier.id}
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setSelectedDrTier(tier.id);
+                      setExternalDiagramCueIndex(tier.cueIndex);
+                    }}
+                    className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                      selectedDrTier === tier.id
+                        ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-400"
+                    }`}
+                  >
+                    {tier.name}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase text-slate-400 font-bold">RTO</div>
+                  <div className="text-xs font-extrabold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                    {activeDrObj.rto}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase text-slate-400 font-bold">RPO</div>
+                  <div className="text-xs font-extrabold text-sky-600 dark:text-sky-400 tabular-nums mt-0.5">
+                    {activeDrObj.rpo}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase text-slate-400 font-bold">Cost</div>
+                  <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                    {activeDrObj.cost}
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {activeDrObj.detail}
+              </p>
+            </div>
+          )}
+
+          {activeIndex === 2 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                  Incident Automation Stepper
+                </span>
+                <button
+                  onClick={() => {
+                    triggerHaptic("light");
+                    const next = (incidentStep + 1) % 3;
+                    setIncidentStep(next);
+                    setExternalDiagramCueIndex(next === 0 ? 2 : next === 1 ? 2 : 3);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-[11px] font-bold cursor-pointer"
+                >
+                  Step Pipeline →
+                </button>
+              </div>
+              <div className="space-y-2">
+                {[
+                  {
+                    stage: "1. Detect",
+                    svc: "CloudWatch / EventBridge",
+                    cue: 2,
+                    desc: "Spots latency spikes, error thresholds, or unauthorized API calls instantly.",
+                  },
+                  {
+                    stage: "2. Centralize",
+                    svc: "AWS Incident Manager",
+                    cue: 2,
+                    desc: "Aggregates alarms, activates response plans, and alerts responders cleanly.",
+                  },
+                  {
+                    stage: "3. Respond",
+                    svc: "SSM Automation Runbook",
+                    cue: 3,
+                    desc: "Executes pre-approved remediation scripts automatically, cutting MTTR.",
+                  },
+                ].map((node, idx) => (
+                  <button
+                    key={node.stage}
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setIncidentStep(idx);
+                      setExternalDiagramCueIndex(node.cue);
+                    }}
+                    className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      incidentStep === idx
+                        ? "bg-slate-900 dark:bg-slate-800 border-amber-500 text-white shadow-xs"
+                        : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-extrabold">
+                      <span className="text-amber-500">{node.stage}</span>
+                      <span>{node.svc}</span>
+                    </div>
+                    <p
+                      className={`text-[11px] mt-1 leading-snug ${
+                        incidentStep === idx
+                          ? "text-slate-300"
+                          : "text-slate-500 dark:text-slate-400"
+                      }`}
+                    >
+                      {node.desc}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeIndex === 3 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                  AWS Support Plan SLA Matrix
+                </span>
+                <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 font-bold">
+                  Tap Row to Sync
+                </span>
+              </div>
+              <div className="space-y-2">
+                {SUPPORT_TIERS.map((row, idx) => (
+                  <button
+                    key={row.tier}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setExternalDiagramCueIndex(idx);
+                    }}
+                    className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                      row.highlight
+                        ? "bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-700"
+                        : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-amber-400"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900 dark:text-white">
+                      <span>{row.tier}</span>
+                      <span className="font-mono text-amber-600 dark:text-amber-400 tabular-nums">
+                        {row.sla}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
+                      {row.scope}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeIndex === 4 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                  CapEx vs. Variable Cloud OpEx
+                </span>
+                <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800">
+                  <button
+                    onClick={() => {
+                      setEconomicsView("opex");
+                      setExternalDiagramCueIndex(0);
+                    }}
+                    className={`px-3 py-1.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                      economicsView === "opex"
+                        ? "bg-emerald-500 text-slate-950"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    Cloud OpEx
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEconomicsView("capex");
+                      setExternalDiagramCueIndex(2);
+                    }}
+                    className={`px-3 py-1.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                      economicsView === "capex"
+                        ? "bg-rose-500 text-white"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    Legacy CapEx
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                {economicsView === "opex"
+                  ? "Variable Operational Expense (OpEx): Pay only for resources actively consumed. Combine Savings Plans (baseline) + On-Demand (spikes) + Spot (stateless batch up to 90% off)."
+                  : "Fixed Capital Expense (CapEx): Guess maximum traffic three years ahead, spend millions upfront on physical racks, and pay depreciation whether servers run at 95% or 8% utilization."}
+              </p>
+            </div>
+          )}
+
+          {activeIndex === 5 && (
+            <div className="bg-slate-950 text-slate-100 border border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-amber-400">
+                  Live Stress Event Stepper
+                </span>
+                <button
+                  onClick={() => {
+                    triggerHaptic("medium");
+                    const next = (capstoneStage + 1) % 3;
+                    setCapstoneStage(next);
+                    setExternalDiagramCueIndex(next);
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Step ({capstoneStage + 1}/3)</span>
+                </button>
+              </div>
+              {[
+                {
+                  title: "T+00s · Traffic Surge",
+                  badge: "Economics + Reliability",
+                  body: "Auto Scaling provisions multi-AZ compute on demand under variable OpEx.",
+                },
+                {
+                  title: "T+12s · Bad Deployment",
+                  badge: "Operations + RTO",
+                  body: "CloudWatch detects rising HTTP 5xx alarms and fires Automated Rollback in seconds.",
+                },
+                {
+                  title: "T+45s · Critical Escalation",
+                  badge: "Security + Support",
+                  body: "Incident Manager runs SSM diagnostics while Enterprise Support (< 5 min SLA) joins triage.",
+                },
+              ].map((ev, idx) => (
+                <button
+                  key={ev.title}
+                  type="button"
+                  onClick={() => {
+                    setCapstoneStage(idx);
+                    setExternalDiagramCueIndex(idx);
+                  }}
+                  className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    capstoneStage === idx
+                      ? "bg-slate-900 border-amber-400"
+                      : "bg-slate-900/40 border-slate-800 opacity-65 hover:opacity-100"
+                  }`}
+                >
+                  <div className="text-[10px] font-mono font-bold text-amber-400">{ev.badge}</div>
+                  <div className="text-xs font-bold text-white mt-0.5">{ev.title}</div>
+                  <p className="text-[11px] text-slate-300 mt-1 leading-snug">{ev.body}</p>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeIndex === 6 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                Interactive Compute Abstraction Comparator
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {COMPUTE_MODELS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setSelectedComputeId(m.id);
+                      setExternalDiagramCueIndex(m.cueIndex);
+                    }}
+                    className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                      selectedComputeId === m.id
+                        ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-400"
+                    }`}
+                  >
+                    {m.name.replace("Amazon ", "").replace("AWS ", "")}
+                  </button>
+                ))}
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Control Level</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{activeComputeObj.control}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Scale Speed</span>
+                  <span className="font-bold text-sky-600 dark:text-sky-400">{activeComputeObj.scaling}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Billing Model</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{activeComputeObj.billing}</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                  {activeComputeObj.fit}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {activeIndex === 7 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                  S3 Lifecycle Age Simulator
+                </span>
+                <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                  Object Age: {lifecycleDay} Days
+                </span>
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Slide object retention age (Days 0 → 240) to trigger automatic tier transitions:
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={240}
+                  step={5}
+                  value={lifecycleDay}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setLifecycleDay(val);
+                    setExternalDiagramCueIndex(val >= 90 ? 3 : 2);
+                  }}
+                  className="w-full accent-[#FF9900] cursor-pointer"
+                />
+              </label>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
+                  <span>{lifecycleTierInfo.tier}</span>
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {lifecycleTierInfo.costIndex}
+                  </span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Retrieval Profile: {lifecycleTierInfo.retrieval}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {activeIndex === 8 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                Interactive VPC Packet Path Inspector
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: "public" as const, label: "Public ALB", cue: 1 },
+                  { id: "nat" as const, label: "NAT Egress", cue: 3 },
+                  { id: "endpoint" as const, label: "S3 Endpoint", cue: 4 },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setVpcPathMode(opt.id);
+                      setExternalDiagramCueIndex(opt.cue);
+                    }}
+                    className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                      vpcPathMode === opt.id
+                        ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 leading-relaxed">
+                {vpcPathMode === "public"
+                  ? "Route 53 & CloudFront filter edge requests before forwarding HTTPS traffic through the Internet Gateway into your Public Subnet ALB."
+                  : vpcPathMode === "nat"
+                  ? "Private instances have zero public IPs; outbound OS updates route through a NAT Gateway ($/hr + $/GB), blocking inbound connections."
+                  : "Gateway VPC Endpoints (free for S3 & DynamoDB) keep massive data transfers completely internal to the private AWS network—saving NAT processing fees."}
+              </p>
+            </div>
+          )}
+
+          {activeIndex === 9 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-amber-300">
+                Audit & Observability Question Matcher
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {GOVERNANCE_TOOLS.map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setSelectedGovToolId(tool.id);
+                      setExternalDiagramCueIndex(tool.cueIndex);
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold text-left border transition-all cursor-pointer ${
+                      selectedGovToolId === tool.id
+                        ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-slate-900 dark:border-amber-500"
+                        : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800"
+                    }`}
+                  >
+                    {tool.name.replace("Amazon ", "").replace("AWS ", "")}
+                  </button>
+                ))}
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                <div className="font-bold text-slate-900 dark:text-white">{activeGovObj.name}</div>
+                <p className="text-amber-700 dark:text-amber-300 font-semibold">
+                  Exam Clue: "{activeGovObj.question}"
+                </p>
+                <p className="text-slate-600 dark:text-slate-300">{activeGovObj.scope}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Chapter Mastery Check Quiz */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
@@ -1571,7 +1940,9 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                 }`}
               >
                 <div className="font-extrabold mb-1">
-                  {isCorrect ? "Correct · Architectural Rationale:" : "Review Blueprint Principle:"}
+                  {isCorrect
+                    ? "Correct · Architectural Rationale:"
+                    : "Review Blueprint Principle:"}
                 </div>
                 <p>{activeChapter.question.rationale}</p>
               </div>
@@ -1590,11 +1961,12 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                 <span>{isChapterDone ? "Chapter Mastered" : "Mark Complete"}</span>
               </button>
 
-              {activeIndex < CHAPTERS.length - 1 ? (
+              {activeIndex < BLUEPRINT_CHAPTERS.length - 1 ? (
                 <button
                   onClick={() => {
                     triggerHaptic("light");
-                    setActiveIndex((i) => Math.min(CHAPTERS.length - 1, i + 1));
+                    setActiveIndex((i) => Math.min(BLUEPRINT_CHAPTERS.length - 1, i + 1));
+                    setExternalDiagramCueIndex(null);
                   }}
                   className="min-h-[40px] px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1606,6 +1978,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   onClick={() => {
                     triggerHaptic("light");
                     setActiveIndex(0);
+                    setExternalDiagramCueIndex(null);
                   }}
                   className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >

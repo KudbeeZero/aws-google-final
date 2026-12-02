@@ -402,6 +402,92 @@ service cloud.firestore {
       isValidTimestampString(data.updatedAt);
     }
 
+    // Validation Blueprint: BlueprintProgress
+    function isValidBlueprintProgress(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'completedIds',
+        'selectedAnswers',
+        'exploredNodeIds',
+        'claimedQuestIds',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'completedIds',
+        'selectedAnswers',
+        'exploredNodeIds',
+        'claimedQuestIds',
+        'activePlaylistIds',
+        'updatedAt'
+      ]) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.completedIds is list &&
+      data.completedIds.size() <= 30 &&
+      (data.completedIds.size() == 0 || data.completedIds[0] is string) &&
+      data.selectedAnswers is map &&
+      data.selectedAnswers.size() <= 30 &&
+      data.exploredNodeIds is list &&
+      data.exploredNodeIds.size() <= 100 &&
+      (data.exploredNodeIds.size() == 0 || data.exploredNodeIds[0] is string) &&
+      data.claimedQuestIds is list &&
+      data.claimedQuestIds.size() <= 30 &&
+      (data.claimedQuestIds.size() == 0 || data.claimedQuestIds[0] is string) &&
+      (!('activePlaylistIds' in data) || (data.activePlaylistIds is list && data.activePlaylistIds.size() <= 20 && (data.activePlaylistIds.size() == 0 || data.activePlaylistIds[0] is string))) &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Validation Blueprint: LearningPathProfile
+    function isValidLearningPathProfile(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'placementCompleted',
+        'placementScore',
+        'certTrack',
+        'dailyGoalMinutes',
+        'dailyPathDate',
+        'completedDailyStepIds',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'placementCompleted',
+        'placementScore',
+        'placementAnswers',
+        'certTrack',
+        'dailyGoalMinutes',
+        'targetExamDate',
+        'weakestDomainId',
+        'dailyPathDate',
+        'completedDailyStepIds',
+        'dismissedOnboarding',
+        'updatedAt'
+      ]) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.placementCompleted is bool &&
+      data.placementScore is number &&
+      data.placementScore >= 0 &&
+      data.placementScore <= 10 &&
+      (!('placementAnswers' in data) || (data.placementAnswers is list && data.placementAnswers.size() <= 10)) &&
+      data.certTrack in ['CLF-C02', 'SAA-C03'] &&
+      data.dailyGoalMinutes is number &&
+      data.dailyGoalMinutes >= 5 &&
+      data.dailyGoalMinutes <= 240 &&
+      (!('targetExamDate' in data) || (data.targetExamDate is string && data.targetExamDate.size() <= 32)) &&
+      (!('weakestDomainId' in data) || (data.weakestDomainId is string && data.weakestDomainId.size() <= 64)) &&
+      data.dailyPathDate is string &&
+      data.dailyPathDate.size() <= 32 &&
+      data.completedDailyStepIds is list &&
+      data.completedDailyStepIds.size() <= 10 &&
+      (data.completedDailyStepIds.size() == 0 || data.completedDailyStepIds[0] is string) &&
+      (!('dismissedOnboarding' in data) || data.dismissedOnboarding is bool) &&
+      isValidTimestampString(data.updatedAt);
+    }
+
     // Validation Blueprint: LeaderboardEntry (Publicly readable; PII email never stored)
     function isValidLeaderboardEntry(data, userId) {
       return data.keys().hasAll(['userId', 'displayName', 'streak', 'updatedAt']) &&
@@ -417,6 +503,80 @@ service cloud.firestore {
       data.streak is number &&
       data.streak >= 0 &&
       data.streak <= 5000 &&
+      isValidTimestampString(data.updatedAt);
+    }
+
+    // Validation Blueprint: ConfidenceSnapshot
+    function isValidConfidenceSnapshot(data, userId, snapshotId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'certTrack',
+        'scaledScore',
+        'readinessScore',
+        'cmi16Score',
+        'passProbability',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'certTrack',
+        'scaledScore',
+        'readinessScore',
+        'cmi16Score',
+        'passProbability',
+        'weakestDomainId',
+        'weakestPillarId',
+        'note',
+        'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == snapshotId &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isValidCertTrack(data.certTrack) &&
+      data.scaledScore is number &&
+      data.scaledScore >= 100 &&
+      data.scaledScore <= 1000 &&
+      data.readinessScore is number &&
+      data.readinessScore >= 0 &&
+      data.readinessScore <= 100 &&
+      data.cmi16Score is number &&
+      data.cmi16Score >= 0 &&
+      data.cmi16Score <= 100 &&
+      data.passProbability is number &&
+      data.passProbability >= 0 &&
+      data.passProbability <= 100 &&
+      (!('weakestDomainId' in data) || (data.weakestDomainId is string && data.weakestDomainId.size() <= 64)) &&
+      (!('weakestPillarId' in data) || (data.weakestPillarId is string && data.weakestPillarId.size() <= 64)) &&
+      (!('note' in data) || (data.note is string && data.note.size() <= 160)) &&
+      isValidTimestampString(data.createdAt);
+    }
+
+    // Validation Blueprint: ConfidenceConfig
+    function isValidConfidenceConfig(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'checklistState',
+        'targetBufferScore',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'checklistState',
+        'targetBufferScore',
+        'updatedAt'
+      ]) &&
+      data.userId is string &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.checklistState is map &&
+      data.checklistState.size() <= 10 &&
+      data.targetBufferScore is number &&
+      data.targetBufferScore >= 700 &&
+      data.targetBufferScore <= 950 &&
       isValidTimestampString(data.updatedAt);
     }
 
@@ -595,6 +755,67 @@ service cloud.firestore {
             'votedFeatures',
             'updatedAt'
           ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /blueprintProgress/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidBlueprintProgress(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidBlueprintProgress(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedIds',
+            'selectedAnswers',
+            'exploredNodeIds',
+            'claimedQuestIds',
+            'activePlaylistIds',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /learningPath/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidLearningPathProfile(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidLearningPathProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'placementCompleted',
+            'placementScore',
+            'placementAnswers',
+            'certTrack',
+            'dailyGoalMinutes',
+            'targetExamDate',
+            'weakestDomainId',
+            'dailyPathDate',
+            'completedDailyStepIds',
+            'dismissedOnboarding',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /confidenceSnapshots/{snapshotId} {
+        allow get: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidConfidenceSnapshot(incoming(), userId, snapshotId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId);
+      }
+
+      match /confidenceConfig/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidConfidenceConfig(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() &&
+          isValidConfidenceConfig(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['checklistState', 'targetBufferScore', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
       }
     }

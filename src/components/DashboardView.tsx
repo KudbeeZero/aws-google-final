@@ -1669,10 +1669,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {
                 id: "blueprint-lesson",
                 title: "CLF-C02 Blueprint Lesson",
-                desc: "6-chapter architectural skyscraper masterclass with audio + mastery checks",
+                desc: "10-chapter audio-synced diagram masterclass with adaptive quests",
                 icon: Building2,
                 color: "text-[#FF9900] bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
-                badge: "Video Lesson",
+                badge: "Audio + Diagrams",
               },
               {
                 id: "slots",
@@ -1919,12 +1919,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         "{getWeakestDomainAdvice(weakestDomain.id)}"
                       </p>
                     </div>
-                    <div className="pt-1">
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => onSelectDomainForFlashcards(weakestDomain.id)}
-                        className="px-3 py-1.5 bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-black uppercase tracking-wider rounded-sm transition-all cursor-pointer inline-flex items-center gap-1 border dark:border-slate-700"
+                        className="px-3 py-1.5 min-h-[36px] bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-black uppercase tracking-wider rounded-sm transition-all cursor-pointer inline-flex items-center gap-1 border dark:border-slate-700"
                       >
                         Target Study Domain
+                      </button>
+                      <button
+                        onClick={() => onNavigateToTab("blueprint-lesson")}
+                        className="px-3 py-1.5 min-h-[36px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider rounded-sm transition-all cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <Building2 className="w-3 h-3" />
+                        Open Gap-Fix Blueprint
                       </button>
                     </div>
                   </>

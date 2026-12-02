@@ -5,121 +5,112 @@
 
 import React, { useState, useEffect } from "react";
 import { domainsData, initialFlashcards, trickQuestions, distractorVault } from "./data";
-import { DomainData, Flashcard, TrickQuestion, DistractorItem } from "./types";
-import { DashboardView } from "./components/DashboardView";
-import { FlashcardDeck } from "./components/FlashcardDeck";
-import { TrickQuestionSimulator } from "./components/TrickQuestionSimulator";
-import { TheDistractorVault } from "./components/TheDistractorVault";
-import { ScenarioMatcher } from "./components/ScenarioMatcher";
-import { TechnicalInterviewSimulator } from "./components/TechnicalInterviewSimulator";
-import { StorageHub } from "./components/StorageHub";
-import { InteractiveProfessor } from "./components/InteractiveProfessor";
-import { AlgorandPortal } from "./components/AlgorandPortal";
-import { AgentSwarmHub } from "./components/AgentSwarmHub";
-import { VisualArchitectureLearning } from "./components/VisualArchitectureLearning";
-import { LightningRushArena } from "./components/LightningRushArena";
-import { NewAgeSlotMachine } from "./components/NewAgeSlotMachine";
-import { BlueprintLessonView } from "./components/BlueprintLessonView";
+import { Flashcard } from "./types";
+import { TodayPathView } from "./components/TodayPathView";
+import {
+  LearnHubWorkspace,
+  PracticeHubWorkspace,
+  TutorHubWorkspace,
+  ProgressHubWorkspace,
+} from "./components/HubWorkspaces";
 import { calculateComprehensiveReadiness, ExamConfidenceReport } from "./services/readinessService";
 import {
   CUSTOM_FLASHCARDS_UPDATED_EVENT,
   FSRS_UPDATED_EVENT,
+  getDueFlashcardsCount,
   loadCustomFlashcards,
   loadFsrsSchedules,
+  mintQuizTrapCardIfMissed,
   recordFsrsReview,
   saveFsrsSchedules,
 } from "./services/fsrsService";
+import {
+  DailyPathStep,
+  LearningPathProfile,
+  LearnSubTab,
+  PracticeSubTab,
+  PrimaryAppTab,
+  ProgressSubTab,
+  TutorSubTab,
+  loadLearningPathProfile,
+  normalizeDailyPathProfile,
+  resolveTabRoute,
+  saveLearningPathProfile,
+} from "./services/learningPathService";
+import { addXP } from "./services/gamificationService";
 import { FsrsRating, ProfessorDrillIntent } from "./types/studyLoop";
 import { ExamPassingConfidenceModal } from "./components/ExamPassingConfidenceModal";
 import { GlobalAudioPlayer } from "./components/GlobalAudioPlayer";
 import { AIAudioTourStudio } from "./components/AIAudioTourStudio";
 import { FloatingSpotlightTour } from "./components/FloatingSpotlightTour";
-import { AIQuestionBankView } from "./components/AIQuestionBankView";
 import { MobileAgentBubbles } from "./components/MobileAgentBubbles";
 import { useAudioLesson } from "./contexts/AudioLessonContext";
 import { useAgentWorkforce } from "./contexts/AgentWorkforceContext";
-import { PWAInstallButton } from "./components/PWAInstallButton";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { CommandPalette } from "./components/CommandPalette";
 import { triggerHaptic, getHapticsEnabled, setHapticsEnabled } from "./utils/haptics";
 import { getOfflineHtmlString } from "./utils/offlineTemplate";
-import { 
-  GraduationCap, 
-  Layers, 
-  BookOpen, 
-  AlertTriangle, 
-  HelpCircle, 
-  Terminal, 
-  Cpu, 
-  ShieldCheck, 
-  Menu, 
-  X,
-  Sparkles,
-  Flame,
-  Award,
-  Download,
-  Briefcase,
-  Zap,
-  Database,
-  Bot,
-  User as UserIcon,
-  LogOut,
-  CloudLightning,
-  RefreshCw,
-  Sun,
-  Moon,
-  ExternalLink,
-  Wallet,
-  Compass,
-  Rocket,
-  Globe,
-  CheckCircle2,
+import type { CertTrack } from "./types/workforce";
+import {
+  AlertTriangle,
   ArrowRight,
-  MoreHorizontal,
-  Crown,
-  Coins,
-  Search,
-  Volume2,
-  VolumeX,
-  Headphones,
-  Radio,
+  Bot,
   Building2,
-  ChevronRight
+  CloudLightning,
+  Compass,
+  ExternalLink,
+  Flame,
+  Globe,
+  Layers,
+  LogOut,
+  RefreshCw,
+  Rocket,
+  Search,
+  Sparkles,
+  TrendingUp,
+  User as UserIcon,
+  X,
+  Zap,
 } from "lucide-react";
-import { 
-  auth, 
-  loginWithGoogle, 
-  loginAnonymously, 
+import {
+  auth,
+  loginWithGoogle,
   loginWithAlgorandPera,
-  logoutUser, 
-  saveProgressToCloud, 
+  logoutUser,
+  saveProgressToCloud,
   getProgressFromCloud,
   getInterviewSessionsFromCloud,
   syncStreakToLeaderboard,
   syncFlashcardFsrsToFirestore,
   getFlashcardsFsrsFromFirestore,
+  syncLearningPathToFirestore,
+  getLearningPathFromFirestore,
   getAuthDiagnostics,
-  FirebaseAuthError
 } from "./lib/firebase";
 import { onAuthStateChanged, User, getRedirectResult } from "firebase/auth";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [primaryTab, setPrimaryTab] = useState<PrimaryAppTab>("today");
+  const [learnSubTab, setLearnSubTab] = useState<LearnSubTab>("blueprint");
+  const [practiceSubTab, setPracticeSubTab] = useState<PracticeSubTab>("smart-review");
+  const [arcadeMode, setArcadeMode] = useState<"lightning-rush" | "matching" | "slots">("lightning-rush");
+  const [tutorSubTab, setTutorSubTab] = useState<TutorSubTab>("professor");
+  const [progressSubTab, setProgressSubTab] = useState<ProgressSubTab>("confidence");
+
   const [showQuickStartGuide, setShowQuickStartGuide] = useState<boolean>(false);
   const [showDeployGuide, setShowDeployGuide] = useState<boolean>(false);
   const [showExamConfidenceModal, setShowExamConfidenceModal] = useState<boolean>(false);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => getHapticsEnabled());
   const [quickStartStep, setQuickStartStep] = useState<number>(1);
-  const [showMobileMoreMenu, setShowMobileMoreMenu] = useState<boolean>(false);
   const [customFlashcards, setCustomFlashcards] = useState<Flashcard[]>(() => loadCustomFlashcards());
   const [fsrsRevision, setFsrsRevision] = useState<number>(0);
   const [professorDrillIntent, setProfessorDrillIntent] = useState<ProfessorDrillIntent | null>(null);
   const [blueprintTargetChapterId, setBlueprintTargetChapterId] = useState<string | undefined>(undefined);
   const [architectureTargetScenarioId, setArchitectureTargetScenarioId] = useState<string | undefined>(undefined);
   const mainRef = React.useRef<HTMLElement>(null);
-  const { setIsDrawerOpen, isPlaying: isAudioPlaying, cacheStats, isTourModalOpen, setIsTourModalOpen, registerTourNavigation } = useAudioLesson();
-  const { activeCertTrack, memory: workforceMemory, dispatchStudyEvent } = useAgentWorkforce();
+  const { setIsDrawerOpen, isTourModalOpen, setIsTourModalOpen, registerTourNavigation } = useAudioLesson();
+  const { activeCertTrack, setActiveCertTrack, memory: workforceMemory, dispatchStudyEvent } = useAgentWorkforce();
 
   useEffect(() => {
     const refreshCards = () => setCustomFlashcards(loadCustomFlashcards());
@@ -144,12 +135,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleGlobalKey);
   }, []);
 
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      return window.innerWidth >= 768;
-    }
-    return true;
-  });
   const [selectedDomainForFlashcards, setSelectedDomainForFlashcards] = useState<string>("all");
 
   const [aiModelMode, setAiModelMode] = useState<"fast" | "expert">(() => {
@@ -180,17 +165,7 @@ export default function App() {
     }
   }, [darkMode]);
 
-  // iOS scroll locking when mobile tools menu is open
-  useEffect(() => {
-    if (showMobileMoreMenu) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [showMobileMoreMenu]);
+  // (Streamlined 5-tab navigation removes the old mobile drawer overlay)
 
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -432,6 +407,46 @@ export default function App() {
             })
             .catch(() => {});
 
+          // Hydrate Guided Daily Path & Placement Profile from Firestore
+          getLearningPathFromFirestore(currentUser.uid)
+            .then((remoteLp) => {
+              if (!remoteLp) return;
+              setLearningProfile((prev) => {
+                const remoteMs = Date.parse(remoteLp.updatedAt || "");
+                const localMs = Date.parse(prev.updatedAt || "");
+                const useRemote =
+                  !Number.isNaN(remoteMs) && (Number.isNaN(localMs) || remoteMs > localMs);
+                const merged: LearningPathProfile = useRemote
+                  ? {
+                      placementCompleted: remoteLp.placementCompleted,
+                      placementScore: remoteLp.placementScore,
+                      placementAnswers: remoteLp.placementAnswers || [],
+                      certTrack: remoteLp.certTrack,
+                      dailyGoalMinutes: remoteLp.dailyGoalMinutes,
+                      targetExamDate: remoteLp.targetExamDate || prev.targetExamDate,
+                      weakestDomainId: remoteLp.weakestDomainId || prev.weakestDomainId,
+                      dailyPathDate: remoteLp.dailyPathDate,
+                      completedDailyStepIds: remoteLp.completedDailyStepIds || [],
+                      dismissedOnboarding: Boolean(remoteLp.dismissedOnboarding),
+                      updatedAt: remoteLp.updatedAt,
+                    }
+                  : {
+                      ...prev,
+                      placementCompleted: prev.placementCompleted || remoteLp.placementCompleted,
+                      completedDailyStepIds: Array.from(
+                        new Set([...prev.completedDailyStepIds, ...(remoteLp.completedDailyStepIds || [])])
+                      ),
+                    };
+                const saved = saveLearningPathProfile(merged);
+                if (useRemote) {
+                  setActiveCertTrack(saved.certTrack);
+                  setDailyStudyGoal(saved.dailyGoalMinutes);
+                }
+                return saved;
+              });
+            })
+            .catch(() => {});
+
           setLastSyncTime(new Date());
         } catch (error) {
           console.error("Postgres load & merge error:", error);
@@ -450,29 +465,25 @@ export default function App() {
     };
   }, []);
 
-  // Automatically close sidebar if window size changes to mobile
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth < 768) {
-        setSidebarOpen(false);
-      } else {
-        setSidebarOpen(true);
-      }
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
+  // Unified route resolver bridging 5 primary tabs + all legacy tool deep links
+  const applyResolvedRoute = (tabKey: string) => {
+    const route = resolveTabRoute(tabKey);
+    setPrimaryTab(route.primaryTab);
+    if (route.learnSubTab) setLearnSubTab(route.learnSubTab);
+    if (route.practiceSubTab) setPracticeSubTab(route.practiceSubTab);
+    if (route.arcadeMode) setArcadeMode(route.arcadeMode);
+    if (route.tutorSubTab) setTutorSubTab(route.tutorSubTab);
+    if (route.progressSubTab) setProgressSubTab(route.progressSubTab);
+  };
 
   // Responsive tab changer
   const handleTabChange = (tab: string, domainId: string = "all") => {
     triggerHaptic("light");
-    setActiveTab(tab);
-    setShowMobileMoreMenu(false);
-    if (tab === "flashcards" || tab === "dashboard") {
+    applyResolvedRoute(tab);
+    if (domainId && domainId !== "all") {
       setSelectedDomainForFlashcards(domainId);
-    }
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setSidebarOpen(false);
+    } else if (tab === "flashcards" || tab === "smart-review") {
+      setSelectedDomainForFlashcards(domainId);
     }
     if (mainRef.current) {
       mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
@@ -482,11 +493,7 @@ export default function App() {
   useEffect(() => {
     registerTourNavigation({
       onNavigateToTab: (tab: string) => {
-        setActiveTab(tab);
-        setShowMobileMoreMenu(false);
-        if (typeof window !== "undefined" && window.innerWidth < 768) {
-          setSidebarOpen(false);
-        }
+        applyResolvedRoute(tab);
         if (mainRef.current) {
           mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
         }
@@ -538,7 +545,10 @@ export default function App() {
   const [vaultState, setVaultState] = useState<any>(() => getLocalState("vaultState", {}));
   const [streak, setStreak] = useState<number>(0);
   const [interviewHistory, setInterviewHistory] = useState<any[]>([]);
-  
+  const [learningProfile, setLearningProfile] = useState<LearningPathProfile>(() =>
+    loadLearningPathProfile(activeCertTrack, getLocalState("dailyStudyGoal", 15))
+  );
+
   // Flag to prevent overwriting cloud state with empty local state on first load
   const [hasLoadedCloudData, setHasLoadedCloudData] = useState<boolean>(false);
 
@@ -700,9 +710,43 @@ export default function App() {
     }
   };
 
+  // Persist LearningPathProfile locally and sync to Firestore when authenticated
+  useEffect(() => {
+    saveLearningPathProfile(learningProfile);
+    if (user && hasLoadedCloudData && auth.currentUser?.uid === user.uid && !isOffline) {
+      const timer = setTimeout(() => {
+        syncLearningPathToFirestore(user.uid, {
+          placementCompleted: learningProfile.placementCompleted,
+          placementScore: learningProfile.placementScore,
+          placementAnswers: learningProfile.placementAnswers,
+          certTrack: learningProfile.certTrack,
+          dailyGoalMinutes: learningProfile.dailyGoalMinutes,
+          targetExamDate: learningProfile.targetExamDate,
+          weakestDomainId: learningProfile.weakestDomainId,
+          dailyPathDate: learningProfile.dailyPathDate,
+          completedDailyStepIds: learningProfile.completedDailyStepIds,
+          dismissedOnboarding: learningProfile.dismissedOnboarding,
+        }).catch(() => {});
+      }, 900);
+      return () => clearTimeout(timer);
+    }
+  }, [learningProfile, user, hasLoadedCloudData, isOffline]);
+
   // Handle daily study goal metrics
   const handleUpdateDailyGoal = (mins: number) => {
     setDailyStudyGoal(mins);
+    setLearningProfile((prev) => ({
+      ...normalizeDailyPathProfile(prev),
+      dailyGoalMinutes: mins,
+    }));
+  };
+
+  const handleChangeCertTrack = (track: CertTrack) => {
+    setActiveCertTrack(track);
+    setLearningProfile((prev) => ({
+      ...normalizeDailyPathProfile(prev),
+      certTrack: track,
+    }));
   };
 
   const handleAddStudyMinutes = (mins: number) => {
@@ -712,6 +756,97 @@ export default function App() {
 
   const handleResetStudyMinutes = () => {
     setTodayStudyMinutes(0);
+  };
+
+  const handleMarkDailyStepComplete = (stepId: string) => {
+    setLearningProfile((prev) => {
+      const norm = normalizeDailyPathProfile(prev);
+      if (norm.completedDailyStepIds.includes(stepId)) return norm;
+      addXP(25, "Daily Guided Path Step");
+      return {
+        ...norm,
+        completedDailyStepIds: [...norm.completedDailyStepIds, stepId],
+      };
+    });
+  };
+
+  const handleToggleDailyStep = (stepId: string) => {
+    setLearningProfile((prev) => {
+      const norm = normalizeDailyPathProfile(prev);
+      const exists = norm.completedDailyStepIds.includes(stepId);
+      if (!exists) {
+        addXP(25, "Daily Guided Path Step");
+      }
+      return {
+        ...norm,
+        completedDailyStepIds: exists
+          ? norm.completedDailyStepIds.filter((id) => id !== stepId)
+          : [...norm.completedDailyStepIds, stepId],
+      };
+    });
+  };
+
+  const handleCompletePlacement = (updates: {
+    certTrack: CertTrack;
+    dailyGoalMinutes: number;
+    targetExamDate: string;
+    placementScore: number;
+    placementAnswers: number[];
+    weakestDomainId: string;
+    mintedRepairCount: number;
+  }) => {
+    setActiveCertTrack(updates.certTrack);
+    setDailyStudyGoal(updates.dailyGoalMinutes);
+    setLearningProfile((prev) => ({
+      ...normalizeDailyPathProfile(prev),
+      placementCompleted: true,
+      dismissedOnboarding: true,
+      placementScore: updates.placementScore,
+      placementAnswers: updates.placementAnswers,
+      certTrack: updates.certTrack,
+      dailyGoalMinutes: updates.dailyGoalMinutes,
+      targetExamDate: updates.targetExamDate,
+      weakestDomainId: updates.weakestDomainId,
+    }));
+    setFsrsRevision((n) => n + 1);
+  };
+
+  const handleDismissOnboarding = () => {
+    setLearningProfile((prev) => ({
+      ...normalizeDailyPathProfile(prev),
+      dismissedOnboarding: true,
+    }));
+  };
+
+  const handleRecordPlacementAnswer = (domainId: string, questionId: string, correct: boolean) => {
+    setQuizHistory((prev) => ({ ...prev, [questionId]: correct }));
+    dispatchStudyEvent({
+      sourceTab: "placement",
+      domainId,
+      topic: `Placement Check (${questionId})`,
+      outcome: correct ? "correct" : "incorrect",
+    });
+  };
+
+  const handleLaunchDailyStep = (step: DailyPathStep) => {
+    triggerHaptic("light");
+    if (step.targetChapterId) {
+      setBlueprintTargetChapterId(step.targetChapterId);
+    }
+    if (step.targetDomainId) {
+      setSelectedDomainForFlashcards(step.targetDomainId);
+    }
+    setPrimaryTab(step.targetTab);
+    if (step.targetTab === "learn" && (step.targetSubTab === "blueprint" || step.targetSubTab === "visual-architecture" || step.targetSubTab === "vault" || step.targetSubTab === "glossary")) {
+      setLearnSubTab(step.targetSubTab);
+    } else if (step.targetTab === "practice" && (step.targetSubTab === "smart-review" || step.targetSubTab === "simulator" || step.targetSubTab === "question-bank" || step.targetSubTab === "arcade" || step.targetSubTab === "interview")) {
+      setPracticeSubTab(step.targetSubTab);
+    } else if (step.targetTab === "tutor" && (step.targetSubTab === "professor" || step.targetSubTab === "swarm")) {
+      setTutorSubTab(step.targetSubTab);
+    }
+    if (mainRef.current) {
+      mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   // Unified Cross-Module Professor Drill Launcher
@@ -724,7 +859,7 @@ export default function App() {
       id: `drill-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: Date.now(),
     });
-    setActiveTab("professor");
+    handleTabChange("professor");
   };
 
   const openBlueprintChapter = (chapterId: string) => {
@@ -767,7 +902,7 @@ export default function App() {
     }
   };
 
-  // Handle quiz submission + dispatch into Cross-Aware AI Agent Workforce
+  // Handle quiz submission + auto-mint missed trap FSRS cards + Cross-Aware AI Agent Workforce
   const handleRecordQuizResult = (questionId: string, isCorrect: boolean) => {
     setQuizHistory((prev) => ({
       ...prev,
@@ -775,6 +910,17 @@ export default function App() {
     }));
     const q = trickQuestions.find((item) => item.id === questionId);
     if (q) {
+      if (!isCorrect) {
+        const correctOpt = q.options.find((opt) => opt.key === q.correctAnswer);
+        mintQuizTrapCardIfMissed({
+          id: q.id,
+          domainId: q.domainId,
+          domainName: q.domainName,
+          question: q.scenario,
+          answer: correctOpt ? `${correctOpt.text} — ${q.correctExplanation}` : q.correctExplanation,
+          tip: q.trickAlert || q.correctExplanation,
+        });
+      }
       dispatchStudyEvent({
         sourceTab: "simulator",
         domainId: q.domainId,
@@ -782,6 +928,7 @@ export default function App() {
         outcome: isCorrect ? "correct" : "incorrect",
       });
     }
+    handleMarkDailyStepComplete("step-trap-drill");
   };
 
   // Reset quiz history
@@ -803,10 +950,11 @@ export default function App() {
     setTotalStudyMinutes(0);
   };
 
-  // Switch to flashcards and select a specific domain
+  // Switch to Smart Review / Flashcards for a specific domain
   const handleSelectDomainForFlashcards = (domainId: string) => {
     setSelectedDomainForFlashcards(domainId);
-    setActiveTab("flashcards");
+    setPrimaryTab("practice");
+    setPracticeSubTab("smart-review");
   };
 
   // Comprehensive Exam Readiness Calculation using official domain weights, FSRS retention & multi-tool metrics
@@ -835,225 +983,205 @@ export default function App() {
   );
   const readinessScore = readinessReport.readinessScore;
 
-  const mobileTabLabels: Record<string, string> = {
-    dashboard: "CloudMaster",
-    "question-bank": `${activeCertTrack} Bank`,
-    flashcards: "Flashcards",
-    simulator: "Exam Prep",
-    professor: "AI Tutor",
-    "blueprint-lesson": "Blueprint Lesson",
-    "visual-architecture": "Architecture",
-    vault: "Distractor Vault",
-    matching: "Scenario Match",
-    "lightning-rush": "Lightning Blitz",
-    slots: "Slot Machine",
-    interview: "Interview Prep",
-    agents: "Agent Swarm",
-    backup: "Save & Backup",
-    algorand: "Web3 Portal",
-  };
+  const dueReviewCount = React.useMemo(
+    () => getDueFlashcardsCount(allFlashcards, studyHistory),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allFlashcards, studyHistory, fsrsRevision]
+  );
+
+  const primaryNavItems: Array<{
+    id: PrimaryAppTab;
+    label: string;
+    icon: React.ComponentType<any>;
+    badgeCount?: number;
+    tourTarget?: string;
+  }> = [
+    { id: "today", label: "Today", icon: Compass, tourTarget: "dashboard" },
+    { id: "learn", label: "Learn", icon: Building2, tourTarget: "blueprint-lesson" },
+    {
+      id: "practice",
+      label: "Practice",
+      icon: Layers,
+      badgeCount: dueReviewCount,
+      tourTarget: "simulator",
+    },
+    { id: "tutor", label: "Tutor", icon: Bot, tourTarget: "professor" },
+    { id: "progress", label: "Progress", icon: TrendingUp },
+  ];
 
   return (
     <div className={`bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 h-[100dvh] w-full flex flex-col overflow-hidden font-sans ${darkMode ? "dark" : ""}`}>
       
-      {/* Top Navigation / Header (Apple HIG Frosted Glass — All Menu Icons Visible on iPhone Vertical) */}
-      <header 
-        className="border-b border-slate-200/80 dark:border-slate-800/80 flex flex-col md:flex-row md:items-center md:justify-between gap-1.5 md:gap-4 px-3 sm:px-6 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl shrink-0 z-20 pt-[max(0.45rem,env(safe-area-inset-top))] pb-1.5 md:pt-[max(0.75rem,env(safe-area-inset-top))] md:pb-3 relative"
-      >
-        {/* Row 1 (Mobile) / Left+Right Main Bar (Desktop) */}
-        <div className="flex items-center justify-between gap-2 w-full md:w-auto md:flex-1 min-w-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button 
-              onClick={() => {
-                triggerHaptic("light");
-                setSidebarOpen(!sidebarOpen);
-              }}
-              className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] md:min-w-0 md:min-h-0 p-2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white bg-slate-100/80 md:bg-transparent dark:bg-slate-800/80 md:dark:bg-transparent hover:bg-slate-200/80 dark:hover:bg-slate-800 rounded-xl shrink-0 transition-colors cursor-pointer"
-              title="Toggle Sidebar Menu"
-              aria-label="Toggle navigation sidebar"
-            >
-              <Menu className="w-5 h-5 shrink-0" />
-            </button>
-            
+      {/* Top 3-Zone Navigation Bar (Single Row on Mobile & Desktop) */}
+      <header className="border-b border-slate-200/80 dark:border-slate-800/80 px-3 sm:px-6 bg-white/92 dark:bg-slate-900/92 backdrop-blur-xl shrink-0 z-20 pt-[max(0.4rem,env(safe-area-inset-top))] pb-1.5 md:pt-[max(0.55rem,env(safe-area-inset-top))] md:pb-2 relative">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4 min-h-[44px]">
+          {/* Zone 1 (Left): Brand */}
+          <button
+            type="button"
+            onClick={() => handleTabChange("today")}
+            className="flex items-center gap-2 sm:gap-2.5 shrink-0 cursor-pointer text-left"
+          >
             <img
               src="/apple-touch-icon.png"
               alt="CloudMaster"
               className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-xs shrink-0 object-cover"
             />
-            <span className="md:hidden font-display font-bold tracking-tight text-sm text-slate-900 dark:text-white truncate">
-              {mobileTabLabels[activeTab] || "CloudMaster"}
-            </span>
-            <span className="hidden md:inline font-display font-bold tracking-tight text-base text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+            <span className="font-display font-bold tracking-tight text-sm sm:text-base text-slate-900 dark:text-white whitespace-nowrap shrink-0">
               CloudMaster
             </span>
-          </div>
+          </button>
 
-          {/* Right Status & Account Actions (Always Visible on Mobile Row 1 & Full Desktop Bar) */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
-            {/* Desktop-only inline quick-action buttons (mobile gets dedicated full-width Row 2 strip below) */}
-            <button
-              onClick={() => {
-                triggerHaptic("light");
-                setIsTourModalOpen(true);
-              }}
-              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer border shrink-0 bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30"
-              title="AI Guided Audio Tour, Dual-Host Podcasts & Voice Ask"
-              aria-label="Open AI Audio Tour & Podcasts"
-            >
-              <Radio className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-              <span className="whitespace-nowrap">AI Tour</span>
-            </button>
+          {/* Zone 2 (Center, Desktop): 5 Primary Destinations */}
+          <nav
+            aria-label="Primary desktop navigation"
+            className="hidden md:flex items-center gap-1 lg:gap-2 shrink-0"
+          >
+            {primaryNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = primaryTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  data-tour-target={item.tourTarget}
+                  onClick={() => handleTabChange(item.id)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`relative min-h-[40px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer rounded-lg ${
+                    isActive
+                      ? "text-slate-900 dark:text-white"
+                      : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? "text-[#FF9900]" : "text-slate-400"
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                  {typeof item.badgeCount === "number" && item.badgeCount > 0 && (
+                    <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                      {item.badgeCount}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span className="absolute left-3 right-3 -bottom-2 h-0.5 rounded-full bg-[#FF9900]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-            <button
-              onClick={() => {
-                triggerHaptic("light");
-                setIsDrawerOpen(true);
-              }}
-              className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer border shrink-0 ${
-                isAudioPlaying
-                  ? "bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400"
-                  : "bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-slate-700/70"
-              }`}
-              title="Audio Study Studio & Offline Memory"
-              aria-label="Open Audio Study Studio"
-            >
-              <Headphones className={`w-3.5 h-3.5 shrink-0 ${isAudioPlaying ? "text-amber-500" : ""}`} />
-              <span className="hidden lg:inline whitespace-nowrap">Audio</span>
-              {cacheStats.count > 0 && (
-                <span className="hidden xl:inline text-[10px] font-mono text-slate-400 tabular-nums">
-                  {cacheStats.count}
-                </span>
-              )}
-            </button>
-
+          {/* Zone 3 (Right): Compact Status + Search + Sync/Account */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               onClick={() => {
                 triggerHaptic("light");
                 setShowCommandPalette(true);
               }}
-              className="hidden md:flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium transition-colors cursor-pointer border border-slate-200/70 dark:border-slate-700/70 shrink-0"
-              title="Spotlight Quick Jump (⌘K)"
+              className="flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] sm:min-w-0 sm:px-2.5 py-1.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium transition-colors cursor-pointer border border-slate-200/70 dark:border-slate-700/70 shrink-0"
+              title="Quick Jump (⌘K)"
               aria-label="Open Quick Search"
             >
               <Search className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap">Quick Jump</span>
-              <kbd className="hidden lg:inline-block text-[10px] font-mono text-slate-400 dark:text-slate-500">⌘K</kbd>
+              <kbd className="hidden lg:inline-block text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                ⌘K
+              </kbd>
             </button>
 
-            <button 
+            <button
               data-tour-target="agents"
               onClick={() => {
                 triggerHaptic("light");
                 setShowExamConfidenceModal(true);
               }}
-              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors cursor-pointer shrink-0 tabular-nums"
-              title="Open Exam Passing Confidence Hub"
+              className="flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors cursor-pointer shrink-0 tabular-nums"
+              title="Open Exam Passing Confidence Report"
             >
-              <span className={`w-2 h-2 rounded-full shrink-0 ${readinessScore >= 80 ? 'bg-emerald-500' : readinessScore >= 40 ? 'bg-amber-500' : 'bg-slate-400'}`} />
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  readinessScore >= 80
+                    ? "bg-emerald-500"
+                    : readinessScore >= 40
+                    ? "bg-amber-500"
+                    : "bg-slate-400"
+                }`}
+              />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                {readinessScore}% <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">Ready</span>
+                {readinessScore}%{" "}
+                <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                  Ready
+                </span>
               </span>
             </button>
 
             <div
-              className={`flex px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-xl items-center gap-1 shrink-0 tabular-nums ${
+              className={`hidden sm:flex px-2.5 min-h-[38px] py-1.5 text-xs font-semibold rounded-xl items-center gap-1 shrink-0 tabular-nums ${
                 streak >= 3
-                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                  : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300'
+                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  : "bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300"
               }`}
               title={`${streak} Day Study Streak`}
             >
-              <Flame className={`w-3.5 h-3.5 shrink-0 ${streak >= 7 ? 'text-rose-500 fill-rose-500' : streak >= 3 ? 'text-amber-500 fill-amber-500' : 'text-slate-400'}`} />
+              <Flame
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  streak >= 7
+                    ? "text-rose-500 fill-rose-500"
+                    : streak >= 3
+                    ? "text-amber-500 fill-amber-500"
+                    : "text-slate-400"
+                }`}
+              />
               <span className="whitespace-nowrap">{streak}d</span>
             </div>
 
-            <div className="hidden md:block">
-              <PWAInstallButton variant="compact" />
-            </div>
-
-            {/* User Account / Sync status */}
             {authLoading ? (
               <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 animate-pulse border border-slate-200 dark:border-slate-750 shrink-0" />
             ) : user ? (
               <div className="flex items-center gap-1.5 shrink-0">
-                {/* Cloud Sync Status Indicator (Desktop) */}
-                <div className="hidden md:flex items-center gap-2 mr-1 relative">
-                  <div 
-                    onClick={() => {
-                      setShowSyncStatsPanel(!showSyncStatsPanel);
-                      if (!showSyncStatsPanel) {
-                        measurePingLatency();
-                      }
-                    }}
-                    className="flex flex-col items-end cursor-pointer hover:opacity-85 select-none"
-                    title="Click to view Cloud Database Diagnostics & Connection Telemetry"
-                  >
-                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      {syncing ? 'Syncing…' : isOffline ? 'Offline' : 'Synced'}
-                      <span className={`w-1.5 h-1.5 rounded-full ${syncing ? 'bg-amber-400' : isOffline ? 'bg-red-500' : 'bg-emerald-500'}`} />
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
-                      {lastSyncTime ? lastSyncTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Waiting…'}
-                    </span>
-                  </div>
-                  
-                  <div className="flex items-center gap-1">
-                    {!isOffline && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleForceSync();
-                        }}
-                        disabled={syncing}
-                        title="Force immediate cloud sync"
-                        className="flex items-center justify-center p-1 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-sm text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin text-[#FF9900]' : ''}`} />
-                      </button>
-                    )}
-                    
-                    <span 
-                      onClick={() => {
-                        setShowSyncStatsPanel(!showSyncStatsPanel);
-                        if (!showSyncStatsPanel) {
-                          measurePingLatency();
-                        }
-                      }}
-                      className="p-1 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-sm text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 relative cursor-pointer shrink-0"
-                      title="Toggle Cloud Health Dashboard"
-                    >
-                      {isOffline ? (
-                        <CloudLightning className="w-4 h-4 shrink-0 text-red-500" />
-                      ) : (
-                        <CloudLightning className={`w-4 h-4 shrink-0 ${syncing ? 'text-[#FF9900]' : 'text-emerald-500'}`} />
-                      )}
-                    </span>
-                  </div>
-                </div>
-                
-                {/* User profile bubble */}
-                <div 
-                  className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 sm:pl-1.5 sm:pr-2.5 sm:py-1 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
-                  title={`${user.displayName || 'Cloud Learner'} (${user.email || 'Anonymous'})`}
+                <button
+                  onClick={() => {
+                    setShowSyncStatsPanel(!showSyncStatsPanel);
+                    if (!showSyncStatsPanel) measurePingLatency();
+                  }}
+                  className="hidden sm:flex items-center gap-1.5 min-h-[38px] px-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+                  title="Cloud Sync Diagnostics"
+                  aria-label="Toggle Cloud Health Dashboard"
+                >
+                  <CloudLightning
+                    className={`w-4 h-4 shrink-0 ${
+                      isOffline
+                        ? "text-red-500"
+                        : syncing
+                        ? "text-[#FF9900]"
+                        : "text-emerald-500"
+                    }`}
+                  />
+                  <span className="hidden lg:inline text-[11px] font-medium tabular-nums">
+                    {syncing ? "Syncing" : isOffline ? "Offline" : "Synced"}
+                  </span>
+                </button>
+
+                <div
+                  className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 sm:pl-1.5 sm:pr-2 sm:py-1 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
+                  title={`${user.displayName || "Cloud Learner"} (${user.email || "Anonymous"})`}
                 >
                   {user.photoURL ? (
-                    <img 
-                      src={user.photoURL} 
-                      alt="avatar" 
+                    <img
+                      src={user.photoURL}
+                      alt="avatar"
                       referrerPolicy="no-referrer"
                       className="w-6 h-6 sm:w-5 sm:h-5 rounded-full border border-slate-300 dark:border-slate-600 object-cover shrink-0"
                     />
                   ) : (
                     <div className="w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-slate-800 dark:bg-slate-900 text-[#FF9900] flex items-center justify-center font-bold text-[10px] border border-slate-700 dark:border-slate-800 shrink-0 uppercase">
-                      {(user.displayName || user.email || 'A').charAt(0)}
+                      {(user.displayName || user.email || "A").charAt(0)}
                     </div>
                   )}
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 max-w-[60px] truncate hidden md:inline-block">
-                    {user.displayName?.split(' ')[0] || (user.isAnonymous ? 'Guest' : 'Learner')}
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 max-w-[64px] truncate hidden lg:inline-block">
+                    {user.displayName?.split(" ")[0] || (user.isAnonymous ? "Guest" : "Learner")}
                   </span>
-                  <button 
+                  <button
                     onClick={() => logoutUser()}
-                    className="hidden sm:inline-flex p-0.5 text-slate-400 hover:text-red-500 transition-colors shrink-0"
+                    className="hidden sm:inline-flex p-0.5 text-slate-400 hover:text-red-500 transition-colors shrink-0 cursor-pointer"
                     title="Sign Out"
                   >
                     <LogOut className="w-3 h-3 shrink-0" />
@@ -1063,12 +1191,11 @@ export default function App() {
             ) : (
               <button
                 onClick={() => {
-                  setActiveTab("dashboard");
-                  loginWithGoogle().catch(err => {
+                  loginWithGoogle().catch((err) => {
                     console.error("Sign in failed:", err);
                   });
                 }}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold rounded-xl hover:opacity-90 transition-all shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
+                className="flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold rounded-xl hover:opacity-90 transition-all shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
                 title="Sign in with Google to sync progress across devices"
               >
                 <UserIcon className="w-3.5 h-3.5 shrink-0 text-[#FF9900] dark:text-slate-950" />
@@ -1078,90 +1205,14 @@ export default function App() {
           </div>
         </div>
 
-        {/* Row 2 (Mobile Vertical Only): Dedicated 5-Icon Quick Toolbar — Zero Clipped or Hidden Icons */}
-        <div className="grid grid-cols-5 gap-1 md:hidden pt-1 border-t border-slate-200/60 dark:border-slate-800/60">
-          <button
-            onClick={() => {
-              triggerHaptic("light");
-              setIsTourModalOpen(true);
-            }}
-            className="min-h-[38px] px-1 py-1 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25 cursor-pointer min-w-0"
-            aria-label="Open AI Audio Tour & Podcasts"
-          >
-            <Radio className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-            <span className="truncate">Tour</span>
-          </button>
-
-          <button
-            onClick={() => {
-              triggerHaptic("light");
-              setIsDrawerOpen(true);
-            }}
-            className={`min-h-[38px] px-1 py-1 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold border cursor-pointer min-w-0 ${
-              isAudioPlaying
-                ? "bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400"
-                : "bg-slate-100/90 dark:bg-slate-800/90 border-slate-200/70 dark:border-slate-700/70 text-slate-700 dark:text-slate-200"
-            }`}
-            aria-label="Open Audio Study Studio"
-          >
-            <Headphones className={`w-3.5 h-3.5 shrink-0 ${isAudioPlaying ? "text-amber-500" : ""}`} />
-            <span className="truncate">Audio</span>
-          </button>
-
-          <button
-            onClick={() => {
-              triggerHaptic("light");
-              setShowCommandPalette(true);
-            }}
-            className="min-h-[38px] px-1 py-1 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 cursor-pointer min-w-0"
-            aria-label="Open Quick Search"
-          >
-            <Search className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Find</span>
-          </button>
-
-          <button
-            onClick={() => {
-              triggerHaptic("light");
-              setShowSyncStatsPanel(!showSyncStatsPanel);
-              if (!showSyncStatsPanel) {
-                measurePingLatency();
-              }
-            }}
-            className="min-h-[38px] px-1 py-1 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 cursor-pointer min-w-0"
-            aria-label="Toggle Cloud Sync Diagnostics"
-          >
-            <CloudLightning
-              className={`w-3.5 h-3.5 shrink-0 ${
-                isOffline ? "text-red-500" : syncing ? "text-[#FF9900]" : "text-emerald-500"
-              }`}
-            />
-            <span className="truncate">{isOffline ? "Off" : syncing ? "Sync" : "Cloud"}</span>
-          </button>
-
-          <button
-            onClick={() => {
-              triggerHaptic("light");
-              setDarkMode(!darkMode);
-            }}
-            className="min-h-[38px] px-1 py-1 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 cursor-pointer min-w-0"
-            aria-label={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-          >
-            {darkMode ? (
-              <Sun className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-            ) : (
-              <Moon className="w-3.5 h-3.5 shrink-0 text-indigo-500" />
-            )}
-            <span className="truncate">{darkMode ? "Light" : "Dark"}</span>
-          </button>
-        </div>
-
         {/* Floating Sync Telemetry Diagnostics Popover (Works on Mobile & Desktop) */}
         {showSyncStatsPanel && (
-          <div className="fixed left-3 right-3 md:left-auto md:right-6 top-[calc(6.25rem+env(safe-area-inset-top))] md:top-16 md:w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xl z-50 animate-fade-in text-xs space-y-3">
+          <div className="fixed left-3 right-3 md:left-auto md:right-6 top-[calc(4rem+env(safe-area-inset-top))] md:top-16 md:w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xl z-50 animate-fade-in text-xs space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-              <span className="font-bold uppercase tracking-wider text-[10px] text-slate-400 dark:text-slate-500">Cloud Sync Diagnostics</span>
-              <button 
+              <span className="font-bold uppercase tracking-wider text-[10px] text-slate-400 dark:text-slate-500">
+                Cloud Sync Diagnostics
+              </span>
+              <button
                 onClick={() => setShowSyncStatsPanel(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold p-1 cursor-pointer"
                 aria-label="Close Cloud Sync Diagnostics"
@@ -1177,7 +1228,9 @@ export default function App() {
                   {isCheckingPing ? (
                     <span className="text-[10px] font-mono text-amber-500">pinging...</span>
                   ) : pingLatency !== null ? (
-                    <span className="font-mono font-bold text-emerald-500 tabular-nums">{pingLatency} ms</span>
+                    <span className="font-mono font-bold text-emerald-500 tabular-nums">
+                      {pingLatency} ms
+                    </span>
                   ) : (
                     <span className="font-mono text-red-500">Timeout</span>
                   )}
@@ -1187,22 +1240,22 @@ export default function App() {
                     className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 rounded transition-colors cursor-pointer"
                     title="Measure server response time"
                   >
-                    <RefreshCw className={`w-3 h-3 shrink-0 ${isCheckingPing ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3 h-3 shrink-0 ${isCheckingPing ? "animate-spin" : ""}`} />
                   </button>
                 </div>
               </div>
 
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Network State:</span>
-                <span className={`font-bold ${isOffline ? 'text-rose-500' : 'text-emerald-500'}`}>
-                  {isOffline ? 'Offline' : 'Online'}
+                <span className={`font-bold ${isOffline ? "text-rose-500" : "text-emerald-500"}`}>
+                  {isOffline ? "Offline" : "Online"}
                 </span>
               </div>
 
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Database Engine:</span>
                 <span className="font-bold text-slate-700 dark:text-slate-200">
-                  PostgreSQL Cloud SQL
+                  PostgreSQL + Firestore
                 </span>
               </div>
 
@@ -1210,7 +1263,7 @@ export default function App() {
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-400">Last Sync Cycle:</span>
                   <span className="font-bold font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                    {lastSyncTime ? lastSyncTime.toLocaleTimeString() : 'No saved cycle'}
+                    {lastSyncTime ? lastSyncTime.toLocaleTimeString() : "No saved cycle"}
                   </span>
                 </div>
                 {user && (
@@ -1219,7 +1272,7 @@ export default function App() {
                     disabled={syncing || isOffline}
                     className="w-full mt-1 bg-slate-900 hover:bg-slate-800 text-[#FF9900] py-2 font-bold text-[11px] rounded-lg transition-all disabled:opacity-50 cursor-pointer"
                   >
-                    {syncing ? 'Pushing State...' : 'Force Re-Sync'}
+                    {syncing ? "Pushing State..." : "Force Re-Sync"}
                   </button>
                 )}
               </div>
@@ -1241,14 +1294,14 @@ export default function App() {
         <div className="bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-900/50 p-2.5 flex items-center justify-between gap-2 text-amber-800 dark:text-amber-400 text-xs font-bold shrink-0 px-4">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-[#FF9900]" />
-            <span>⚡ Read-Only Demo Mode Active: {demoModeReason || "Cloud database offline or unavailable ('database not found' or 503). Using cached local data."}</span>
+            <span>⚡ Read-Only Demo Mode Active: {demoModeReason || "Cloud database offline or unavailable. Using cached local data."}</span>
           </div>
           <button
             onClick={() => {
               setIsDemoMode(false);
               setDemoModeReason(null);
             }}
-            className="text-[10px] uppercase tracking-wider px-2 py-1 bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-200 rounded hover:bg-amber-300 transition-colors"
+            className="text-[10px] uppercase tracking-wider px-2 py-1 bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-200 rounded hover:bg-amber-300 transition-colors cursor-pointer"
           >
             Retry Cloud
           </button>
@@ -1282,974 +1335,206 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Dockable Navigation Layout */}
-      <div className="flex-1 flex min-h-0 relative">
-        
-        {/* Mobile Backdrop Overlay */}
-        {sidebarOpen && (
-          <div 
-            className="fixed inset-0 bg-slate-900/40 dark:bg-slate-950/65 backdrop-blur-xs z-20 md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-
-        {/* Dockable Left Sidebar */}
-        <aside 
-          className={`border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all duration-300 ease-in-out shrink-0 flex flex-col justify-between 
-            fixed md:relative top-0 bottom-0 left-0 z-30 md:z-10 h-[100dvh] md:h-full
-            ${sidebarOpen ? "w-64 translate-x-0" : "w-0 md:w-0 -translate-x-full md:translate-x-0 overflow-hidden border-r-0"}
-          `}
-        >
-          {/* Mobile sidebar header (iOS Safe-Area Protected) */}
-          <div className="flex md:hidden items-center justify-between px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/20 shrink-0">
-            <div className="flex items-center space-x-2 min-w-0">
-              <div className="w-6 h-6 bg-slate-900 dark:bg-slate-950 flex items-center justify-center rounded-sm font-black text-[#FF9900] text-[10px] border border-slate-800 dark:border-slate-905 shrink-0">
-                AWS
-              </div>
-              <span className="font-extrabold text-xs tracking-tight text-slate-900 dark:text-slate-100 uppercase truncate">
-                CLF-C02 Companion
-              </span>
-            </div>
-            <button
-              onClick={() => setSidebarOpen(false)}
-              className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl shrink-0 cursor-pointer"
-              title="Close Menu"
-              aria-label="Close Sidebar Menu"
-            >
-              <X className="w-5 h-5 shrink-0" />
-            </button>
-          </div>
-
-          {/* Main Navigation Tabs */}
-          <div className="p-4 space-y-6 flex-1 overflow-y-auto">
-            <div>
-              <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block mb-3 px-2">
-                Core Workspace
-              </span>
-              <nav className="space-y-1">
-                <button
-                  data-tour-target="dashboard"
-                  onClick={() => handleTabChange("dashboard")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "dashboard"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Layers className="w-4 h-4 shrink-0" />
-                  Dashboard
-                </button>
-
-                <button
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setIsTourModalOpen(true);
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/25"
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <Radio className="w-4 h-4 shrink-0 text-amber-500" />
-                    <span className="truncate">AI Audio Tour & Podcasts</span>
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("question-bank")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "question-bank"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-500" />
-                  <span className="truncate">AI Question Bank ({activeCertTrack})</span>
-                </button>
-
-                <button
-                  data-tour-target="professor"
-                  onClick={() => handleTabChange("professor")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "professor"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Bot className="w-4 h-4 shrink-0 text-[#FF9900]" />
-                  Socratic AI Professor
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("flashcards")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "flashcards"
-                      ? "bg-[#FF9900] text-white shadow-sm dark:bg-amber-600"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <BookOpen className="w-4 h-4 shrink-0" />
-                  Flashcards
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("matching")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "matching"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Zap className="w-4 h-4 shrink-0 text-[#FF9900]" />
-                  Scenario Matcher Game
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("slots")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "slots"
-                      ? "bg-gradient-to-r from-amber-500 to-[#FF9900] text-slate-950 shadow-md font-black"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Crown className="w-4 h-4 shrink-0 text-amber-500" />
-                  New Age Slot Machine
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("lightning-rush")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "lightning-rush"
-                      ? "bg-amber-500 text-slate-950 shadow-md font-black"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 shrink-0 text-amber-500 animate-pulse" />
-                  Lightning Blitz & Loot
-                </button>
-
-                <button
-                  data-tour-target="simulator"
-                  onClick={() => handleTabChange("simulator")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "simulator"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  Exam Simulator
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("interview")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "interview"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Briefcase className="w-4 h-4 shrink-0 text-[#FF9900]" />
-                  HONE Interview Prep
-                </button>
-
-                <button
-                  data-tour-target="blueprint-lesson"
-                  onClick={() => handleTabChange("blueprint-lesson")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "blueprint-lesson"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Building2 className="w-4 h-4 shrink-0 text-[#FF9900]" />
-                  CLF-C02 Blueprint Lesson
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("visual-architecture")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "visual-architecture"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Layers className="w-4 h-4 shrink-0 text-indigo-400" />
-                  Visual Architecture Studio
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("vault")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "vault"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <HelpCircle className="w-4 h-4 shrink-0" />
-                  The Distractor Vault
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("backup")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "backup"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Database className="w-4 h-4 shrink-0 text-[#FF9900]" />
-                  Save Slots & Backups
-                </button>
-
-                <button
-                  onClick={() => handleTabChange("algorand")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-bold tracking-tight transition-all text-left cursor-pointer ${
-                    activeTab === "algorand"
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/50"
-                  }`}
-                >
-                  <Wallet className="w-4 h-4 shrink-0 text-yellow-500" />
-                  Algorand Web3 Portal
-                </button>
-              </nav>
-            </div>
-
-            {/* Mini Study Metrics Widget in sidebar */}
-            {sidebarOpen && (
-              <div className="bg-slate-50/70 dark:bg-slate-950/20 border border-slate-200/60 dark:border-slate-800/60 p-4 rounded-sm space-y-3">
-                <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
-                  Quick Progress
-                </span>
-                <div className="space-y-2">
-                  <div>
-                    <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 mb-1">
-                      <span>Cards Mastered</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{knownCards} / {totalCards}</span>
-                    </div>
-                    <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        className="bg-emerald-500 h-full animate-pulse"
-                        style={{ width: `${(knownCards / (totalCards || 1)) * 100}%` }}
-                      ></div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 mb-1">
-                      <span>Quiz Scenarios</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{correctQuizzes} / {trickQuestions.length}</span>
-                    </div>
-                    <div className="w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        className="bg-[#FF9900] h-full"
-                        style={{ width: `${(correctQuizzes / (trickQuestions.length || 1)) * 100}%` }}
-                      ></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* App Store Utilities, Haptics & Theme Control (iOS Safe-Area Protected) */}
-          <div className="flex flex-col border-t border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-950/15 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            <div className="px-4 py-3 space-y-2 border-b border-slate-100 dark:border-slate-800">
-              <PWAInstallButton variant="card" />
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setShowQuickStartGuide(true);
-                  }}
-                  className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                  title="10-Minute Rapid Onboarding"
-                >
-                  <Compass className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                  <span>Guide</span>
-                </button>
-                <button
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setShowDeployGuide(true);
-                  }}
-                  className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                  title="Hosting & Deployment"
-                >
-                  <Rocket className="w-3.5 h-3.5 shrink-0 text-cyan-500" />
-                  <span>Host</span>
-                </button>
-                <button
-                  onClick={handleDownloadOfflineCompanion}
-                  className="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                  title="Export Standalone HTML"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0 text-[#FF9900]" />
-                  <span>Export</span>
-                </button>
-              </div>
-            </div>
-
-            {/* AI Model Intelligence Toggle */}
-            <div className="px-4 py-2.5 flex flex-col gap-1.5 border-b border-slate-100 dark:border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 flex items-center justify-between">
-                AI Tutor Mode
-                {aiModelMode === "expert" ? <Sparkles className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> : <Zap className="w-3.5 h-3.5 shrink-0 text-[#FF9900]" />}
-              </span>
-              <div className="flex bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-xl">
-                <button
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setAiModelMode("fast");
-                  }}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer ${
-                    aiModelMode === "fast" 
-                      ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs" 
-                      : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300"
-                  }`}
-                >
-                  Fast
-                </button>
-                <button
-                  onClick={() => {
-                    triggerHaptic("light");
-                    setAiModelMode("expert");
-                  }}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer ${
-                    aiModelMode === "expert" 
-                      ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs" 
-                      : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300"
-                  }`}
-                >
-                  Socratic
-                </button>
-              </div>
-            </div>
-
-            {/* Haptics & Theme Controls */}
-            <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-              <button
-                onClick={() => {
-                  const next = !hapticsOn;
-                  setHapticsEnabled(next);
-                  setHapticsOn(next);
-                  if (next) triggerHaptic("success");
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                title="Toggle tactile haptics & sound feedback"
-              >
-                {hapticsOn ? <Volume2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> : <VolumeX className="w-3.5 h-3.5 shrink-0 text-slate-400" />}
-                <span>{hapticsOn ? "Haptics On" : "Muted"}</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  triggerHaptic("light");
-                  setDarkMode(!darkMode);
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              >
-                {darkMode ? (
-                  <>
-                    <Sun className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                    <span>Light</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon className="w-3.5 h-3.5 shrink-0 text-indigo-500" />
-                    <span>Dark</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        {/* Core Workspace Main Stage */}
-        <main ref={mainRef} className="flex-1 p-3.5 sm:p-6 pb-20 md:pb-[max(2rem,env(safe-area-inset-bottom))] min-h-0 overflow-y-auto touch-scroll">
-          <div className="max-w-7xl mx-auto">
-
-          {/* Dynamic Tab Rendering */}
-          {activeTab === "dashboard" && (
-            <DashboardView
-              domains={domainsData}
-              flashcards={initialFlashcards}
-              studyHistory={studyHistory}
-              quizHistory={quizHistory}
-              totalQuizCount={trickQuestions.length}
-              onNavigateToTab={setActiveTab}
-              onSelectDomainForFlashcards={handleSelectDomainForFlashcards}
-              dailyStudyGoal={dailyStudyGoal}
-              todayStudyMinutes={todayStudyMinutes}
-              totalStudyMinutes={totalStudyMinutes}
-              onUpdateDailyGoal={handleUpdateDailyGoal}
-              onAddStudyMinutes={handleAddStudyMinutes}
-              onResetStudyMinutes={handleResetStudyMinutes}
-              user={user}
-              authLoading={authLoading || redirectLoading}
-              syncing={syncing}
-              dailyMinutesLog={dailyMinutesLog}
-              streak={streak}
-              redirectError={redirectError}
-              redirectSuggestedAction={redirectSuggestedAction}
-              redirectErrorGuide={redirectErrorGuide}
-              interviewHistory={interviewHistory}
-              onOpenExamConfidenceModal={() => setShowExamConfidenceModal(true)}
-              onMarkCard={handleMarkCard}
-            />
-          )}
-
-          {activeTab === "professor" && (
-            <InteractiveProfessor
-              user={user}
-              onAddMinutes={handleAddStudyMinutes}
-              aiModelMode={aiModelMode}
-              quizHistory={quizHistory}
-              studyHistory={studyHistory}
+      {/* Main Centered Study Stage (5-Tab Architecture) */}
+      <main
+        ref={mainRef}
+        className="flex-1 p-3.5 sm:p-6 pb-24 md:pb-[max(2.5rem,env(safe-area-inset-bottom))] min-h-0 overflow-y-auto touch-scroll"
+      >
+        <div className="max-w-7xl mx-auto">
+          {primaryTab === "today" && (
+            <TodayPathView
+              profile={learningProfile}
               readinessReport={readinessReport}
-              drillIntent={professorDrillIntent}
-              onConsumeDrillIntent={() => setProfessorDrillIntent(null)}
-              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
-              onNavigateToTab={setActiveTab}
-            />
-          )}
-
-          {activeTab === "flashcards" && (
-            <FlashcardDeck
+              domains={domainsData}
               flashcards={allFlashcards}
-              domains={domainsData}
               studyHistory={studyHistory}
-              quizHistory={quizHistory}
+              todayStudyMinutes={todayStudyMinutes}
+              dailyStudyGoal={dailyStudyGoal}
+              streak={streak}
+              onCompletePlacement={handleCompletePlacement}
+              onDismissOnboarding={handleDismissOnboarding}
+              onToggleDailyStep={handleToggleDailyStep}
+              onLaunchDailyStep={handleLaunchDailyStep}
               onMarkCard={handleMarkCard}
-              onResetStudyHistory={handleResetStudyHistory}
-              initialDomainId={selectedDomainForFlashcards}
-              readinessReport={readinessReport}
-              onLaunchProfessorDrill={launchProfessorDrill}
-              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
-            />
-          )}
-
-          {activeTab === "question-bank" && (
-            <AIQuestionBankView
-              onRecordQuizResult={handleRecordQuizResult}
               onAddStudyMinutes={handleAddStudyMinutes}
-            />
-          )}
-
-          {activeTab === "simulator" && (
-            <TrickQuestionSimulator
-              questions={trickQuestions}
-              quizHistory={quizHistory}
-              onRecordResult={handleRecordQuizResult}
-              onResetQuiz={handleResetQuiz}
-              savedState={trickSimulatorState}
-              onSaveState={setTrickSimulatorState}
-              onLaunchProfessorDrill={launchProfessorDrill}
-            />
-          )}
-
-          {activeTab === "vault" && (
-            <TheDistractorVault
-              vaultItems={distractorVault}
-              user={user}
-              certTrack={activeCertTrack}
-              savedState={vaultState}
-              onSaveState={setVaultState}
-              onLaunchProfessorDrill={launchProfessorDrill}
-            />
-          )}
-
-          {activeTab === "slots" && (
-            <NewAgeSlotMachine />
-          )}
-
-          {activeTab === "blueprint-lesson" && (
-            <BlueprintLessonView
-              onAddMinutes={handleAddStudyMinutes}
               onNavigateToTab={handleTabChange}
-              readinessReport={readinessReport}
+              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
               onLaunchProfessorDrill={launchProfessorDrill}
-              initialChapterId={blueprintTargetChapterId}
+              onRecordPlacementAnswer={handleRecordPlacementAnswer}
+            />
+          )}
+
+          {primaryTab === "learn" && (
+            <LearnHubWorkspace
+              subTab={learnSubTab}
+              onChangeSubTab={setLearnSubTab}
+              user={user}
+              activeCertTrack={activeCertTrack}
+              readinessReport={readinessReport}
+              blueprintTargetChapterId={blueprintTargetChapterId}
+              architectureTargetScenarioId={architectureTargetScenarioId}
+              vaultState={vaultState}
+              onSaveVaultState={setVaultState}
+              onAddStudyMinutes={(mins) => {
+                handleAddStudyMinutes(mins);
+                if (learnSubTab === "blueprint") {
+                  handleMarkDailyStepComplete("step-blueprint-lesson");
+                }
+              }}
+              onNavigateToTab={handleTabChange}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              onOpenBlueprintChapter={openBlueprintChapter}
               onOpenArchitectureScenario={openArchitectureScenario}
             />
           )}
 
-          {activeTab === "visual-architecture" && (
-            <VisualArchitectureLearning
+          {primaryTab === "practice" && (
+            <PracticeHubWorkspace
+              subTab={practiceSubTab}
+              onChangeSubTab={setPracticeSubTab}
+              arcadeMode={arcadeMode}
+              onChangeArcadeMode={setArcadeMode}
+              dueCount={dueReviewCount}
               user={user}
-              certTrack={activeCertTrack}
-              initialScenarioId={architectureTargetScenarioId}
-              onOpenBlueprintChapter={openBlueprintChapter}
-              onLaunchProfessorDrill={launchProfessorDrill}
-              onNavigateToTab={handleTabChange}
-            />
-          )}
-
-          {activeTab === "lightning-rush" && (
-            <LightningRushArena />
-          )}
-
-          {activeTab === "matching" && (
-            <ScenarioMatcher />
-          )}
-
-          {activeTab === "interview" && (
-            <TechnicalInterviewSimulator
               aiModelMode={aiModelMode}
-              user={user}
-              flashcards={allFlashcards}
-              questions={trickQuestions}
+              allFlashcards={allFlashcards}
               studyHistory={studyHistory}
               quizHistory={quizHistory}
+              selectedDomainForFlashcards={selectedDomainForFlashcards}
+              readinessReport={readinessReport}
               readinessScore={readinessScore}
+              trickSimulatorState={trickSimulatorState}
               honeState={honeState}
+              onSaveTrickState={setTrickSimulatorState}
               onSaveHoneState={setHoneState}
-              onLaunchProfessorDrill={launchProfessorDrill}
+              onMarkCard={handleMarkCard}
+              onResetStudyHistory={handleResetStudyHistory}
+              onRecordQuizResult={handleRecordQuizResult}
+              onResetQuiz={handleResetQuiz}
+              onAddStudyMinutes={handleAddStudyMinutes}
+              onCompleteDailyStep={handleMarkDailyStepComplete}
               onNavigateToTab={handleTabChange}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
             />
           )}
 
-          {activeTab === "agents" && (
-            <AgentSwarmHub user={user} aiModelMode={aiModelMode} />
-          )}
-
-          {activeTab === "backup" && (
-            <StorageHub 
+          {primaryTab === "tutor" && (
+            <TutorHubWorkspace
+              subTab={tutorSubTab}
+              onChangeSubTab={setTutorSubTab}
+              user={user}
+              aiModelMode={aiModelMode}
               studyHistory={studyHistory}
               quizHistory={quizHistory}
-              onImportProgress={handleImportProgress}
-              onClearAll={handleClearAllProgress}
+              readinessReport={readinessReport}
+              professorDrillIntent={professorDrillIntent}
+              onConsumeDrillIntent={() => setProfessorDrillIntent(null)}
+              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
+              onNavigateToTab={handleTabChange}
+              onAddStudyMinutes={handleAddStudyMinutes}
+              onOpenAudioTour={() => setIsTourModalOpen(true)}
+              onOpenAudioDrawer={() => setIsDrawerOpen(true)}
             />
           )}
 
-          {activeTab === "algorand" && (
-            <AlgorandPortal
+          {primaryTab === "progress" && (
+            <ProgressHubWorkspace
+              subTab={progressSubTab}
+              onChangeSubTab={setProgressSubTab}
+              learningProfile={learningProfile}
+              onCompletePlacement={handleCompletePlacement}
+              onRecordPlacementAnswer={handleRecordPlacementAnswer}
+              domains={domainsData}
+              flashcards={allFlashcards}
+              studyHistory={studyHistory}
+              quizHistory={quizHistory}
+              dailyStudyGoal={dailyStudyGoal}
+              todayStudyMinutes={todayStudyMinutes}
+              totalStudyMinutes={totalStudyMinutes}
+              dailyMinutesLog={dailyMinutesLog}
+              streak={streak}
               user={user}
+              authLoading={authLoading || redirectLoading}
+              syncing={syncing}
+              redirectError={redirectError}
+              redirectSuggestedAction={redirectSuggestedAction}
+              redirectErrorGuide={redirectErrorGuide}
+              interviewHistory={interviewHistory}
+              darkMode={darkMode}
+              onToggleDarkMode={() => {
+                triggerHaptic("light");
+                setDarkMode(!darkMode);
+              }}
+              hapticsOn={hapticsOn}
+              onToggleHaptics={() => {
+                const next = !hapticsOn;
+                setHapticsEnabled(next);
+                setHapticsOn(next);
+                if (next) triggerHaptic("success");
+              }}
+              aiModelMode={aiModelMode}
+              onChangeAiModelMode={setAiModelMode}
+              activeCertTrack={activeCertTrack}
+              onChangeCertTrack={handleChangeCertTrack}
+              onUpdateDailyGoal={handleUpdateDailyGoal}
+              onAddStudyMinutes={handleAddStudyMinutes}
+              onResetStudyMinutes={handleResetStudyMinutes}
+              onNavigateToTab={handleTabChange}
+              onSelectDomainForFlashcards={handleSelectDomainForFlashcards}
+              onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
+              readinessReport={readinessReport}
+              onLaunchProfessorDrill={launchProfessorDrill}
+              onMarkCard={handleMarkCard}
+              onImportProgress={handleImportProgress}
+              onClearAllProgress={handleClearAllProgress}
               onAlgorandLogin={handleAlgorandLogin}
               onAlgorandLogout={handleAlgorandLogout}
-              currentStreak={streak}
+              onDownloadOfflineCompanion={handleDownloadOfflineCompanion}
+              onOpenDeployGuide={() => setShowDeployGuide(true)}
             />
           )}
-
-          </div>
-        </main>
-      </div>
-      
-      {/* Apple iOS-Style Frosted Bottom Tab Bar */}
-      <nav 
-        aria-label="Primary mobile navigation"
-        className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)] shrink-0 grid grid-cols-5 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
-      >
-        <button 
-          data-tour-target="dashboard"
-          onClick={() => handleTabChange("dashboard")}
-          aria-current={activeTab === "dashboard" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
-            activeTab === "dashboard" 
-              ? "text-amber-600 dark:text-amber-400" 
-              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-          title="Today"
-        >
-          <span className={`px-3 py-0.5 rounded-full transition-colors flex items-center justify-center ${activeTab === "dashboard" ? "bg-amber-500/15" : ""}`}>
-            <Layers className="w-5 h-5 shrink-0" />
-          </span>
-          <span className="text-[11px] font-medium mt-0.5 leading-none truncate max-w-full">Today</span>
-        </button>
-        
-        <button 
-          onClick={() => handleTabChange("flashcards")}
-          aria-current={activeTab === "flashcards" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
-            activeTab === "flashcards" 
-              ? "text-amber-600 dark:text-amber-400" 
-              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-          title="Flashcards"
-        >
-          <span className={`px-3 py-0.5 rounded-full transition-colors flex items-center justify-center ${activeTab === "flashcards" ? "bg-amber-500/15" : ""}`}>
-            <BookOpen className="w-5 h-5 shrink-0" />
-          </span>
-          <span className="text-[11px] font-medium mt-0.5 leading-none truncate max-w-full">Cards</span>
-        </button>
-
-        <button 
-          data-tour-target="simulator"
-          onClick={() => handleTabChange("simulator")}
-          aria-current={activeTab === "simulator" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
-            activeTab === "simulator" 
-              ? "text-amber-600 dark:text-amber-400" 
-              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-          title="Exam Simulator"
-        >
-          <span className={`px-3 py-0.5 rounded-full transition-colors flex items-center justify-center ${activeTab === "simulator" ? "bg-amber-500/15" : ""}`}>
-            <AlertTriangle className="w-5 h-5 shrink-0" />
-          </span>
-          <span className="text-[11px] font-medium mt-0.5 leading-none truncate max-w-full">Exam</span>
-        </button>
-
-        <button 
-          data-tour-target="professor"
-          onClick={() => handleTabChange("professor")}
-          aria-current={activeTab === "professor" ? "page" : undefined}
-          className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
-            activeTab === "professor" 
-              ? "text-amber-600 dark:text-amber-400" 
-              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-          title="AI Tutor"
-        >
-          <span className={`px-3 py-0.5 rounded-full transition-colors flex items-center justify-center ${activeTab === "professor" ? "bg-amber-500/15" : ""}`}>
-            <Bot className="w-5 h-5 shrink-0" />
-          </span>
-          <span className="text-[11px] font-medium mt-0.5 leading-none truncate max-w-full">Tutor</span>
-        </button>
-
-        <button 
-          onClick={() => {
-            triggerHaptic("light");
-            setShowMobileMoreMenu(!showMobileMoreMenu);
-          }}
-          aria-expanded={showMobileMoreMenu}
-          className={`flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
-            ["question-bank", "matching", "slots", "lightning-rush", "blueprint-lesson", "visual-architecture", "interview", "agents", "vault", "backup", "algorand"].includes(activeTab) || showMobileMoreMenu
-              ? "text-amber-600 dark:text-amber-400" 
-              : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-          }`}
-          title="Menu & Tools"
-        >
-          <span className={`px-3 py-0.5 rounded-full transition-colors flex items-center justify-center ${["question-bank", "matching", "slots", "lightning-rush", "blueprint-lesson", "visual-architecture", "interview", "agents", "vault", "backup", "algorand"].includes(activeTab) || showMobileMoreMenu ? "bg-amber-500/15" : ""}`}>
-            <MoreHorizontal className="w-5 h-5 shrink-0" />
-          </span>
-          <span className="text-[11px] font-medium mt-0.5 leading-none truncate max-w-full">More</span>
-        </button>
-      </nav>
-
-      {/* Apple-HIG Grouped iOS Bottom Sheet Overlay */}
-      {showMobileMoreMenu && (
-        <div
-          onClick={() => setShowMobileMoreMenu(false)}
-          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-md md:hidden flex flex-col justify-end animate-fade-in pt-[env(safe-area-inset-top)]"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="animate-sheet-up bg-slate-100/98 dark:bg-slate-950/98 backdrop-blur-2xl border-t border-slate-200/60 dark:border-slate-800 rounded-t-3xl px-4 pt-3 space-y-5 max-h-[86dvh] overflow-y-auto touch-scroll shadow-2xl pb-[max(1.75rem,env(safe-area-inset-bottom))]"
-          >
-            {/* Drag handle + clean title */}
-            <div className="space-y-2.5 sticky top-0 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md pt-0.5 pb-2 z-10 -mx-4 px-4 border-b border-slate-200/70 dark:border-slate-800/80">
-              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <img src="/apple-touch-icon.png" alt="CloudMaster" className="w-7 h-7 rounded-xl object-cover border border-slate-200 dark:border-slate-800 shrink-0" />
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">
-                      Explore & Settings
-                    </h3>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                      {streak}d streak · {readinessScore}% ready
-                    </div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowMobileMoreMenu(false)}
-                  className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white bg-slate-200/70 dark:bg-slate-800 rounded-full shrink-0 cursor-pointer"
-                  aria-label="Close menu"
-                >
-                  <X className="w-4 h-4 shrink-0" />
-                </button>
-              </div>
-            </div>
-
-            {/* Quick 2x2 Control Grid */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                onClick={() => {
-                  triggerHaptic("light");
-                  setShowMobileMoreMenu(false);
-                  setIsDrawerOpen(true);
-                }}
-                className="min-h-[52px] p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 flex items-center gap-3 text-left cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Headphones className="w-4 h-4 shrink-0" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">Audio Studio</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                    {cacheStats.count} cached
-                  </div>
-                </div>
-              </button>
-
-              <button
-                onClick={() => {
-                  triggerHaptic("light");
-                  setDarkMode(!darkMode);
-                }}
-                className="min-h-[52px] p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 flex items-center gap-3 text-left cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl bg-indigo-500/12 text-indigo-500 flex items-center justify-center shrink-0">
-                  {darkMode ? <Sun className="w-4 h-4 shrink-0 text-amber-500" /> : <Moon className="w-4 h-4 shrink-0" />}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">Appearance</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {darkMode ? "Dark Mode" : "Light Mode"}
-                  </div>
-                </div>
-              </button>
-
-              <button
-                onClick={() => {
-                  const next = !hapticsOn;
-                  setHapticsEnabled(next);
-                  setHapticsOn(next);
-                  if (next) triggerHaptic("success");
-                }}
-                className="min-h-[52px] p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 flex items-center gap-3 text-left cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
-                  {hapticsOn ? <Volume2 className="w-4 h-4 shrink-0" /> : <VolumeX className="w-4 h-4 shrink-0 text-slate-400" />}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">Haptics</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {hapticsOn ? "Enabled" : "Muted"}
-                  </div>
-                </div>
-              </button>
-
-              <button
-                onClick={() => {
-                  triggerHaptic("light");
-                  setAiModelMode(aiModelMode === "fast" ? "expert" : "fast");
-                }}
-                className="min-h-[52px] p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 flex items-center gap-3 text-left cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-[#FF9900] flex items-center justify-center shrink-0">
-                  {aiModelMode === "expert" ? <Sparkles className="w-4 h-4 shrink-0" /> : <Zap className="w-4 h-4 shrink-0" />}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">AI Tutor</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate capitalize">
-                    {aiModelMode} Mode
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            {/* Section 1: Learn & Architecture */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-2">
-                Learn & Architecture
-              </div>
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/70 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-                {[
-                  { id: "question-bank", title: `AI-Reviewed Question Bank (${activeCertTrack})`, sub: "CLF-C02 & SAA-C03 · 6 AWS Pillars · PostgreSQL", icon: ShieldCheck, iconColor: "text-emerald-500", iconBg: "bg-emerald-500/12" },
-                  { id: "blueprint-lesson", title: "AWS CLF-C02 Blueprint Lesson", sub: "6-chapter interactive & audio masterclass", icon: Building2, iconColor: "text-[#FF9900]", iconBg: "bg-amber-500/12" },
-                  { id: "visual-architecture", title: "Visual Architecture Studio", sub: "3-Tier VPC, Serverless & CDN topologies", icon: Layers, iconColor: "text-indigo-500", iconBg: "bg-indigo-500/12" },
-                  { id: "vault", title: "The Distractor Vault", sub: "Compare commonly confused AWS services", icon: HelpCircle, iconColor: "text-sky-500", iconBg: "bg-sky-500/12" },
-                ].map((item) => {
-                  const IconComp = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleTabChange(item.id)}
-                      className={`w-full min-h-[56px] px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                        active ? "bg-amber-500/10" : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={`w-9 h-9 rounded-xl ${item.iconBg} flex items-center justify-center shrink-0`}>
-                          <IconComp className={`w-5 h-5 shrink-0 ${item.iconColor}`} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className={`text-xs font-bold truncate ${active ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-white"}`}>
-                            {item.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {item.sub}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Section 2: Arcade & Drills */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-2">
-                Arcade & Drills
-              </div>
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/70 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-                {[
-                  { id: "lightning-rush", title: "Lightning Blitz & Loot", sub: "60s speed trivia sprint & mystery crates", icon: Sparkles, iconColor: "text-amber-500", iconBg: "bg-amber-500/12" },
-                  { id: "slots", title: "New Age Slot Machine", sub: "Match AWS synergies & Socratic jackpots", icon: Crown, iconColor: "text-amber-500", iconBg: "bg-amber-500/15" },
-                  { id: "matching", title: "Scenario Matcher Game", sub: "Match real-world use cases to services", icon: Zap, iconColor: "text-[#FF9900]", iconBg: "bg-orange-500/12" },
-                ].map((item) => {
-                  const IconComp = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleTabChange(item.id)}
-                      className={`w-full min-h-[56px] px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                        active ? "bg-amber-500/10" : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={`w-9 h-9 rounded-xl ${item.iconBg} flex items-center justify-center shrink-0`}>
-                          <IconComp className={`w-5 h-5 shrink-0 ${item.iconColor}`} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className={`text-xs font-bold truncate ${active ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-white"}`}>
-                            {item.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {item.sub}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Section 3: Career, AI & Data */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-2">
-                Career, Web3 & Data
-              </div>
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/70 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-                {[
-                  { id: "interview", title: "HONE Technical Interview Prep", sub: "Architectural defense mock interviews", icon: Briefcase, iconColor: "text-amber-500", iconBg: "bg-amber-500/12" },
-                  { id: "agents", title: "AI Agent Swarm Platform", sub: "Multi-agent cloud architect council", icon: Cpu, iconColor: "text-emerald-500", iconBg: "bg-emerald-500/12" },
-                  { id: "algorand", title: "Algorand Web3 Portal", sub: "TestNet ASA credentials & AlgoKit CLI", icon: Wallet, iconColor: "text-yellow-500", iconBg: "bg-yellow-500/12" },
-                  { id: "backup", title: "Save Slots & Backups", sub: "Cloud sync, exports & offline storage", icon: Database, iconColor: "text-indigo-500", iconBg: "bg-indigo-500/12" },
-                ].map((item) => {
-                  const IconComp = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleTabChange(item.id)}
-                      className={`w-full min-h-[56px] px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                        active ? "bg-amber-500/10" : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className={`w-9 h-9 rounded-xl ${item.iconBg} flex items-center justify-center shrink-0`}>
-                          <IconComp className={`w-5 h-5 shrink-0 ${item.iconColor}`} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className={`text-xs font-bold truncate ${active ? "text-amber-600 dark:text-amber-400" : "text-slate-900 dark:text-white"}`}>
-                            {item.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {item.sub}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Account & Utilities Row */}
-            <div className="space-y-2.5">
-              <PWAInstallButton variant="card" />
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    setShowMobileMoreMenu(false);
-                    setIsTourModalOpen(true);
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Radio className="w-4 h-4 shrink-0 text-amber-500" />
-                  <span className="truncate">AI Audio Tour</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowMobileMoreMenu(false);
-                    handleDownloadOfflineCompanion();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0 text-[#FF9900]" />
-                  <span className="truncate">Export App</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowMobileMoreMenu(false);
-                    setShowQuickStartGuide(true);
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Compass className="w-4 h-4 shrink-0 text-amber-500" />
-                  <span className="truncate">Quick Guide</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowMobileMoreMenu(false);
-                    setShowDeployGuide(true);
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Rocket className="w-4 h-4 shrink-0 text-cyan-500" />
-                  <span className="truncate">Host & Deploy</span>
-                </button>
-              </div>
-
-              {user && (
-                <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl px-3.5 py-2.5">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                      {user.displayName || user.email || "Signed In"}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {syncing ? "Syncing…" : isOffline ? "Offline mode" : "Cloud synchronized"}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {!isOffline && (
-                      <button
-                        onClick={() => handleForceSync()}
-                        disabled={syncing}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? "animate-spin" : ""}`} />
-                        <span>Sync</span>
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        setShowMobileMoreMenu(false);
-                        logoutUser();
-                      }}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-600 dark:text-rose-400 cursor-pointer flex items-center gap-1"
-                    >
-                      <LogOut className="w-3.5 h-3.5 shrink-0" />
-                      <span>Sign Out</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
-      )}
+      </main>
+
+      {/* Apple iOS-Style Frosted 5-Tab Bottom Bar (Matches Desktop 1:1) */}
+      <nav
+        aria-label="Primary mobile navigation"
+        className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)] shrink-0 grid grid-cols-5 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
+      >
+        {primaryNavItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = primaryTab === item.id;
+          return (
+            <button
+              key={item.id}
+              data-tour-target={item.tourTarget}
+              onClick={() => handleTabChange(item.id)}
+              aria-current={isActive ? "page" : undefined}
+              className={`relative flex flex-col items-center justify-center min-w-0 min-h-[44px] py-0.5 transition-colors cursor-pointer ${
+                isActive
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+              }`}
+              title={item.label}
+            >
+              <span
+                className={`relative px-3 py-0.5 rounded-full transition-colors flex items-center justify-center ${
+                  isActive ? "bg-amber-500/15" : ""
+                }`}
+              >
+                <Icon className="w-5 h-5 shrink-0" />
+                {typeof item.badgeCount === "number" && item.badgeCount > 0 && (
+                  <span className="absolute -top-0.5 right-1 w-2 h-2 rounded-full bg-[#FF9900]" />
+                )}
+              </span>
+              <span className="text-[11px] font-medium mt-0.5 leading-none truncate max-w-full">
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Modal 1: 10-Minute Rapid Onboarding Walkthrough */}
       {showQuickStartGuide && (
@@ -2494,8 +1779,11 @@ export default function App() {
         report={readinessReport}
         isOpen={showExamConfidenceModal}
         onClose={() => setShowExamConfidenceModal(false)}
-        onNavigateToTab={setActiveTab}
+        onNavigateToTab={handleTabChange}
         onLaunchProfessorDrill={launchProfessorDrill}
+        dailyStudyGoal={dailyStudyGoal}
+        onUpdateDailyGoal={handleUpdateDailyGoal}
+        targetExamDate={learningProfile.targetExamDate}
       />
 
       {/* Spotlight Quick Jump (⌘K) */}
@@ -2518,6 +1806,7 @@ export default function App() {
         onClose={() => setIsTourModalOpen(false)}
         onNavigateToTab={handleTabChange}
         onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
+        onLaunchProfessorDrill={launchProfessorDrill}
       />
 
       {/* Interactive Docked Spotlight App Tour Guide */}
@@ -2527,6 +1816,7 @@ export default function App() {
       <MobileAgentBubbles
         onNavigateToTab={handleTabChange}
         onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
+        onLaunchProfessorDrill={launchProfessorDrill}
       />
 
       {/* Offline Study Mode Indicator */}

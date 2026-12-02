@@ -13,20 +13,24 @@ import {
   CheckCircle2,
   Layers,
   Users,
+  Bot,
 } from "lucide-react";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { AWS_SIX_PILLARS, WORKFORCE_AGENTS, AwsPillarId } from "../types/workforce";
+import { ProfessorDrillIntent } from "../types/studyLoop";
 import { triggerHaptic } from "../utils/haptics";
 
 interface MobileAgentBubblesProps {
   onNavigateToTab: (tabKey: string) => void;
   onOpenConfidenceHub: () => void;
+  onLaunchProfessorDrill?: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
 }
 
 export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
   onNavigateToTab,
   onOpenConfidenceHub,
+  onLaunchProfessorDrill,
 }) => {
   const {
     memory,
@@ -48,6 +52,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
 
   const { playLesson, currentLesson, isPlaying, tourState } = useAudioLesson();
   const [councilInput, setCouncilInput] = useState("");
+  const [lastCouncilQuery, setLastCouncilQuery] = useState("");
   const [lastAnswer, setLastAnswer] = useState<string | null>(null);
 
   const isMuted = memory.bubblePreferences.muted;
@@ -84,6 +89,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
     if (!councilInput.trim() || isConsulting) return;
     triggerHaptic("light");
     const q = councilInput.trim();
+    setLastCouncilQuery(q);
     setCouncilInput("");
     const res = await consultCouncil(q);
     setLastAnswer(res.councilAnswer);
@@ -170,6 +176,32 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                       <span className="truncate">{activeBubble.actionLabel}</span>
                       <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
+
+                    {onLaunchProfessorDrill && activeBubble.actionTab !== "professor" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic("light");
+                          const topic = activeBubble.headline;
+                          const prompt = `Coach me on "${activeBubble.headline}" (${activeBubble.certTrack}). Context: ${activeBubble.message} Give a quick analogy and test me with one exam checkpoint question.`;
+                          const summonAgent = activeBubble.agentId;
+                          dismissBubble();
+                          onLaunchProfessorDrill({
+                            topic,
+                            prompt,
+                            sourceTab: "global-bubble",
+                            preferredMode: "socratic",
+                            summonAgent,
+                          });
+                        }}
+                        title="Open this topic in Professor Cloud"
+                        aria-label="Ask Professor Cloud"
+                        className="min-h-[44px] px-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center gap-1.5 hover:bg-amber-100 dark:hover:bg-amber-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Bot className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">Professor</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -341,8 +373,28 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                     </button>
                   </div>
                   {lastAnswer && (
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      {lastAnswer}
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 leading-relaxed space-y-2.5">
+                      <p>{lastAnswer}</p>
+                      {onLaunchProfessorDrill && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic("light");
+                            setIsMeshSheetOpen(false);
+                            onLaunchProfessorDrill({
+                              topic: lastCouncilQuery || "AWS Council Follow-Up",
+                              prompt: `Continue this AWS ${activeCertTrack} council topic with me: "${lastCouncilQuery || "Well-Architected best practices"}". Council summary: ${lastAnswer.slice(0, 260)}. Walk me deeper Socratic-style and give me an exam check.`,
+                              sourceTab: "ai-mesh",
+                              preferredMode: "socratic",
+                            });
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Bot className="w-3.5 h-3.5" />
+                          <span>Continue in Professor Cloud</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </form>

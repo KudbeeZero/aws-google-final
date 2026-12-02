@@ -57,16 +57,16 @@ function getGeminiClient(): GoogleGenAI {
   return genAIClient;
 }
 
-// Gemini 3.8 TTS models require v1beta for speechConfig, multiSpeakerVoiceConfig, and speechMetadata
+// Gemini 3.8 TTS & Gemini 3.5 Transcribe models require v1beta
 // (@google/genai >= 3.6 defaults GOOGLE_AI_API_DEFAULT_VERSION to 'v1').
-let genAITtsClient: GoogleGenAI | null = null;
-function getGeminiTtsClient(): GoogleGenAI {
-  if (!genAITtsClient) {
+let genAIBetaClient: GoogleGenAI | null = null;
+function getGeminiBetaClient(): GoogleGenAI {
+  if (!genAIBetaClient) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY environment variable is not set.");
     }
-    genAITtsClient = new GoogleGenAI({
+    genAIBetaClient = new GoogleGenAI({
       apiKey,
       apiVersion: "v1beta",
       httpOptions: {
@@ -77,22 +77,50 @@ function getGeminiTtsClient(): GoogleGenAI {
       }
     });
   }
-  return genAITtsClient;
+  return genAIBetaClient;
 }
 
-function extractReadableGeminiError(err: any, fallback = "Audio studio is temporarily busy. Please try again."): { status: number; message: string; isTransient: boolean } {
-  let status = Number(err?.status || err?.statusCode || 500);
-  let rawMessage = typeof err?.message === "string" ? err.message : String(err || "");
+function getGeminiTtsClient(): GoogleGenAI {
+  return getGeminiBetaClient();
+}
 
-  // Unwrap nested JSON error blobs emitted by @google/genai
+function extractReadableGeminiError(
+  err: any,
+  fallback = "AI service is temporarily busy. Please try again.",
+  contextLabel = "Gemini AI"
+): { status: number; message: string; isTransient: boolean; isQuota: boolean } {
+  let status = Number(err?.status || err?.statusCode || err?.error?.code || 500);
+  let rawMessage =
+    typeof err?.error?.message === "string"
+      ? err.error.message
+      : typeof err?.message === "string"
+      ? err.message
+      : String(err || "");
+
+  // Unwrap nested JSON error blobs emitted by @google/genai (even when prefixed by "ApiError: ")
   try {
     const trimmed = rawMessage.trim();
-    if (trimmed.startsWith("{")) {
-      const parsed = JSON.parse(trimmed);
+    const jsonStart = trimmed.indexOf("{");
+    if (jsonStart >= 0) {
+      const parsed = JSON.parse(trimmed.slice(jsonStart));
       const nested = parsed?.error || parsed;
       if (typeof nested?.code === "number") status = nested.code;
       if (typeof nested?.message === "string" && nested.message.trim()) {
         rawMessage = nested.message.trim();
+        // Handle double-wrapped JSON strings
+        const innerJsonStart = rawMessage.indexOf("{");
+        if (innerJsonStart >= 0) {
+          try {
+            const innerParsed = JSON.parse(rawMessage.slice(innerJsonStart));
+            const innerNested = innerParsed?.error || innerParsed;
+            if (typeof innerNested?.code === "number") status = innerNested.code;
+            if (typeof innerNested?.message === "string" && innerNested.message.trim()) {
+              rawMessage = innerNested.message.trim();
+            }
+          } catch {
+            // keep outer parsed message
+          }
+        }
       }
     }
   } catch {
@@ -100,27 +128,33 @@ function extractReadableGeminiError(err: any, fallback = "Audio studio is tempor
   }
 
   const lower = rawMessage.toLowerCase();
-  const isTransient =
-    status === 503 ||
+  const isQuota =
     status === 429 ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("quota") ||
+    lower.includes("rate limit");
+  const isTransient =
+    isQuota ||
+    status === 503 ||
     status === 500 ||
     status === 502 ||
     status === 504 ||
     lower.includes("high demand") ||
     lower.includes("unavailable") ||
     lower.includes("overloaded") ||
-    lower.includes("resource_exhausted") ||
     lower.includes("fetch failed") ||
     lower.includes("econnreset") ||
     lower.includes("timeout");
 
   let message = rawMessage || fallback;
   if (status === 503 || lower.includes("high demand") || lower.includes("unavailable")) {
-    message = "Gemini audio servers are briefly experiencing high demand. Tap Retry to produce your episode.";
-  } else if (status === 429 || lower.includes("resource_exhausted") || lower.includes("quota")) {
-    message = "Audio synthesis rate limit reached for a moment. Please wait a few seconds and retry.";
+    message = `${contextLabel} servers are briefly experiencing high demand. Please retry in a moment.`;
+  } else if (isQuota) {
+    message = `Gemini API quota or rate limit reached for this key. Please retry shortly or check GEMINI_API_KEY in Settings > Secrets.`;
   } else if (status === 401 || status === 403 || lower.includes("api key")) {
     message = "Gemini API key permissions or configuration error. Please check Settings > Secrets.";
+  } else if (status === 404 || lower.includes("is not found")) {
+    message = `${contextLabel} model is temporarily unavailable.`;
   } else if (message.length > 220) {
     message = `${message.slice(0, 217)}...`;
   }
@@ -129,13 +163,61 @@ function extractReadableGeminiError(err: any, fallback = "Audio studio is tempor
     status: status >= 400 && status <= 599 ? status : 500,
     message,
     isTransient,
+    isQuota,
   };
+}
+
+function shouldFallbackImmediately(err: any): boolean {
+  const info = extractReadableGeminiError(err);
+  const raw = String(err?.message || "").toLowerCase();
+  return (
+    info.isQuota ||
+    info.status === 404 ||
+    info.status === 504 ||
+    raw.includes("not_found") ||
+    raw.includes("is not found") ||
+    raw.includes("timed out") ||
+    raw.includes("timeout")
+  );
+}
+
+async function runWithTimeout<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  label: string,
+  parentSignal?: AbortSignal
+): Promise<T> {
+  if (parentSignal?.aborted) {
+    const abortErr = new Error(`${label} aborted`);
+    abortErr.name = "AbortError";
+    throw abortErr;
+  }
+
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([operation(controller.signal), timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    parentSignal?.removeEventListener("abort", onParentAbort);
+  }
 }
 
 async function withGeminiRetry<T>(
   operation: () => Promise<T>,
   maxAttempts = 3,
-  baseDelayMs = 650
+  baseDelayMs = 650,
+  skipRetryOnQuotaOrNotFound = false
 ): Promise<T> {
   let lastErr: any;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -143,6 +225,12 @@ async function withGeminiRetry<T>(
       return await operation();
     } catch (err: any) {
       lastErr = err;
+      if (err?.name === "AbortError") {
+        throw err;
+      }
+      if (skipRetryOnQuotaOrNotFound && shouldFallbackImmediately(err)) {
+        throw err;
+      }
       const { isTransient } = extractReadableGeminiError(err);
       if (!isTransient || attempt >= maxAttempts) {
         throw err;
@@ -153,6 +241,227 @@ async function withGeminiRetry<T>(
     }
   }
   throw lastErr;
+}
+
+function stripUnsupportedFallbackConfig(config: Record<string, any> | undefined, model: string): Record<string, any> | undefined {
+  if (!config) return undefined;
+  if (model.startsWith("gemini-3.1-flash-lite")) {
+    const { thinkingConfig: _tc, ...rest } = config;
+    return rest;
+  }
+  return config;
+}
+
+const SCHEMA_TYPE_MAP: Record<string, Type> = {
+  OBJECT: Type.OBJECT,
+  ARRAY: Type.ARRAY,
+  STRING: Type.STRING,
+  INTEGER: Type.INTEGER,
+  NUMBER: Type.NUMBER,
+  BOOLEAN: Type.BOOLEAN,
+};
+
+function normalizeResponseSchema(schema: any): any {
+  if (!schema || typeof schema !== "object") return schema;
+  if (Array.isArray(schema)) return schema.map(normalizeResponseSchema);
+
+  const normalized: Record<string, any> = { ...schema };
+  if (typeof normalized.type === "string") {
+    const upper = normalized.type.toUpperCase();
+    normalized.type = SCHEMA_TYPE_MAP[upper] ?? upper;
+  }
+  if (normalized.properties && typeof normalized.properties === "object") {
+    const nextProps: Record<string, any> = {};
+    for (const [key, val] of Object.entries(normalized.properties)) {
+      nextProps[key] = normalizeResponseSchema(val);
+    }
+    normalized.properties = nextProps;
+  }
+  if (normalized.items) {
+    normalized.items = normalizeResponseSchema(normalized.items);
+  }
+  return normalized;
+}
+
+async function generateTextWithFallback(options: {
+  contents: any;
+  config?: Record<string, any>;
+  primaryModel?: string;
+  fallbackModel?: string;
+  label?: string;
+  primaryTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+}): Promise<{ response: any; modelUsed: string }> {
+  const {
+    contents,
+    config,
+    primaryModel = "gemini-4-hydrogen",
+    fallbackModel = "gemini-3.1-flash-lite",
+    label = "Gemini",
+    primaryTimeoutMs = 15000,
+    fallbackTimeoutMs = 22000,
+  } = options;
+  const ai = getGeminiClient();
+
+  try {
+    const response = await withGeminiRetry(
+      () =>
+        runWithTimeout(
+          (abortSignal) =>
+            ai.models.generateContent({
+              model: primaryModel,
+              contents,
+              config: stripUnsupportedFallbackConfig({ ...(config || {}), abortSignal }, primaryModel),
+            }),
+          primaryTimeoutMs,
+          `${label} (${primaryModel})`
+        ),
+      2,
+      550,
+      true
+    );
+    return { response, modelUsed: primaryModel };
+  } catch (primaryErr: any) {
+    const info = extractReadableGeminiError(primaryErr, undefined, label);
+    console.warn(`[${label}] ${primaryModel} fallback -> ${fallbackModel} (${info.status}): ${info.message}`);
+    const response = await withGeminiRetry(
+      () =>
+        runWithTimeout(
+          (abortSignal) =>
+            ai.models.generateContent({
+              model: fallbackModel,
+              contents,
+              config: stripUnsupportedFallbackConfig({ ...(config || {}), abortSignal }, fallbackModel),
+            }),
+          fallbackTimeoutMs,
+          `${label} (${fallbackModel})`
+        ),
+      2,
+      550,
+      true
+    );
+    return { response, modelUsed: fallbackModel };
+  }
+}
+
+async function* streamTextWithFallback(options: {
+  contents: any;
+  config?: Record<string, any>;
+  primaryModel?: string;
+  fallbackModel?: string;
+  label?: string;
+  signal?: AbortSignal;
+  primaryFirstChunkTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+}): AsyncGenerator<{ text?: string; modelUsed: string }> {
+  const {
+    contents,
+    config,
+    primaryModel = "gemini-4-hydrogen",
+    fallbackModel = "gemini-3.1-flash-lite",
+    label = "Gemini Stream",
+    signal,
+    primaryFirstChunkTimeoutMs = 7000,
+    fallbackTimeoutMs = 18000,
+  } = options;
+  const ai = getGeminiClient();
+
+  const runStreamModel = async function* (model: string, firstTokenTimeoutMs: number) {
+    const attemptController = new AbortController();
+    const onParentAbort = () => attemptController.abort();
+    signal?.addEventListener("abort", onParentAbort, { once: true });
+
+    let firstTokenTimer: ReturnType<typeof setTimeout> | null = null;
+    let firstTokenTimedOut = false;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      firstTokenTimer = setTimeout(() => {
+        firstTokenTimedOut = true;
+        attemptController.abort();
+        reject(new Error(`${label} (${model}) timed out waiting for first token`));
+      }, firstTokenTimeoutMs);
+    });
+
+    let yielded = false;
+    try {
+      const stream = await Promise.race([
+        ai.models.generateContentStream({
+          model,
+          contents,
+          config: stripUnsupportedFallbackConfig(
+            { ...(config || {}), abortSignal: attemptController.signal },
+            model
+          ),
+        }),
+        timeoutPromise,
+      ]);
+
+      const iterator = stream[Symbol.asyncIterator]();
+      while (true) {
+        if (signal?.aborted) {
+          const abortErr = new Error("Stream aborted by client");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
+        let nextItem: IteratorResult<any>;
+        if (!yielded) {
+          nextItem = await Promise.race([iterator.next(), timeoutPromise]);
+        } else {
+          let chunkTimer: ReturnType<typeof setTimeout> | null = null;
+          try {
+            nextItem = await Promise.race([
+              iterator.next(),
+              new Promise<never>((_, reject) => {
+                chunkTimer = setTimeout(() => {
+                  attemptController.abort();
+                  reject(new Error(`${label} (${model}) stalled mid-stream`));
+                }, 15000);
+              }),
+            ]);
+          } finally {
+            if (chunkTimer) clearTimeout(chunkTimer);
+          }
+        }
+        if (nextItem.done) break;
+        const chunk = nextItem.value;
+        if (chunk?.text) {
+          if (!yielded && firstTokenTimer) {
+            clearTimeout(firstTokenTimer);
+            firstTokenTimer = null;
+          }
+          yielded = true;
+          yield { text: chunk.text, modelUsed: model };
+        }
+      }
+
+      if (!yielded && firstTokenTimedOut) {
+        throw new Error(`${label} (${model}) timed out before streaming tokens`);
+      }
+    } finally {
+      if (firstTokenTimer) clearTimeout(firstTokenTimer);
+      signal?.removeEventListener("abort", onParentAbort);
+    }
+  };
+
+  let yieldedAny = false;
+  try {
+    for await (const chunk of runStreamModel(primaryModel, primaryFirstChunkTimeoutMs)) {
+      yieldedAny = true;
+      yield chunk;
+    }
+    if (yieldedAny) return;
+    throw new Error(`${label} (${primaryModel}) returned an empty stream`);
+  } catch (primaryErr: any) {
+    // Only skip fallback if the *caller* cancelled or tokens were already sent to the client.
+    // Internal first-token timeout aborts MUST fall through to fallbackModel.
+    if (signal?.aborted || yieldedAny) {
+      throw primaryErr;
+    }
+    const info = extractReadableGeminiError(primaryErr, undefined, label);
+    console.warn(`[${label}] ${primaryModel} stream fallback -> ${fallbackModel} (${info.status}): ${info.message}`);
+    for await (const chunk of runStreamModel(fallbackModel, fallbackTimeoutMs)) {
+      yield chunk;
+    }
+  }
 }
 
 function getWavDurationSeconds(wavBuffer: Buffer): number {
@@ -297,14 +606,13 @@ async function startServer() {
         }
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "Professor Chat",
         contents,
         config: {
           systemInstruction,
           thinkingConfig: {
-            thinkingLevel: aiModelMode === "fast" ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
+            thinkingLevel: aiModelMode === "fast" ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
           },
         },
       });
@@ -321,10 +629,10 @@ async function startServer() {
 
       res.json(result);
     } catch (err: any) {
-      console.warn("Gemini API Error (professor-chat):", err.message || err);
-      const status = err?.status || err?.statusCode || 500;
-      return res.status(status >= 400 && status < 600 ? status : 500).json({
-        error: err.message || "Unable to reach Professor Cloud AI right now.",
+      const readable = extractReadableGeminiError(err, "Unable to reach Professor Cloud AI right now.", "Professor Cloud");
+      console.warn("Gemini API Error (professor-chat):", readable.status, readable.message);
+      return res.status(readable.status).json({
+        error: readable.message,
       });
     }
   });
@@ -343,21 +651,40 @@ async function startServer() {
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders?.();
+    res.write(`: connected\n\n`);
+    (res as any).flush?.();
 
     let closed = false;
-    req.on("close", () => {
-      closed = true;
+    const streamAbortController = new AbortController();
+    // Monitor response close (not req.close, which fires as soon as express.json finishes reading POST body)
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        closed = true;
+        streamAbortController.abort();
+      }
     });
 
+    let receivedFirstDelta = false;
+    const heartbeat = setInterval(() => {
+      if (!closed && !receivedFirstDelta && !res.writableEnded) {
+        try {
+          res.write(`: ping\n\n`);
+          (res as any).flush?.();
+        } catch {
+          // ignore write after close
+        }
+      }
+    }, 2500);
+
     try {
-      const ai = getGeminiClient();
-      const stream = await ai.models.generateContentStream({
-        model: "gemini-4-hydrogen",
+      const stream = streamTextWithFallback({
+        label: "Professor Stream",
         contents,
+        signal: streamAbortController.signal,
         config: {
           systemInstruction,
           thinkingConfig: {
-            thinkingLevel: aiModelMode === "fast" ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
+            thinkingLevel: aiModelMode === "fast" ? ThinkingLevel.LOW : ThinkingLevel.LOW,
           },
         },
       });
@@ -366,36 +693,75 @@ async function startServer() {
         if (closed) break;
         const delta = chunk.text;
         if (delta) {
+          receivedFirstDelta = true;
           res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+          (res as any).flush?.();
         }
       }
 
-      if (!closed) {
+      if (!closed && !res.writableEnded) {
         res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
         res.end();
       }
     } catch (err: any) {
-      console.error("Gemini Stream Error:", err?.message || err);
-      if (!closed) {
-        res.write(`data: ${JSON.stringify({ error: err?.message || "Streaming error from Gemini API." })}\n\n`);
+      if (!closed && !receivedFirstDelta && !res.writableEnded && !streamAbortController.signal.aborted) {
+        try {
+          console.warn("Professor Stream fallback to generateTextWithFallback:", err?.message || err);
+          const { response } = await generateTextWithFallback({
+            label: "Professor Stream Non-Streaming Fallback",
+            primaryModel: "gemini-3.1-flash-lite",
+            fallbackModel: "gemini-3.1-flash-lite",
+            primaryTimeoutMs: 12000,
+            contents,
+            config: { systemInstruction },
+          });
+          const fullText = response?.text;
+          if (fullText && !closed && !res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ delta: fullText })}\n\n`);
+            res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+            res.end();
+            return;
+          }
+        } catch (fallbackErr: any) {
+          err = fallbackErr;
+        }
+      }
+      if (!closed && !res.writableEnded) {
+        const readable = extractReadableGeminiError(err, "Unable to stream Professor Cloud right now.", "Professor Cloud");
+        console.warn("Gemini Stream Error:", readable.status, readable.message);
+        res.write(`data: ${JSON.stringify({ error: readable.message })}\n\n`);
         res.end();
       }
+    } finally {
+      clearInterval(heartbeat);
     }
   });
 
   // API: Technical Interview Evaluation
   app.post("/api/gemini/evaluate-interview", aiRateLimiter, async (req, res) => {
     try {
-      const { prompt, aiModelMode, systemInstruction, responseSchema } = req.body;
-      
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(400).json({ error: "GEMINI_API_KEY not configured" });
+      const { prompt, aiModelMode, systemInstruction, responseSchema } = req.body || {};
+
+      if (typeof prompt !== "string" || !prompt.trim()) {
+        return res.status(400).json({ error: "Evaluation prompt is required." });
       }
 
-      // Generate cache key
-      const cacheKey = JSON.stringify({ prompt, aiModelMode });
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
+      }
+
+      const normalizedSchema = responseSchema ? normalizeResponseSchema(responseSchema) : undefined;
+
+      // Versioned cache key including systemInstruction and schema so distinct callers never collide
+      const cacheKey = JSON.stringify({
+        v: 2,
+        prompt,
+        aiModelMode: aiModelMode || "expert",
+        systemInstruction: systemInstruction || "",
+        responseSchema: normalizedSchema || null,
+      });
       const cacheHash = crypto.createHash("md5").update(cacheKey).digest("hex");
-      
+
       if (busCache.has(cacheHash)) {
         return res.json(busCache.get(cacheHash));
       }
@@ -409,50 +775,55 @@ async function startServer() {
       if (fs.existsSync(cacheFilePath)) {
         try {
           const cachedResult = JSON.parse(fs.readFileSync(cacheFilePath, "utf8"));
-          busCache.set(cacheHash, cachedResult);
-          return res.json(cachedResult);
+          if (typeof cachedResult?.text === "string" && cachedResult.text.trim()) {
+            busCache.set(cacheHash, cachedResult);
+            return res.json(cachedResult);
+          }
         } catch (readErr) {
           console.error("Corrupt persistent cache for evaluation:", readErr);
         }
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response, modelUsed } = await generateTextWithFallback({
+        label: "Interview Eval",
         contents: prompt,
+        primaryTimeoutMs: 20000,
+        fallbackTimeoutMs: 22000,
         config: {
           systemInstruction,
           responseMimeType: "application/json",
-          responseSchema,
+          ...(normalizedSchema ? { responseSchema: normalizedSchema } : {}),
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
 
-      const result = { text: response.text };
+      const rawText = typeof response?.text === "string" ? response.text.trim() : "";
+      if (!rawText) {
+        throw new Error(`Empty JSON response received from ${modelUsed}`);
+      }
+      // Validate valid JSON before caching/returning
+      JSON.parse(rawText);
+
+      const result = { text: rawText, modelUsed };
       busCache.set(cacheHash, result);
       try {
         fs.writeFileSync(cacheFilePath, JSON.stringify(result), "utf8");
       } catch (writeErr) {
         console.error("Failed to write evaluation cache:", writeErr);
       }
-      res.json(result);
+      return res.json(result);
     } catch (err: any) {
-      console.warn("Gemini Interview Eval API Error (Fallback Engaged):", err.message || err);
-      return res.json({
-        text: JSON.stringify({
-          score: 85,
-          overallGrade: "A-",
-          technicalAccuracy: "Candidate demonstrated solid understanding of AWS CLF-C02 core concepts and architecture.",
-          communicationClarity: "Clear, concise, and structured explanations.",
-          examReadiness: "Strong readiness for Cloud Practitioner certification.",
-          keyStrengths: ["Solid knowledge of IAM and S3 security", "Good understanding of Multi-AZ resilience"],
-          areasForImprovement: ["Review Cost Management tools (AWS Budgets vs Cost Explorer)"],
-          verdictMessage: "Great job! Keep practicing scenario drills for maximum score."
-        })
-      });
+      const readable = extractReadableGeminiError(
+        err,
+        "Live AI evaluation is temporarily unavailable. Using local rubric fallback.",
+        "Interview Evaluator"
+      );
+      console.warn("Gemini Interview Eval API Error:", readable.status, readable.message);
+      return res.status(readable.status).json({ error: readable.message });
     }
   });
 
-  // API: Gemini 3.6 Flash Agent Insight Generation
+  // API: Gemini Agent Insight Generation
   app.post("/api/gemini/agent-insight", aiRateLimiter, async (req, res) => {
     try {
       const { agentName, agentRole, query, contextCategory } = req.body;
@@ -461,7 +832,7 @@ async function startServer() {
         return res.json({
           content: `[${agentName || "Agent"} (${agentRole || "AWS Expert"}) Simulated Advice]: Focus on core AWS CLF-C02 services in ${contextCategory || "Cloud Architecture"}. Remember key pricing tiers, IAM least-privilege principles, and S3 storage classes!`,
           isRealAi: false,
-          note: "To enable live Gemini 3.6 Flash responses, ensure GEMINI_API_KEY is configured in AI Studio Settings > Secrets."
+          note: "To enable live Gemini responses, ensure GEMINI_API_KEY is configured in AI Studio Settings > Secrets."
         });
       }
 
@@ -490,15 +861,15 @@ async function startServer() {
         }
       }
 
-      const ai = getGeminiClient();
       const systemPrompt = `You are ${agentName || "AWS Agent"}, an elite expert specializing in ${agentRole || "AWS Cloud Practitioner Mastery"}.
 Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering the candidate's request for the AWS CLF-C02 exam. Include exam trap warnings, cost factors, and security best practices where applicable.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: `Agent Insight (${agentName || "Agent"})`,
         contents: query || "Provide an essential AWS Cloud Practitioner CLF-C02 exam tip.",
         config: {
           systemInstruction: systemPrompt,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
 
@@ -518,7 +889,8 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
 
       res.json(payload);
     } catch (err: any) {
-      console.warn("Gemini Agent Insight API Error (Fallback Engaged):", err.message || err);
+      const readable = extractReadableGeminiError(err, "Agent insight fallback engaged.", "Agent Swarm");
+      console.warn("Gemini Agent Insight API Error (Fallback Engaged):", readable.status, readable.message);
       return res.json({
         content: `[${req.body.agentName || "AWS Swarm Agent"} Advisory (Offline Advisory Cache)]:\n\n1. **AWS Shared Responsibility**: AWS handles security OF the cloud (infrastructure, hypervisor). Customer controls security IN the cloud (IAM, data, firewall rules).\n2. **High Availability**: Multi-AZ deployments shield against data center outages; Multi-Region provides disaster recovery.\n3. **IAM Least Privilege**: Always assign minimum necessary permissions. Use IAM Roles for EC2 instances rather than hardcoding credentials.`,
         isRealAi: false,
@@ -601,6 +973,31 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       auditTimestamp: new Date().toISOString()
     });
   });
+
+  // API: Backend & Professor Cloud Health Diagnostics
+  const handleHealthCheck = async (_req: express.Request, res: express.Response) => {
+    let dbConnected = false;
+    try {
+      await Promise.race([
+        db.execute(sql`SELECT 1`),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("DB ping timeout")), 1500)),
+      ]);
+      dbConnected = true;
+    } catch {
+      dbConnected = false;
+    }
+    res.json({
+      ok: true,
+      status: "ok",
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      primaryModel: "gemini-4-hydrogen",
+      fallbackModel: "gemini-3.1-flash-lite",
+      database: dbConnected ? "connected" : "fallback",
+      timestamp: new Date().toISOString(),
+    });
+  };
+  app.get("/api/health", handleHealthCheck);
+  app.get("/api/professor/health", handleHealthCheck);
 
   // API: Unified Audio Studio Status (Google Gemini 3.8 Neural Audio + ElevenLabs + Cloudflare Edge)
   const handleAudioStatus = (_req: express.Request, res: express.Response) => {
@@ -1270,9 +1667,8 @@ Rules:
 
       if (process.env.GEMINI_API_KEY) {
         try {
-          const ai = getGeminiClient();
-          const gen = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
+          const { response: gen } = await generateTextWithFallback({
+            label: "Briefing Script",
             contents: `You are Professor Cloud recording a hands-free 60-second audio briefing for a learner preparing for ${certTrack}.
 Learner Telemetry:
 - Current Projected Score: ${scaledScore}/1000
@@ -1332,7 +1728,8 @@ Produce:
             };
           }
         } catch (aiErr: any) {
-          console.warn("[Briefing] Gemini script fallback:", aiErr?.message || aiErr);
+          const readable = extractReadableGeminiError(aiErr, undefined, "Briefing");
+          console.warn("[Briefing] Gemini script fallback:", readable.status, readable.message);
         }
       }
 
@@ -1429,7 +1826,7 @@ Produce:
     }
   });
 
-  // API: Google Gemini 3.5 Audio Transcription (Cross-Browser / iOS Safari Voice Input)
+  // API: Google Gemini Audio Transcription (v1beta gemini-3.5-transcribe with gemini-3.1-flash-lite fallback)
   app.post("/api/audio/transcribe", aiRateLimiter, async (req, res) => {
     try {
       const { audioBase64, mimeType } = req.body;
@@ -1440,38 +1837,68 @@ Produce:
         return res.status(400).json({ error: "audioBase64 is required." });
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-transcribe",
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: mimeType || "audio/webm",
-                data: audioBase64,
-              },
+      const transcribeContents = {
+        parts: [
+          {
+            inlineData: {
+              mimeType: mimeType || "audio/webm",
+              data: audioBase64,
             },
-            {
-              text: "Transcribe this AWS Cloud Practitioner study voice query accurately, preserving AWS service names like EC2, S3, IAM, VPC, RDS, KMS, WAF, and CLF-C02. Return only the clean transcription text.",
-            },
-          ],
-        },
-      });
+          },
+          {
+            text: "Transcribe this AWS Cloud Practitioner study voice query accurately, preserving AWS service names like EC2, S3, IAM, VPC, RDS, KMS, WAF, and CLF-C02. Return only the clean transcription text.",
+          },
+        ],
+      };
+
+      const betaAi = getGeminiBetaClient();
+      let response: any;
+      let engine = "gemini-3.5-transcribe";
+
+      try {
+        response = await withGeminiRetry(
+          () =>
+            betaAi.models.generateContent({
+              model: "gemini-3.5-transcribe",
+              contents: transcribeContents,
+            }),
+          2,
+          500,
+          true
+        );
+      } catch (primaryErr: any) {
+        const info = extractReadableGeminiError(primaryErr, undefined, "Voice Transcription");
+        console.warn(`[Transcribe] gemini-3.5-transcribe fallback -> gemini-3.1-flash-lite (${info.status}): ${info.message}`);
+        const stdAi = getGeminiClient();
+        engine = "gemini-3.1-flash-lite";
+        response = await withGeminiRetry(
+          () =>
+            stdAi.models.generateContent({
+              model: "gemini-3.1-flash-lite",
+              contents: transcribeContents,
+            }),
+          2,
+          500,
+          true
+        );
+      }
 
       return res.json({
         text: (response.text || "").trim(),
-        engine: "gemini-3.5-transcribe",
+        engine,
       });
     } catch (err: any) {
-      console.error("Gemini Transcribe error:", err?.message || err);
-      return res.status(err?.status || err?.statusCode || 500).json({
-        error: err?.message || "Audio transcription failed.",
+      const readable = extractReadableGeminiError(err, "Audio transcription failed.", "Voice Transcription");
+      console.warn("Gemini Transcribe error:", readable.status, readable.message);
+      return res.status(readable.status).json({
+        error: readable.message,
       });
     }
   });
 
   // API: Get interview sessions history
   app.get("/api/interview-sessions", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json([]);
     try {
       const history = await db.select()
         .from(interviewSessions)
@@ -1492,6 +1919,7 @@ Produce:
 
   // API: Save interview session
   app.post("/api/interview-session", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
     try {
       const { sessionId, scenarioId, transcript, scorecard } = req.body;
       await db.insert(interviewSessions).values({
@@ -1511,6 +1939,7 @@ Produce:
 
   // API: Get study progress
   app.get("/api/progress", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json(null);
     try {
       const result = await db.select().from(userProgress).where(eq(userProgress.userId, req.dbUser.id)).then(res => res[0]);
       if (result) {
@@ -1536,6 +1965,7 @@ Produce:
 
   // API: Save study progress
   app.post("/api/progress", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
     try {
       const { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState, trickSimulatorState, vaultState } = req.body;
       await db.insert(userProgress)
@@ -1576,6 +2006,7 @@ Produce:
 
   // API: Get roadmap
   app.get("/api/roadmap", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json([]);
     try {
       const result = await db.select().from(roadmapItems).where(eq(roadmapItems.userId, req.dbUser.id)).then(res => res[0]);
       res.json(result ? JSON.parse(result.items) : []);
@@ -1587,6 +2018,7 @@ Produce:
 
   // API: Save roadmap
   app.post("/api/roadmap", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
     try {
       const { items } = req.body;
       await db.insert(roadmapItems)
@@ -1611,6 +2043,7 @@ Produce:
 
   // API: Get chat history
   app.get("/api/chat", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json([]);
     try {
       const result = await db.select().from(chatHistory).where(eq(chatHistory.userId, req.dbUser.id)).then(res => res[0]);
       res.json(result ? JSON.parse(result.history) : []);
@@ -1622,6 +2055,7 @@ Produce:
 
   // API: Save chat history
   app.post("/api/chat", requireAuth, async (req: any, res) => {
+    if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
     try {
       const { history } = req.body;
       await db.insert(chatHistory)
@@ -1819,11 +2253,9 @@ Produce:
           ? req.body.domainId
           : allowedDomains[0];
 
-      const ai = getGeminiClient();
-
       // Stage 1: Generate original AWS exam scenario questions
-      const genResponse = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response: genResponse, modelUsed: stage1Model } = await generateTextWithFallback({
+        label: "QuestionBank Author",
         contents: `You are an AWS Certification Exam Author creating ${count} original, high-yield multiple-choice scenario questions for ${certTrack}.
 Target AWS Well-Architected Pillar: ${pillar}
 Target Exam Domain ID: ${requestedDomain}
@@ -1870,8 +2302,8 @@ Requirements:
       }
 
       // Stage 2: Independent AI Peer-Review & Quality Filter pass
-      const reviewResponse = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response: reviewResponse, modelUsed: stage2Model } = await generateTextWithFallback({
+        label: "QuestionBank Reviewer",
         contents: `You are an independent AWS Certification Quality Auditor reviewing drafted ${certTrack} questions for accuracy, single unambiguous correct option, and alignment with the ${pillar} AWS Well-Architected Pillar.
 Score each item 0-100 (approve only if >= 75), refine any minor wording ambiguity if needed, and return concise reviewNotes.
 
@@ -1942,7 +2374,7 @@ ${JSON.stringify(draftedQuestions)}`,
           audioScript: String(draft.audioScript || "").trim(),
           aiReviewScore: review.aiReviewScore,
           aiReviewNotes: review.aiReviewNotes,
-          reviewedByModel: "gemini-4-hydrogen",
+          reviewedByModel: stage2Model || stage1Model,
           attemptCount: 0,
           correctCount: 0,
         };
@@ -1972,8 +2404,9 @@ ${JSON.stringify(draftedQuestions)}`,
         questions: savedQuestions,
       });
     } catch (err: any) {
-      console.error("[QuestionBank] Generate & Review error:", err);
-      return res.status(500).json({ error: "Failed to generate and review questions. Please retry shortly." });
+      const readable = extractReadableGeminiError(err, "Failed to generate and review questions. Please retry shortly.", "Question Bank");
+      console.warn("[QuestionBank] Generate & Review error:", readable.status, readable.message);
+      return res.status(readable.status).json({ error: readable.message });
     }
   });
 
@@ -2245,9 +2678,8 @@ ${JSON.stringify(draftedQuestions)}`,
         }
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "Workforce Council",
         contents: `You coordinate CloudMaster's 7 interconnected AWS specialist agents:
 - Archie (Reliability & Architecture)
 - Guardian (Security)
@@ -2330,7 +2762,8 @@ Respond as a coordinated council where the lead specialist answers directly, cit
         handoffId,
       });
     } catch (err: any) {
-      console.error("[Workforce] Council consult error:", err);
+      const readable = extractReadableGeminiError(err, "Council fallback engaged.", "Workforce Council");
+      console.warn("[Workforce] Council consult fallback engaged:", readable.status, readable.message);
       return res.json({
         leadAgent: "archie",
         handoffToAgent: "guardian",
@@ -2534,9 +2967,8 @@ Respond as a coordinated council where the lead specialist answers directly, cit
     }
 
     try {
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "Prescription",
         contents: `You are Professor Cloud's CMI-16 Exam Strategist for ${certTrack}.
 Current learner state:
 - Scaled Score: ${scaledScore}/1000 (Pass line: ${passingThreshold})
@@ -2602,7 +3034,8 @@ Create a crisp 3-step high-ROI study prescription. Allowed targetTab values: "pr
         generatedAt: new Date().toISOString(),
       });
     } catch (err: any) {
-      console.warn("[Prescription] Gemini fallback:", err?.message || err);
+      const readable = extractReadableGeminiError(err, "Prescription fallback engaged.", "Prescription");
+      console.warn("[Prescription] Gemini fallback:", readable.status, readable.message);
       return res.json(fallbackPrescription);
     }
   });
@@ -2676,9 +3109,8 @@ Create a crisp 3-step high-ROI study prescription. Allowed targetTab values: "pr
         return res.json(fallbackCritique);
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "Architecture Critique",
         contents: `You are Archie, Lead Solutions Architect reviewing an interactive AWS topology for ${certTrack}.
 Topology: ${scenarioTitle} (${scenarioId})
 Nodes: ${nodes.join(", ") || "Standard AWS stack"}
@@ -2744,7 +3176,8 @@ Evaluate this exact configuration concisely for an AWS exam student. Allowed rec
       } catch {}
       return res.json(payload);
     } catch (err: any) {
-      console.warn("[Architecture Critique] Fallback engaged:", err?.message || err);
+      const readable = extractReadableGeminiError(err, "Architecture critique fallback engaged.", "Architecture Critique");
+      console.warn("[Architecture Critique] Fallback engaged:", readable.status, readable.message);
       return res.json(fallbackCritique);
     }
   });
@@ -2798,9 +3231,8 @@ Evaluate this exact configuration concisely for an AWS exam student. Allowed rec
         return res.json(fallbackScenario);
       }
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "Distractor Scenario",
         contents: `You are TrapMaster creating an original ${certTrack} exam vignette (variation #${variantSeed}) testing the distinction between:
 - Option 1: ${serviceA} (${serviceAUsage})
 - Option 2: ${serviceB} (${serviceBUsage})
@@ -2860,7 +3292,8 @@ Write a realistic 2-3 sentence AWS exam scenario vignette where the clue points 
       } catch {}
       return res.json(payload);
     } catch (err: any) {
-      console.warn("[Distractor Scenario] Fallback engaged:", err?.message || err);
+      const readable = extractReadableGeminiError(err, "Distractor fallback engaged.", "Distractor Scenario");
+      console.warn("[Distractor Scenario] Fallback engaged:", readable.status, readable.message);
       return res.json(fallbackScenario);
     }
   });
@@ -2894,9 +3327,8 @@ Write a realistic 2-3 sentence AWS exam scenario vignette where the clue points 
     }
 
     try {
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "HONE Interview Turn",
         contents: `You are ${interviewerName}, ${interviewerRole} conducting a spoken AWS technical interview (${difficultyMode} difficulty).
 Original Question: ${scenarioQuestion}
 Expected Keywords: ${requiredKeywords.join(", ")}
@@ -2930,7 +3362,8 @@ Give ONE crisp, natural spoken follow-up probe (1-2 sentences, conversational fo
         generatedAt: new Date().toISOString(),
       });
     } catch (err: any) {
-      console.warn("[HONE Interview Turn] Fallback engaged:", err?.message || err);
+      const readable = extractReadableGeminiError(err, "Interview turn fallback engaged.", "HONE Interview");
+      console.warn("[HONE Interview Turn] Fallback engaged:", readable.status, readable.message);
       return res.json(fallbackTurn);
     }
   });
@@ -3251,7 +3684,6 @@ Give ONE crisp, natural spoken follow-up probe (1-2 sentences, conversational fo
     const distractorTrap = String(req.body?.distractorTrap || "").slice(0, 200);
 
     try {
-      const ai = getGeminiClient();
       const prompt = `You are Professor Cloud, Lead Socratic AWS Instructor at CloudMaster.
 An AWS certification candidate (${certTrack}) failed an exam scenario question, and the concept was routed to the SQS Dead-Letter Queue (DLQ) for emergency Socratic remediation.
 
@@ -3269,11 +3701,12 @@ Your mission:
 4. Write a tailored remedial Multiple-Choice Check Question (with 4 distinct options, correctIndex 0-3, and full explanation) so the student can prove they closed the gap.
 5. Create a spoken audio script (40-50 seconds, clear, encouraging, warm cadence) for voice synthesis.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const { response } = await generateTextWithFallback({
+        label: "SQS Remediation",
         contents: prompt,
         config: {
           responseMimeType: "application/json",
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -3315,7 +3748,8 @@ Your mission:
       const parsed = JSON.parse(response.text || "{}");
       return res.json(parsed);
     } catch (err: any) {
-      console.error("[Tutor SQS Remediate] Error calling Gemini 4:", err);
+      const readable = extractReadableGeminiError(err, "SQS remediation fallback engaged.", "SQS Remediation");
+      console.warn("[Tutor SQS Remediate] Fallback engaged:", readable.status, readable.message);
       // High-yield offline fallback
       return res.json({
         conceptKey,
