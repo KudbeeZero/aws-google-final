@@ -438,10 +438,10 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 p-1.5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
           {[
             { id: "professor" as const, label: "Professor Cloud AI", icon: Bot },
-            { id: "swarm" as const, label: "7-Agent Swarm Council", icon: Cpu },
+            { id: "swarm" as const, label: "Swarm Council", icon: Cpu },
           ].map((item) => {
             const Icon = item.icon;
             const active = subTab === item.id;
@@ -452,7 +452,7 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
                   triggerHaptic("light");
                   onChangeSubTab(item.id);
                 }}
-                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
                     : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
