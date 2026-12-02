@@ -11,6 +11,8 @@ import {
   signInAnonymously,
   createUserWithEmailAndPassword,
   sendEmailVerification,
+  linkWithCredential,
+  EmailAuthProvider,
   signInWithEmailAndPassword,
   updateProfile
 } from "firebase/auth";
@@ -273,7 +275,13 @@ export const loginWithAlgorandPera = async (walletAddress: string) => {
 // Email registration helper
 export const registerWithEmail = async (email: string, password: string) => {
   try {
-    const result = await createUserWithEmailAndPassword(auth, email, password);
+    // A guest (anonymous) session is upgraded in place so its uid, and the data synced under it, survive.
+    // linkWithCredential throws auth/email-already-in-use when the email already has an account; the
+    // caller shows "sign in instead" and the guest session stays untouched.
+    const guest = auth.currentUser;
+    const result = guest?.isAnonymous
+      ? await linkWithCredential(guest, EmailAuthProvider.credential(email, password))
+      : await createUserWithEmailAndPassword(auth, email, password);
     // firestore.rules only accept writes from verified emails (or anonymous guests), so a new
     // email account needs this link before its Firestore sync works. Postgres sync works meanwhile.
     await sendEmailVerification(result.user).catch((err) => console.warn("Verification email not sent:", err?.code || err));
