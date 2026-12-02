@@ -11,6 +11,7 @@ import { requireAuth } from "./src/middleware/auth.js";
 import { adminAuth } from "./src/lib/firebase-admin.js";
 import { renderLegalPage, LegalKind } from "./src/services/legalPages.js";
 import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } from "./src/middleware/security.js";
+import { CSP_REPORT_PATH, summariseCspReport } from "./src/middleware/csp.js";
 import { db } from "./src/db/index.js";
 import { readCachedAudio, writeCachedAudio } from "./src/services/audioStore.js";
 import { isBlobConfigured } from "./src/lib/blob.js";
@@ -592,6 +593,22 @@ async function startServer() {
     }
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
+  });
+  // CSP violation reports. Registered before the API rate limiter so a noisy page cannot use up the learner's own
+  // request allowance; it has its own small cap, a small body limit, and logs only the directive and blocked origin.
+  let cspReportsLogged = 0;
+  let cspWindowStart = Date.now();
+  app.post(CSP_REPORT_PATH, express.json({ type: ["application/csp-report", "application/json"], limit: "8kb" }), (req, res) => {
+    if (Date.now() - cspWindowStart > 60_000) {
+      cspWindowStart = Date.now();
+      cspReportsLogged = 0;
+    }
+    const summary = summariseCspReport(req.body);
+    if (summary && cspReportsLogged < 30) {
+      cspReportsLogged++;
+      console.warn(`[csp] ${summary.directive} blocked ${summary.blocked}`);
+    }
+    res.status(204).end();
   });
   app.use("/api", rateLimiter);
   app.use(express.json({ limit: "6mb" })); // Supports audio transcription blobs safely
