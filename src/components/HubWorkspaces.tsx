@@ -683,6 +683,7 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
           quizHistory={quizHistory}
           totalQuizCount={trickQuestions.length}
           engineReadiness={readinessReport.readinessScore}
+          calibrating={!readinessReport.forecastReady}
           onNavigateToTab={onNavigateToTab}
           onSelectDomainForFlashcards={onSelectDomainForFlashcards}
           dailyStudyGoal={dailyStudyGoal}

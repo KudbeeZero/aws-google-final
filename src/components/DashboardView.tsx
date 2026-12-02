@@ -51,6 +51,8 @@ interface DashboardViewProps {
   totalQuizCount: number;
   /** The readiness engine's headline percentage (readinessService). When given it replaces the local flashcard + quiz formula so the whole app shows one number. */
   engineReadiness?: number;
+  /** True while the pass forecast is still locked: the percentage is then an early read, not a forecast. */
+  calibrating?: boolean;
   onNavigateToTab: (tab: string) => void;
   onSelectDomainForFlashcards: (domainId: string) => void;
   dailyStudyGoal: number;
@@ -79,6 +81,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   quizHistory,
   totalQuizCount,
   engineReadiness,
+  calibrating,
   onNavigateToTab,
   onSelectDomainForFlashcards,
   dailyStudyGoal,
@@ -879,7 +882,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <div className="min-w-0">
               <div className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white truncate">
-                {readinessScore}% Ready
+                {readinessScore}% {calibrating ? "early read" : "Ready"}
               </div>
               <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
                 {readinessLabel}
@@ -1529,7 +1532,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {readinessScore}%
                   </span>
                   <span className="text-[11px] font-medium text-slate-400 mt-0.5">
-                    Ready
+                    {calibrating ? "Early read" : "Ready"}
                   </span>
                   <div 
                     className="absolute inset-0 rounded-full border-4 border-t-amber-500 border-r-amber-500 opacity-30"

@@ -253,7 +253,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 </>
               )}
               <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span>{progressLoading ? "—" : forecastReady ? `${passForecast.passProbability}% pass odds` : "forecast unlocks soon"}</span>
+              <span>{progressLoading ? "—" : forecastReady ? `${passForecast.passProbability}% pass odds` : `${Math.min(readinessReport.evidencePoints, FORECAST_MIN_EVIDENCE)} of ${FORECAST_MIN_EVIDENCE} answers to unlock`}</span>
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
@@ -269,7 +269,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 ? "Loading your saved progress so the forecast reflects everything you have done."
                 : forecastReady
                 ? `${passForecast.headline}. Your adaptive path adjusts automatically after every flashcard, blueprint lesson, and simulator check.`
-                : `Your pass forecast unlocks after ${answersToUnlock} more answered card${answersToUnlock === 1 ? "" : "s"} or question${answersToUnlock === 1 ? "" : "s"}, so the score you see reflects real evidence. The 60-second placement check gets you most of the way there.`}
+                : `Your pass forecast unlocks after ${answersToUnlock} more different card${answersToUnlock === 1 ? "" : "s"} or question${answersToUnlock === 1 ? "" : "s"} (repeating one you already answered does not count), so the score you see reflects real evidence. The 60-second placement check gets you most of the way there.`}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">

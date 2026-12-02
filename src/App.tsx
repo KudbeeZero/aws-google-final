@@ -33,7 +33,7 @@ const TabSkeleton = () => (
     <Skeleton className="h-40 w-full rounded-3xl" />
   </div>
 );
-import { calculateComprehensiveReadiness, ExamConfidenceReport } from "./services/readinessService";
+import { calculateComprehensiveReadiness, ExamConfidenceReport, FORECAST_MIN_EVIDENCE } from "./services/readinessService";
 import { clearLocalProgress } from "./services/progressReset";
 import {
   CUSTOM_FLASHCARDS_UPDATED_EVENT,
@@ -1294,12 +1294,22 @@ export default function App() {
                 {progressLoading ? (
                   <span className="cm-skeleton inline-block h-3 w-14 align-middle" aria-label="Loading readiness" />
                 ) : (
-                  <>
-                    {readinessScore}%{" "}
-                    <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
-                      Ready
-                    </span>
-                  </>
+                  readinessReport.forecastReady ? (
+                    <>
+                      {readinessScore}%{" "}
+                      <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                        Ready
+                      </span>
+                    </>
+                  ) : (
+                    // Below the evidence minimum a percentage would be a guess, so show unlock progress instead.
+                    <>
+                      {Math.min(readinessReport.evidencePoints, FORECAST_MIN_EVIDENCE)}/{FORECAST_MIN_EVIDENCE}{" "}
+                      <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                        to unlock
+                      </span>
+                    </>
+                  )
                 )}
               </span>
             </button>
