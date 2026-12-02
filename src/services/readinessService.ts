@@ -148,19 +148,28 @@ export const calculateComprehensiveReadiness = (
   // Retrieve stored tool activities from localStorage
   let distractorMasteredCount = 0;
   try {
-    const rawVault = localStorage.getItem("aws_distractor_vault_state_v1");
-    if (rawVault) {
-      const parsed = JSON.parse(rawVault);
-      distractorMasteredCount = Array.isArray(parsed.masteredIds) ? parsed.masteredIds.length : 0;
+    // TheDistractorVault persists per-pair records here (hydrated from Firestore on sign-in).
+    const rawProgress = localStorage.getItem("aws_distractor_progress_v1");
+    if (rawProgress) {
+      const parsed = JSON.parse(rawProgress);
+      distractorMasteredCount = Object.values(parsed || {}).filter((r: any) => r && r.mastered).length;
+    }
+    // Guest/legacy snapshot of the vault state saved by App.tsx.
+    const rawGuestVault = localStorage.getItem("aws_guest_vaultState_v1");
+    if (rawGuestVault) {
+      const parsed = JSON.parse(rawGuestVault);
+      const guestCount = Array.isArray(parsed?.masteredIds) ? parsed.masteredIds.length : 0;
+      distractorMasteredCount = Math.max(distractorMasteredCount, guestCount);
     }
   } catch {}
 
   let visualArchCount = 0;
   try {
-    const rawArch = localStorage.getItem("aws_visual_arch_completed_v1");
+    // VisualArchitectureLearning persists per-scenario records here (hydrated from Firestore on sign-in).
+    const rawArch = localStorage.getItem("aws_arch_sandbox_progress_v1");
     if (rawArch) {
       const parsed = JSON.parse(rawArch);
-      visualArchCount = Array.isArray(parsed) ? parsed.length : 0;
+      visualArchCount = Object.values(parsed || {}).filter((r: any) => r && r.challengePassed).length;
     }
   } catch {}
 
@@ -440,12 +449,25 @@ export const calculateComprehensiveReadiness = (
   if (slotJackpots >= 1 || slotHighestWin >= 2000) toolBonus += 1;
 
   // Proprietary CMI-16 Index: 45% Official Weighted Domains + 30% 6 AWS Pillars + 25% 6 Exam Skills
-  const cmi16Score = Math.min(
+  const cmi16Computed = Math.min(
     100,
     Math.max(0, Math.round(weightedDomainSum * 0.45 + avgPillarScore * 0.30 + avgSkillScore * 0.25 + toolBonus * 0.5))
   );
 
-  const readinessScore = Math.min(100, Math.max(0, Math.round(weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5)));
+  // The domain/pillar/skill sub-scores carry baseline floors, so a brand-new learner would otherwise
+  // show ~20% "ready" with zero activity. Headline scores stay at 0 until there is real evidence.
+  const hasEvidence =
+    Object.values(studyHistory).some(Boolean) ||
+    Object.keys(quizHistory).length > 0 ||
+    totalStudyMinutes > 0 ||
+    distractorMasteredCount > 0 ||
+    visualArchCount > 0 ||
+    bestScenarioStreak > 0;
+
+  const cmi16Score = hasEvidence ? cmi16Computed : 0;
+  const readinessScore = hasEvidence
+    ? Math.min(100, Math.max(0, Math.round(weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5)))
+    : 0;
 
   // Scaled Score (100 - 1000)
   const scaledScore = Math.min(1000, Math.max(100, Math.round(100 + (readinessScore / 100) * 900)));

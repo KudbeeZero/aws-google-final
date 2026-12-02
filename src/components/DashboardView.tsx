@@ -22,7 +22,7 @@ import { GoalConfettiBurst } from "./GoalConfettiBurst";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { AWS_SIX_PILLARS, WORKFORCE_AGENTS } from "../types/workforce";
-import { loginWithGoogle, loginAnonymously, logoutUser, registerWithEmail, loginWithEmail, getAuthDiagnostics, FirebaseAuthError } from "../lib/firebase";
+import { loginWithGoogle, loginAnonymously, logoutUser, registerWithEmail, loginWithEmail, getAuthDiagnostics, FirebaseAuthError, isAuthEmulator, loginWithDevAccount, DEV_ACCOUNT_EMAIL } from "../lib/firebase";
 import { DashboardAnalyticsCharts } from "./DashboardAnalyticsCharts";
 import { trickQuestions } from "../data";
 import { triggerHaptic } from "../utils/haptics";
@@ -1258,7 +1258,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             setAuthError("Please enter a valid email address.");
                           } else if (e?.code === 'auth/weak-password' || e?.message?.includes('weak-password')) {
                             setAuthError("Password is too weak. Please use at least 6 characters.");
-                          } else if (e?.code === 'auth/configuration-not-found' || e?.message?.includes('configuration-not-found')) {
+                          } else if (e?.code === 'auth/operation-not-allowed' || e?.code === 'auth/configuration-not-found' || e?.message?.includes('configuration-not-found')) {
                             setAuthError("Email/Password authentication needs to be enabled in the Firebase Console under Authentication -> Sign-in Method.");
                           } else {
                             setAuthError(e?.message || "Authentication failed. Please verify your credentials.");
@@ -1310,6 +1310,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <ExternalLink className="w-4 h-4 text-white" />
                       <span>Open in New Tab</span>
                     </a>
+                  )}
+                  {isAuthEmulator && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          setAuthError(null);
+                          await loginWithDevAccount();
+                        } catch (e: any) {
+                          console.error("Local test sign-in failed:", e);
+                          setAuthError(e?.message || "Local test sign-in failed. Is the Auth Emulator running (npm run dev:emulator)?");
+                        }
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-sm transition-all shadow-md cursor-pointer whitespace-nowrap"
+                      title={`Sign in as ${DEV_ACCOUNT_EMAIL} on the local Firebase Auth Emulator`}
+                    >
+                      <Key className="w-4 h-4 text-white" />
+                      <span>Local test account</span>
+                    </button>
                   )}
                   <button
                     onClick={async () => {

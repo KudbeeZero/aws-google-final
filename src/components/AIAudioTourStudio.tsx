@@ -925,8 +925,8 @@ export const AIAudioTourStudio: React.FC<AIAudioTourStudioProps> = ({
             value={customTopic}
             disabled={podcastLoading}
             onChange={(e) => setCustomTopic(e.target.value)}
-            placeholder="Topic (e.g., KMS vs CloudHSM, VPC Subnets, Savings Plans)..."
-            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-white/12 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#FF9900]"
+            placeholder="Topic, e.g. KMS vs CloudHSM"
+            className="flex-1 min-w-0 min-h-[48px] px-4 py-2 rounded-xl bg-slate-950 border border-white/12 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#FF9900]"
           />
           <button
             type="submit"

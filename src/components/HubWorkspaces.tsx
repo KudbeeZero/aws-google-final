@@ -14,6 +14,7 @@ import {
   Headphones,
   HelpCircle,
   Layers,
+  FlaskConical,
   Moon,
   Radio,
   Rocket,
@@ -41,6 +42,7 @@ import { FsrsRating, ProfessorDrillIntent } from "../types/studyLoop";
 import type { CertTrack } from "../types/workforce";
 import { BlueprintLessonView } from "./BlueprintLessonView";
 import { VisualArchitectureLearning } from "./VisualArchitectureLearning";
+import { SandboxLabs } from "./SandboxLabs";
 import { TheDistractorVault } from "./TheDistractorVault";
 import { FirstTimeTools } from "./FirstTimeTools";
 import { SmartReviewQueueView } from "./SmartReviewQueueView";
@@ -101,6 +103,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
   const items: Array<{ id: LearnSubTab; label: string; icon: React.ComponentType<any> }> = [
     { id: "blueprint", label: "Blueprint Masterclass", icon: Building2 },
     { id: "visual-architecture", label: "Visual Architecture", icon: Layers },
+    { id: "template-doctor", label: "Sandbox Labs", icon: FlaskConical },
     { id: "vault", label: "Distractor Vault", icon: HelpCircle },
     { id: "glossary", label: "Service Glossary", icon: BookOpen },
   ];
@@ -152,6 +155,10 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
           onLaunchProfessorDrill={onLaunchProfessorDrill}
           onNavigateToTab={onNavigateToTab}
         />
+      )}
+
+      {subTab === "template-doctor" && (
+        <SandboxLabs user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
       )}
 
       {subTab === "vault" && (
@@ -431,7 +438,7 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 p-1.5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
           {[
             { id: "professor" as const, label: "Professor Cloud AI", icon: Bot },
             { id: "swarm" as const, label: "7-Agent Swarm Council", icon: Cpu },

@@ -75,6 +75,8 @@ import {
 import {
   auth,
   loginWithGoogle,
+  loginWithDevAccount,
+  isAuthEmulator,
   loginWithAlgorandPera,
   logoutUser,
   saveProgressToCloud,
@@ -340,16 +342,6 @@ export default function App() {
           const mergedHoneState = { ...(data?.honePathwayState || {}), ...localHoneState };
           const mergedTrickState = { ...(data?.trickSimulatorState || {}), ...localTrickState };
           const mergedVaultState = { ...(data?.vaultState || {}), ...localVaultState };
-
-          // Seed default logs if both cloud and guest history are completely empty
-          if (!data && Object.keys(mergedMinutesLog).length === 0) {
-            for (let i = 6; i > 0; i--) {
-              const d = new Date();
-              d.setDate(d.getDate() - i);
-              const key = d.toISOString().split('T')[0];
-              mergedMinutesLog[key] = Math.floor(Math.random() * 25) + 15;
-            }
-          }
 
           // Update React states
           setStudyHistory(mergedHistory);
@@ -1191,12 +1183,13 @@ export default function App() {
             ) : (
               <button
                 onClick={() => {
-                  loginWithGoogle().catch((err) => {
+                  // Local development (npm run dev:emulator): no Google popup, one-tap test account.
+                  (isAuthEmulator ? loginWithDevAccount() : loginWithGoogle()).catch((err) => {
                     console.error("Sign in failed:", err);
                   });
                 }}
                 className="flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold rounded-xl hover:opacity-90 transition-all shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
-                title="Sign in with Google to sync progress across devices"
+                title={isAuthEmulator ? "Sign in with the local test account (Auth Emulator)" : "Sign in with Google to sync progress across devices"}
               >
                 <UserIcon className="w-3.5 h-3.5 shrink-0 text-[#FF9900] dark:text-slate-950" />
                 <span className="hidden xs:inline">Sign In</span>

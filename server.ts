@@ -11,6 +11,10 @@ import { requireAuth } from "./src/middleware/auth.js";
 import { adminAuth } from "./src/lib/firebase-admin.js";
 import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } from "./src/middleware/security.js";
 import { db } from "./src/db/index.js";
+import { readCachedAudio, writeCachedAudio } from "./src/services/audioStore.js";
+import { isBlobConfigured } from "./src/lib/blob.js";
+import { searchKnowledge, formatGroundingBlock, latestUserText, isVectorConfigured, type KnowledgeHit } from "./src/services/vectorMemory.js";
+import { lintCloudFormation, lintIamPolicy, runS3Lab, labAvailability, LabError, startLabReaper } from "./src/services/boxLab.js";
 import {
   users,
   userProgress,
@@ -27,6 +31,10 @@ import { eq, desc, and, gte, sql } from "drizzle-orm";
 import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
 dotenv.config();
+
+// Cheap-but-capable defaults; override in .env. ("gemini-4-hydrogen" does not exist and cost 15s per call before falling back.)
+const GEMINI_PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
 
 // Global Process Error Handlers to prevent server crashes
 process.on('uncaughtException', (err) => {
@@ -295,8 +303,8 @@ async function generateTextWithFallback(options: {
   const {
     contents,
     config,
-    primaryModel = "gemini-4-hydrogen",
-    fallbackModel = "gemini-3.1-flash-lite",
+    primaryModel = GEMINI_PRIMARY_MODEL,
+    fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini",
     primaryTimeoutMs = 15000,
     fallbackTimeoutMs = 22000,
@@ -357,8 +365,8 @@ async function* streamTextWithFallback(options: {
   const {
     contents,
     config,
-    primaryModel = "gemini-4-hydrogen",
-    fallbackModel = "gemini-3.1-flash-lite",
+    primaryModel = GEMINI_PRIMARY_MODEL,
+    fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini Stream",
     signal,
     primaryFirstChunkTimeoutMs = 7000,
@@ -556,16 +564,48 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffe
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
+
+  // Number of reverse-proxy hops in front of the app (Cloud Run = 1). 0 locally, so X-Forwarded-For is ignored.
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 0);
 
   // Global Security Hardening Middlewares
   app.use(securityHeaders);
+  // Allow the native iOS/Android shells (Capacitor) and any configured web origins to call the API.
+  const allowedOrigins = new Set(["capacitor://localhost", "ionic://localhost", "https://localhost", ...(process.env.CORS_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean)]);
+  app.use("/api", (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
   app.use("/api", rateLimiter);
   app.use(express.json({ limit: "6mb" })); // Supports audio transcription blobs safely
   app.use("/api", promptInjectionGuard);
 
   // Basic in-memory BUSCACHE layer to avoid repeating identical LLM queries
   const busCache = new Map<string, any>();
+
+  // Appends knowledge-base grounding notes to a tutor system instruction (string or absent).
+  const withGrounding = (systemInstruction: unknown, hits: KnowledgeHit[]) => {
+    const block = formatGroundingBlock(hits);
+    if (!block) return systemInstruction as any;
+    return typeof systemInstruction === "string" ? systemInstruction + block : block.trim();
+  };
+
+  // API: Knowledge base semantic search (Upstash Vector). Read-only, verified study content only.
+  app.get("/api/knowledge/search", aiRateLimiter, async (req, res) => {
+    const q = String(req.query.q || "").trim();
+    if (!q) return res.status(400).json({ error: "Query parameter q is required." });
+    if (q.length > 300) return res.status(400).json({ error: "Query is too long (max 300 characters)." });
+    const hits = await searchKnowledge(q, Math.min(8, Number(req.query.k) || 5));
+    res.json({ configured: isVectorConfigured(), results: hits });
+  });
 
   // API: Socratic Professor Chat
   app.post("/api/gemini/professor-chat", aiRateLimiter, async (req, res) => {
@@ -606,18 +646,20 @@ async function startServer() {
         }
       }
 
+      // Ground the answer in the verified knowledge base (Upstash Vector); no-op when unavailable.
+      const groundingHits = await searchKnowledge(latestUserText(contents), 4);
       const { response } = await generateTextWithFallback({
         label: "Professor Chat",
         contents,
         config: {
-          systemInstruction,
+          systemInstruction: withGrounding(systemInstruction, groundingHits),
           thinkingConfig: {
             thinkingLevel: aiModelMode === "fast" ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
           },
         },
       });
 
-      const result = { text: response.text };
+      const result = { text: response.text, sources: groundingHits.map(({ id, title, type, score }) => ({ id, title, type, score })) };
 
       // Save to caches
       busCache.set(cacheHash, result);
@@ -676,13 +718,20 @@ async function startServer() {
       }
     }, 2500);
 
+    // Retrieval is capped at 1.5 s; the heartbeat above keeps the connection alive meanwhile.
+    const groundingHits = await searchKnowledge(latestUserText(contents), 4);
+    const groundedInstruction = withGrounding(systemInstruction, groundingHits);
+    if (groundingHits.length && !closed) {
+      res.write(`data: ${JSON.stringify({ sources: groundingHits.map(({ id, title, type, score }) => ({ id, title, type, score })) })}\n\n`);
+    }
+
     try {
       const stream = streamTextWithFallback({
         label: "Professor Stream",
         contents,
         signal: streamAbortController.signal,
         config: {
-          systemInstruction,
+          systemInstruction: groundedInstruction,
           thinkingConfig: {
             thinkingLevel: aiModelMode === "fast" ? ThinkingLevel.LOW : ThinkingLevel.LOW,
           },
@@ -713,7 +762,7 @@ async function startServer() {
             fallbackModel: "gemini-3.1-flash-lite",
             primaryTimeoutMs: 12000,
             contents,
-            config: { systemInstruction },
+            config: { systemInstruction: groundedInstruction },
           });
           const fullText = response?.text;
           if (fullText && !closed && !res.writableEnded) {
@@ -900,12 +949,34 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
     }
   });
 
+  // API: Sandbox labs (Upstash Box). Signed-in users only: each run is a throwaway, network-isolated container.
+  app.get("/api/labs/status", (_req, res) => {
+    res.json(labAvailability());
+  });
+
+  const labRoute = (run: (body: any) => Promise<unknown>) => async (req: express.Request, res: express.Response) => {
+    try {
+      return res.json(await run(req.body || {}));
+    } catch (err: any) {
+      if (err instanceof LabError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      console.error("[labs] unexpected error:", err);
+      return res.status(500).json({ error: "The lab hit an unexpected error.", code: "sandbox_failed" });
+    }
+  };
+
+  app.post("/api/labs/template-doctor", requireAuth, aiRateLimiter, labRoute((b) => lintCloudFormation(b.template)));
+  app.post("/api/labs/iam-policy", requireAuth, aiRateLimiter, labRoute((b) => lintIamPolicy(b.policy)));
+  app.post("/api/labs/s3", requireAuth, aiRateLimiter, labRoute((b) => runS3Lab(b.challengeId, b.commands)));
+
   // API: Global Leaderboard (GET & POST)
   const leaderboardCacheFile = path.join(process.cwd(), ".cache", "leaderboard.json");
   let inMemoryLeaderboard: any[] = [];
   try {
     if (fs.existsSync(leaderboardCacheFile)) {
-      inMemoryLeaderboard = JSON.parse(fs.readFileSync(leaderboardCacheFile, "utf8"));
+      // Drop any emails persisted by older versions that accepted unauthenticated writes.
+      inMemoryLeaderboard = JSON.parse(fs.readFileSync(leaderboardCacheFile, "utf8")).map((item: any) => ({ ...item, email: "" }));
     }
   } catch (e) {
     inMemoryLeaderboard = [];
@@ -916,24 +987,35 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
     const cleanList = inMemoryLeaderboard
       .filter((item) => item.userId && !item.userId.startsWith("c-"))
       .sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0))
-      .slice(0, 25);
+      .slice(0, 25)
+      .map(({ email: _email, ...publicEntry }) => publicEntry); // never expose emails on a public board
     res.json(cleanList);
   });
 
-  app.post("/api/leaderboard", (req, res) => {
+  app.post("/api/leaderboard", async (req, res) => {
     try {
-      const { userId, displayName, email, photoURL, streak } = req.body;
-      if (!userId) {
-        return res.status(400).json({ error: "userId is required" });
+      // Only a signed-in user may write, and only their own entry (uid comes from the verified token).
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Unauthorized: sign in to appear on the leaderboard" });
+      }
+      let uid: string;
+      try {
+        uid = (await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1])).uid;
+      } catch {
+        return res.status(401).json({ error: "Unauthorized: invalid or expired token" });
       }
 
-      const existingIndex = inMemoryLeaderboard.findIndex((item) => item.userId === userId);
+      const { displayName, photoURL, streak } = req.body || {};
+      const safePhoto =
+        typeof photoURL === "string" && /^https:\/\//i.test(photoURL) ? photoURL.slice(0, 512) : "";
+      const existingIndex = inMemoryLeaderboard.findIndex((item) => item.userId === uid);
       const entry = {
-        userId,
-        displayName: displayName || "Cloud Learner",
-        email: email || "",
-        photoURL: photoURL || "",
-        streak: Number(streak) || 0,
+        userId: uid,
+        displayName: String(displayName || "Cloud Learner").trim().slice(0, 80) || "Cloud Learner",
+        email: "",
+        photoURL: safePhoto,
+        streak: Math.max(0, Math.min(5000, Math.round(Number(streak) || 0))),
         updatedAt: new Date().toISOString()
       };
 
@@ -941,6 +1023,11 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         inMemoryLeaderboard[existingIndex] = entry;
       } else {
         inMemoryLeaderboard.push(entry);
+        // Bound memory and disk: keep the top 5,000 streaks.
+        if (inMemoryLeaderboard.length > 5000) {
+          inMemoryLeaderboard.sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0));
+          inMemoryLeaderboard.length = 5000;
+        }
       }
 
       // Persist to disk
@@ -990,8 +1077,8 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       ok: true,
       status: "ok",
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
-      primaryModel: "gemini-4-hydrogen",
-      fallbackModel: "gemini-3.1-flash-lite",
+      primaryModel: GEMINI_PRIMARY_MODEL,
+      fallbackModel: GEMINI_FALLBACK_MODEL,
       database: dbConnected ? "connected" : "fallback",
       timestamp: new Date().toISOString(),
     });
@@ -1034,6 +1121,7 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       cliPackage: "@elevenlabs/cli",
       cachedClips,
       totalCacheBytes,
+      sharedCache: isBlobConfigured() ? "upstash-blob" : "local-disk-only",
     });
   };
 
@@ -1078,21 +1166,17 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         });
       }
 
-      const cacheDir = path.join(process.cwd(), ".cache", "tts");
-      if (!fs.existsSync(cacheDir)) {
-        fs.mkdirSync(cacheDir, { recursive: true });
-      }
-
-      // Check cache first
+      // Check the audio cache first (local disk, then the shared Upstash Blob bucket)
       const cacheKeyString = `${preferredEngine}:${voiceMeta.geminiVoice}:${voiceMeta.id}:${style || voiceMeta.style}:${trimmedText}`;
       const cacheHash = crypto.createHash("md5").update(cacheKeyString).digest("hex");
       const ext = preferredEngine === "elevenlabs" ? "mp3" : "wav";
-      const cacheFilePath = path.join(cacheDir, `${cacheHash}.${ext}`);
 
-      if (fs.existsSync(cacheFilePath)) {
+      const cachedClip = await readCachedAudio("tts", `${cacheHash}.${ext}`);
+      if (cachedClip) {
         const mimeType = preferredEngine === "elevenlabs" ? "audio/mpeg" : "audio/wav";
         setCloudflareEdgeAudioHeaders(res, mimeType, cacheHash, "HIT", preferredEngine);
-        return res.send(fs.readFileSync(cacheFilePath));
+        res.setHeader("X-Audio-Cache-Tier", cachedClip.tier);
+        return res.send(cachedClip.data);
       }
 
       let audioBuffer: Buffer | null = null;
@@ -1185,11 +1269,11 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         throw new Error("Speech synthesis temporarily unavailable with active audio engines.");
       }
 
-      try {
-        const outExt = effectiveEngine === "elevenlabs" ? "mp3" : "wav";
-        fs.writeFileSync(path.join(cacheDir, `${cacheHash}.${outExt}`), audioBuffer);
-      } catch (writeErr) {
-        console.error("Failed to save TTS cache to disk:", writeErr);
+      // Cache under the extension the next lookup will ask for. If a fallback engine produced a
+      // different format, skip caching rather than serve it under the wrong MIME type later.
+      const outExt = effectiveEngine === "elevenlabs" ? "mp3" : "wav";
+      if (outExt === ext) {
+        writeCachedAudio("tts", `${cacheHash}.${outExt}`, audioBuffer, effectiveMimeType);
       }
 
       setCloudflareEdgeAudioHeaders(res, effectiveMimeType, cacheHash, "MISS", effectiveEngine);
@@ -1273,22 +1357,19 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         });
       };
 
-      const cacheDir = path.join(process.cwd(), ".cache", "podcasts");
-      if (!fs.existsSync(cacheDir)) {
-        fs.mkdirSync(cacheDir, { recursive: true });
-      }
-
       const normalizedTopic = String(topic || title || "AWS CLF-C02 Deep Dive").trim().slice(0, 300);
       const cacheKey = crypto
         .createHash("md5")
         .update(JSON.stringify({ v: 2, topic: normalizedTopic, lengthPreset, turns: providedTurns || null }))
         .digest("hex");
-      const metaPath = path.join(cacheDir, `${cacheKey}.json`);
-      const wavPath = path.join(cacheDir, `${cacheKey}.wav`);
 
-      if (fs.existsSync(metaPath) && fs.existsSync(wavPath)) {
-        const cachedMeta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
-        const cachedWav = fs.readFileSync(wavPath);
+      // Local disk first, then the shared Upstash Blob bucket
+      const cachedMetaFile = await readCachedAudio("podcasts", `${cacheKey}.json`);
+      const cachedWavFile = cachedMetaFile ? await readCachedAudio("podcasts", `${cacheKey}.wav`) : null;
+      if (cachedMetaFile && cachedWavFile) {
+        const cachedMeta = JSON.parse(cachedMetaFile.data.toString("utf8"));
+        const cachedWav = cachedWavFile.data;
+        res.setHeader("X-Audio-Cache-Tier", cachedWavFile.tier);
         const wavBase64 = cachedWav.toString("base64");
         const durationSeconds =
           typeof cachedMeta.durationSeconds === "number" && cachedMeta.durationSeconds > 0
@@ -1369,7 +1450,7 @@ Rules:
           scriptResponse = await withGeminiRetry(
             () =>
               ai.models.generateContent({
-                model: "gemini-4-hydrogen",
+                model: GEMINI_PRIMARY_MODEL,
                 contents: scriptPrompt,
                 config: {
                   thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -1382,13 +1463,13 @@ Rules:
           );
         } catch (primaryScriptErr: any) {
           console.warn(
-            "[Podcast] gemini-4-hydrogen script unavailable, falling back to gemini-3.1-flash-lite:",
+            "[Podcast] primary script model unavailable, falling back:",
             primaryScriptErr?.message || primaryScriptErr
           );
           scriptResponse = await withGeminiRetry(
             () =>
               ai.models.generateContent({
-                model: "gemini-3.1-flash-lite",
+                model: GEMINI_FALLBACK_MODEL,
                 contents: scriptPrompt,
                 config: {
                   responseMimeType: "application/json",
@@ -1572,12 +1653,9 @@ Rules:
         engine: effectiveEngine,
       };
 
-      try {
-        fs.writeFileSync(metaPath, JSON.stringify(metaPayload), "utf8");
-        fs.writeFileSync(wavPath, wavBuffer);
-      } catch (writeErr) {
-        console.warn("Could not write podcast cache:", writeErr);
-      }
+      // Audio first, so a reader that finds the metadata always finds the audio too
+      writeCachedAudio("podcasts", `${cacheKey}.wav`, wavBuffer, "audio/wav");
+      writeCachedAudio("podcasts", `${cacheKey}.json`, Buffer.from(JSON.stringify(metaPayload), "utf8"), "application/json");
 
       res.setHeader("X-Cache", "MISS");
       res.setHeader("X-Audio-Engine", effectiveEngine);
@@ -3873,6 +3951,7 @@ export class ErrorOverlay {}
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    startLabReaper(); // removes sandbox boxes that outlived a crashed or timed-out request
   });
 }
 

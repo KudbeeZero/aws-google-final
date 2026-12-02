@@ -238,14 +238,14 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
             triggerHaptic("light");
             setIsMeshSheetOpen(true);
           }}
-          className="fixed right-3.5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 md:right-5 z-20 min-h-[44px] px-3.5 rounded-2xl bg-slate-900/92 dark:bg-slate-800/95 backdrop-blur-md text-white border border-slate-700/80 shadow-lg flex items-center gap-2 text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+          className="fixed right-3.5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 md:right-5 z-20 min-h-[44px] min-w-[44px] justify-center px-0 md:px-3.5 rounded-full md:rounded-2xl opacity-90 hover:opacity-100 bg-slate-900/92 dark:bg-slate-800/95 backdrop-blur-md text-white border border-slate-700/80 shadow-lg flex items-center gap-2 text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
           aria-label="Open Cross-Aware AI Agent Workforce"
           title="Open Cross-Aware AI Agent Workforce & 6-Pillar Mesh"
         >
           <Users className="w-4 h-4 text-[#FF9900] shrink-0" />
-          <span className="whitespace-nowrap">AI Mesh</span>
+          <span className="whitespace-nowrap hidden md:inline">AI Mesh</span>
           {activeHandoffCount > 0 && !isMuted && (
-            <span className="text-[11px] font-mono tabular-nums text-amber-400">
+            <span className="absolute -top-1 -right-1 md:static min-w-[18px] h-[18px] md:h-auto px-1 rounded-full bg-[#FF9900] md:bg-transparent text-slate-900 md:text-amber-400 flex items-center justify-center text-[11px] font-mono font-bold tabular-nums">
               {activeHandoffCount}
             </span>
           )}

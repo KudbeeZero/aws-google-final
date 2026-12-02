@@ -1,7 +1,8 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { 
-  getAuth, 
-  GoogleAuthProvider, 
+  getAuth,
+  connectAuthEmulator,
+  GoogleAuthProvider,
   signInWithPopup, 
   signInWithRedirect,
   signOut, 
@@ -46,6 +47,16 @@ import type {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
 export const auth = getAuth(app);
+
+// Local development only: route sign-in to the Firebase Auth Emulator (npm run dev:emulator), which
+// works on localhost with no Google popup and no Firebase console changes. Production builds never
+// include this because import.meta.env.DEV is false there.
+const AUTH_EMULATOR_URL: string | undefined = import.meta.env.DEV ? import.meta.env.VITE_AUTH_EMULATOR_URL : undefined;
+export const isAuthEmulator = Boolean(AUTH_EMULATOR_URL);
+if (AUTH_EMULATOR_URL) {
+  connectAuthEmulator(auth, AUTH_EMULATOR_URL, { disableWarnings: true });
+}
+
 const databaseId = (firebaseConfig as any).firestoreDatabaseId || "ai-studio-awsgoogle-604aa811-c001-435f-9b8a-79bcde52948d";
 let dbInstance: ReturnType<typeof getFirestore>;
 try {
@@ -180,7 +191,8 @@ export const loginWithGoogle = async () => {
     let errorGuide = "";
 
     if (errorCode === "auth/unauthorized-domain") {
-      suggestedAction = `Add '${hostname}' to the 'Authorized Domains' list in your Firebase Console under Authentication -> Settings.`;
+      suggestedAction = `Add '${hostname}' to the 'Authorized Domains' list in your Firebase Console under Authentication -> Settings.` +
+        (hostname === "localhost" || hostname === "127.0.0.1" ? " For local development you can skip this: run 'npm run dev:emulator' and use the Local test account button." : "");
       errorGuide = `The domain '${hostname}' is not authorized to perform Google Sign-In with your current Firebase project settings.`;
       throw new FirebaseAuthError(errorCode, error.message, suggestedAction, errorGuide);
     } else if (errorCode === "auth/popup-blocked") {
@@ -276,6 +288,23 @@ export const loginWithEmail = async (email: string, password: string) => {
   } catch (error) {
     console.error("Firebase Email login error:", error);
     throw error;
+  }
+};
+
+// One-tap local test account (Auth Emulator only). Creates the account on first use.
+export const DEV_ACCOUNT_EMAIL = "learner@cloudmaster.test";
+export const loginWithDevAccount = async () => {
+  if (!isAuthEmulator) {
+    throw new Error("The local test account only works with the Auth Emulator (npm run dev:emulator).");
+  }
+  const password = "cloudmaster-local-dev";
+  try {
+    return (await signInWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password)).user;
+  } catch (error: any) {
+    if (error?.code !== "auth/user-not-found" && error?.code !== "auth/invalid-credential") throw error;
+    const created = await createUserWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password);
+    await updateProfile(created.user, { displayName: "Local Test Learner" });
+    return created.user;
   }
 };
 
@@ -1504,11 +1533,15 @@ export const syncStreakToLeaderboard = async (
 
   // 1. Sync to backend Express API
   try {
-    await fetch("/api/leaderboard", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    // The server only accepts a verified signed-in user writing their own entry.
+    const idToken = auth.currentUser && auth.currentUser.uid === userId ? await auth.currentUser.getIdToken().catch(() => null) : null;
+    if (idToken) {
+      await fetch("/api/leaderboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify(payload)
+      });
+    }
   } catch (apiErr) {
     console.warn("Express leaderboard sync failed (non-fatal):", apiErr);
   }

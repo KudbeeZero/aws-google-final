@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.copilot-specs-cache/
+.cache/
+*-debug.log
+.kilo/
+.vscode/
