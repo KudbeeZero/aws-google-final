@@ -344,7 +344,29 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     setPlaybackRate: setGlobalRate,
     setVolume: setGlobalVolume,
   } = useAudioLesson();
-  const { dispatchStudyEvent } = useAgentWorkforce();
+  const { dispatchStudyEvent, memory: workforceMemory, setIsMeshSheetOpen } = useAgentWorkforce();
+
+  // Cross-aware context: what the other agents/modules have already learned about this student.
+  const crossAware = useMemo(() => {
+    const pillars = Object.entries(workforceMemory.pillarScores || {})
+      .filter(([, v]) => v.attempts > 0)
+      .sort((a, b) => a[1].score - b[1].score);
+    const weakestPillar = pillars[0];
+    const openHandoffs = (workforceMemory.handoffs || []).filter((h) => !h.resolved);
+    const recentMisses = (workforceMemory.recentEvents || [])
+      .filter((e) => e.outcome === "incorrect")
+      .slice(-3)
+      .map((e) => e.topic);
+    return {
+      weakConcepts: (workforceMemory.weakConcepts || []).slice(0, 5),
+      weakestPillarId: weakestPillar?.[0] as string | undefined,
+      weakestPillarScore: weakestPillar?.[1].score,
+      openHandoffs,
+      recentMisses,
+      hasSignal:
+        (workforceMemory.weakConcepts || []).length > 0 || openHandoffs.length > 0 || recentMisses.length > 0 || !!weakestPillar,
+    };
+  }, [workforceMemory]);
 
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => {
     return localStorage.getItem("aws_professor_voice_id") || globalVoiceId;
@@ -764,10 +786,25 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
         }));
 
       const adaptiveContext = `\n\nADAPTIVE STUDENT CONTEXT: Exam readiness ${learnerTelemetry.overallPct}%. Weakest domain: "${learnerTelemetry.weakestDomain.name}" (${learnerTelemetry.weakestDomain.pct}% mastery). Calibrate difficulty and highlight exam distinctions accordingly.`;
+      const crossAwareContext = crossAware.hasSignal
+        ? `\n\nCROSS-AWARE AGENT MEMORY (shared with the other study agents; use it to personalise, never recite it back verbatim): ` +
+          [
+            crossAware.weakConcepts.length ? `weak concepts: ${crossAware.weakConcepts.join("; ")}` : "",
+            crossAware.weakestPillarId ? `weakest Well-Architected pillar: ${crossAware.weakestPillarId} (${crossAware.weakestPillarScore}%)` : "",
+            crossAware.recentMisses.length ? `recent misses: ${crossAware.recentMisses.join("; ")}` : "",
+            crossAware.openHandoffs.length
+              ? `open handoffs: ${crossAware.openHandoffs.slice(0, 3).map((h) => `${h.fromAgent}->${h.toAgent}: ${h.summary}`).join(" | ")}`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(". ") +
+          "."
+        : "";
       const modeInstruction = MODE_SYSTEM_INSTRUCTIONS[effectiveMode] || MODE_SYSTEM_INSTRUCTIONS.socratic;
       const finalInstruction =
         modeInstruction +
         adaptiveContext +
+        crossAwareContext +
         (summonedAgent
           ? `\n\nSPECIAL COLLABORATION: You are collaborating with Swarm Specialist @${summonedAgent}. Channel their specialized AWS expertise directly in your response.`
           : "");
@@ -1226,6 +1263,35 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               />
             </label>
           </div>
+        </div>
+      )}
+
+      {/* CROSS-AWARE AGENT WORKFORCE CONTEXT: shared memory the tutor is using right now */}
+      {crossAware.hasSignal && (
+        <div className="bg-amber-50/70 dark:bg-amber-500/5 border-b border-amber-200/70 dark:border-amber-500/20 px-3.5 sm:px-5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs shrink-0">
+          <span className="font-semibold text-amber-800 dark:text-amber-400 whitespace-nowrap">Cross-aware tutor</span>
+          {crossAware.weakConcepts.slice(0, 2).map((c) => (
+            <button
+              key={c}
+              type="button"
+              disabled={isLoading}
+              onClick={() => handleSendMessage(`Help me fix my weak spot: ${c}. Teach it concisely, then check me with one question.`)}
+              className="min-h-[32px] max-w-[14rem] truncate px-2.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-500/30 text-slate-700 dark:text-slate-200 hover:border-[#FF9900] cursor-pointer disabled:opacity-50"
+              title={`Drill weak spot: ${c}`}
+            >
+              {c}
+            </button>
+          ))}
+          {crossAware.openHandoffs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsMeshSheetOpen(true)}
+              className="min-h-[32px] px-2.5 rounded-full bg-slate-900 dark:bg-[#FF9900] text-white dark:text-slate-950 font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {crossAware.openHandoffs.length} open handoff{crossAware.openHandoffs.length === 1 ? "" : "s"}
+            </button>
+          )}
+          <span className="text-slate-500 dark:text-slate-400 hidden sm:inline">Your other study agents' findings shape these answers.</span>
         </div>
       )}
 
