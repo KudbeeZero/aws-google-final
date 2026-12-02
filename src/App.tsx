@@ -341,16 +341,6 @@ export default function App() {
           const mergedTrickState = { ...(data?.trickSimulatorState || {}), ...localTrickState };
           const mergedVaultState = { ...(data?.vaultState || {}), ...localVaultState };
 
-          // Seed default logs if both cloud and guest history are completely empty
-          if (!data && Object.keys(mergedMinutesLog).length === 0) {
-            for (let i = 6; i > 0; i--) {
-              const d = new Date();
-              d.setDate(d.getDate() - i);
-              const key = d.toISOString().split('T')[0];
-              mergedMinutesLog[key] = Math.floor(Math.random() * 25) + 15;
-            }
-          }
-
           // Update React states
           setStudyHistory(mergedHistory);
           setQuizHistory(mergedQuiz);

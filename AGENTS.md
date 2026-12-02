@@ -95,6 +95,31 @@ The active items on our roadmap are:
     *   **Focus:** Expanded the gamification engine with comprehensive metrics tracking (accuracy %, reaction times, lifeline telemetry, win rates, rating tiers, and session histories). Enhanced in-game hints with 50:50 lifelines, time-freezes, and combo-protection shields across game modes.
 *   **Task 34: Physical Reel Spinning Upgrade & 4 Slot Game Modes (Completed)**
     *   **Focus:** Overhauled `NewAgeSlotMachine.tsx` and `slotAudio.ts` with interactive tactile chrome lever pulling, mechanical physics animations, nudge controls (Up/Down step near-miss adjustments), random Wild Lightning Strikes, and 4 dedicated game modes: Classic Neo-Slots, Chaos Overdrive Fever Mode (unlimited free credits with fever multipliers), 60-Second Timed Rush Marathon, and Architect Boss Raid PvE Battle against the 'Downtime DDoS Behemoth' and 'Bill Shock Dragon'.
+*   **Task 35: Local Laptop Migration & Environment Setup (Completed)**
+    *   **Focus:** Moved the app off Google AI Studio to a local Windows laptop. Created a gitignored `.env` (`GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `SQL_*`), restored `.env.example` to app keys only, created the local PostgreSQL 18 database `awsccp` and pushed the Drizzle schema (`npm run db:push`). Fixed the `.env` load order (`src/db/index.ts` imports `dotenv/config`; ES imports are hoisted, so the pool previously saw no `SQL_*` values and the app silently ran in fallback mode). `server.ts` reads `PORT` and allows `capacitor://` CORS origins.
+*   **Task 36: Configurable Gemini Models (Completed)**
+    *   **Focus:** Replaced the non-existent `gemini-4-hydrogen` primary model (it cost a 15 s timeout on every uncached call) with `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and `GEMINI_FALLBACK_MODEL` (default `gemini-3.1-flash-lite`). Verify model ids against the key's `models` list before changing them.
+*   **Task 37: Capacitor iOS Shell, Docker & Smoke Tests (Completed)**
+    *   **Focus:** Added Capacitor (`capacitor.config.ts`, generated `ios/`, `src/lib/apiBase.ts` routing `/api/*` to `VITE_API_BASE_URL` in the native shell), a bun-based multi-stage `Dockerfile`, and `npm run smoke` (`scripts/smoke-test.mjs`, 19 API checks incl. auth rejection, Gemini and ElevenLabs). The iOS app has **not** been built in Xcode yet.
+*   **Task 38: Mobile UI Defect Pass (Completed)**
+    *   **Focus:** Tutor now opens at the top (chat auto-scroll scrolls only the chat pane, not ancestors); the AI Mesh trigger is a compact round button on mobile; wrapped meta rows no longer leave orphan separator dots; touch-screen inputs are forced to 16px so iOS Safari does not zoom on focus.
+*   **Task 39: Exam Confidence Hub Persistence & Honest Readiness (Completed)**
+    *   **Focus:** `readinessService` now reads the localStorage keys the Distractor Vault (`aws_distractor_progress_v1`) and Visual Architecture (`aws_arch_sandbox_progress_v1`) components really write (the old keys were never written). `ExamConfidenceHub` hydrates cloud checkpoints/config on auth state (not a one-time `auth.currentUser` read), uploads guest-only checkpoints after sign-in, and never overwrites newer local config with older cloud config. Headline readiness/CMI-16 stay at 0 until the learner has real evidence (cards, quizzes, minutes or tool activity); removed the code that fabricated six days of random study minutes for new signed-in users.
+*   **Task 40: Active Recall Check Restyle (Completed)**
+    *   **Focus:** Theme-aware quiz card in `InteractiveProfessor` with larger type, coloured letter chips, correct/incorrect icons and 44px+ targets.
+*   **Task 41: Agent Swarm Hub Redesign (Completed, draft PR)**
+    *   **Focus:** Mission-control hero (status chips, KPI tiles, pillar chips), one consistent tab control, collapsing swarm console, two-column sub-tabs on mobile. View internals unchanged. The roster and workflow views below the shell still use the older square-cornered styling.
+*   **Task 42: Cross-Aware Workforce in Tutor & Professor Cloud AI (Completed)**
+    *   **Focus:** `InteractiveProfessor` now injects the shared agent-workforce memory (weak concepts, weakest Well-Architected pillar, recent misses, open handoffs) into the Gemini system prompt, and shows a "Cross-aware tutor" strip with one-tap weak-spot drills and an open-handoffs button that opens the Live Mesh sheet.
 
+---
 
+## 🧰 Operating Notes (learned the hard way)
 
+*   **One lockfile: `bun.lock`.** Cloudflare Pages installs with bun and runs a frozen install. After changing `package.json`, run `bun install --lockfile-only` and commit `bun.lock`; do not commit `package-lock.json`. Verify in a clean copy with `bun install --frozen-lockfile && bun run build`.
+*   **GitHub CLI:** `gh` is authenticated in PowerShell but not in the Bash tool. Create PRs from PowerShell and pass multi-line bodies with `--body-file` (PowerShell 5.1 mangles long inline arguments). Open PRs as drafts; never merge.
+*   **Stacked PRs:** keep each PR's base up to date. Before reporting a PR as ready, run `git fetch`, check `main` has not moved, and check `gh pr checks` (Cloudflare Pages must pass; it passes on `main`).
+*   **Local run:** `npm run dev` serves on `PORT` (default 3000). A stale dev server keeps the old `.env`; restart it after changing `.env`. `/api/health` must report `database: "connected"` and `aiConfigured: true`.
+*   **Edits to CRLF files:** several components use CRLF line endings. Prefer the Edit tool over multi-line string replacement scripts, which silently fail to match.
+*   **Verify UI changes visually:** use headless Playwright (iPhone 15 and 1440x900) and read the screenshots; do not claim a UI fix from lint alone. Dark mode and real-device checks are still outstanding.
+*   **Key hygiene:** `.env.example` must never contain real keys (`.gitignore` un-ignores it, so it is committable). Rotate any key that was ever placed there.
