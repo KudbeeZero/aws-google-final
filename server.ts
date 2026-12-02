@@ -14,6 +14,7 @@ import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } fro
 import { db } from "./src/db/index.js";
 import { readCachedAudio, writeCachedAudio } from "./src/services/audioStore.js";
 import { isBlobConfigured } from "./src/lib/blob.js";
+import { checkContents, checkSystemInstruction, checkPrompt, checkSchemaSize, cleanLabel, cleanText, withGuardrails, guardConfig, LIMITS } from "./src/services/aiGuard.js";
 import { searchKnowledge, formatGroundingBlock, latestUserText, isVectorConfigured, type KnowledgeHit } from "./src/services/vectorMemory.js";
 import { lintCloudFormation, lintIamPolicy, runS3Lab, labAvailability, LabError, startLabReaper } from "./src/services/boxLab.js";
 import {
@@ -307,13 +308,14 @@ async function generateTextWithFallback(options: {
 }): Promise<{ response: any; modelUsed: string }> {
   const {
     contents,
-    config,
+    config: rawConfig,
     primaryModel = GEMINI_PRIMARY_MODEL,
     fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini",
     primaryTimeoutMs = 15000,
     fallbackTimeoutMs = 22000,
   } = options;
+  const config = guardConfig(rawConfig);
   const ai = getGeminiClient();
 
   try {
@@ -369,7 +371,7 @@ async function* streamTextWithFallback(options: {
 }): AsyncGenerator<{ text?: string; modelUsed: string }> {
   const {
     contents,
-    config,
+    config: rawConfig,
     primaryModel = GEMINI_PRIMARY_MODEL,
     fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini Stream",
@@ -377,6 +379,7 @@ async function* streamTextWithFallback(options: {
     primaryFirstChunkTimeoutMs = 7000,
     fallbackTimeoutMs = 18000,
   } = options;
+  const config = guardConfig(rawConfig);
   const ai = getGeminiClient();
 
   const runStreamModel = async function* (model: string, firstTokenTimeoutMs: number) {
@@ -615,8 +618,14 @@ async function startServer() {
   // API: Socratic Professor Chat
   app.post("/api/gemini/professor-chat", aiRateLimiter, async (req, res) => {
     try {
-      const { contents, aiModelMode, systemInstruction } = req.body;
-      
+      const { aiModelMode } = req.body || {};
+      const checkedContents = checkContents(req.body?.contents);
+      if (!checkedContents.ok) return res.status(400).json({ error: checkedContents.error });
+      const checkedSystem = checkSystemInstruction(req.body?.systemInstruction);
+      if (!checkedSystem.ok) return res.status(400).json({ error: checkedSystem.error });
+      const contents = checkedContents.value;
+      const systemInstruction = withGuardrails(checkedSystem.value);
+
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
           text: "[Answer: A]\n\nSimulated Professor Cloud: It seems my server-side Gemini API key isn't configured in AI Studio Settings. Please configure it to unlock real AI responses. For now, here is a simulated concept check:\n\nA) Mock Correct Answer\nB) Distractor 1\nC) Distractor 2\nD) Distractor 3\n\n[Answer: A]"
@@ -686,7 +695,13 @@ async function startServer() {
 
   // API: Streaming Socratic Professor Chat (SSE)
   app.post("/api/gemini/professor-stream", aiRateLimiter, async (req, res) => {
-    const { contents, aiModelMode, systemInstruction } = req.body;
+    const { aiModelMode } = req.body || {};
+    const checkedContents = checkContents(req.body?.contents);
+    if (!checkedContents.ok) return res.status(400).json({ error: checkedContents.error });
+    const checkedSystem = checkSystemInstruction(req.body?.systemInstruction);
+    if (!checkedSystem.ok) return res.status(400).json({ error: checkedSystem.error });
+    const contents = checkedContents.value;
+    const systemInstruction = withGuardrails(checkedSystem.value);
 
     if (!process.env.GEMINI_API_KEY) {
       return res.status(400).json({
@@ -794,11 +809,14 @@ async function startServer() {
   // API: Technical Interview Evaluation
   app.post("/api/gemini/evaluate-interview", aiRateLimiter, async (req, res) => {
     try {
-      const { prompt, aiModelMode, systemInstruction, responseSchema } = req.body || {};
-
-      if (typeof prompt !== "string" || !prompt.trim()) {
-        return res.status(400).json({ error: "Evaluation prompt is required." });
-      }
+      const { aiModelMode, responseSchema } = req.body || {};
+      const checkedPrompt = checkPrompt(req.body?.prompt);
+      if (!checkedPrompt.ok) return res.status(400).json({ error: checkedPrompt.error });
+      const checkedSystem = checkSystemInstruction(req.body?.systemInstruction);
+      if (!checkedSystem.ok) return res.status(400).json({ error: checkedSystem.error });
+      if (!checkSchemaSize(responseSchema)) return res.status(400).json({ error: "Response schema is too large." });
+      const prompt = checkedPrompt.value;
+      const systemInstruction = withGuardrails(checkedSystem.value);
 
       if (!process.env.GEMINI_API_KEY) {
         return res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
@@ -880,7 +898,11 @@ async function startServer() {
   // API: Gemini Agent Insight Generation
   app.post("/api/gemini/agent-insight", aiRateLimiter, async (req, res) => {
     try {
-      const { agentName, agentRole, query, contextCategory } = req.body;
+      // Labels are interpolated into the system prompt, so they are cleaned and short; the query is bounded plain text.
+      const agentName = cleanLabel(req.body?.agentName, "AWS Agent");
+      const agentRole = cleanLabel(req.body?.agentRole, "AWS Cloud Practitioner Mastery");
+      const contextCategory = cleanLabel(req.body?.contextCategory, "Cloud Architecture");
+      const query = cleanText(req.body?.query, LIMITS.queryChars);
 
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
@@ -922,7 +944,7 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         label: `Agent Insight (${agentName || "Agent"})`,
         contents: query || "Provide an essential AWS Cloud Practitioner CLF-C02 exam tip.",
         config: {
-          systemInstruction: systemPrompt,
+          systemInstruction: withGuardrails(systemPrompt),
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });

@@ -23,6 +23,7 @@
     "metrics": "tsx scripts/metrics.ts",
     "store:shots": "node scripts/store-shots.mjs",
     "content:audit": "tsx scripts/content-audit.ts",
+    "ai:guard-test": "tsx scripts/ai-guard-test.ts",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs"
