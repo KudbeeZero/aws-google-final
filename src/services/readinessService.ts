@@ -438,7 +438,7 @@ export const calculateComprehensiveReadiness = (
 
   const completedBountiesCount = profile.swarmBounties?.filter((b) => b.isCompleted).length || 0;
   const blitzHighScore = gameMetrics?.allTimeHighScore || 0;
-  const overallGameAccuracy = gameMetrics?.overallAccuracy || 75;
+  const overallGameAccuracy = gameMetrics?.overallAccuracy || 0; // no games played means no accuracy, never an invented one
 
   let toolBonus = 0;
   if (completedBountiesCount >= 3) toolBonus += 2;

@@ -174,84 +174,113 @@ export const getXPForNextLevel = (xp: number): { currentLevelXP: number; maxLeve
   return { currentLevelXP, maxLevelXP, percentage };
 };
 
+// A new learner starts with nothing: no XP, no streak, no history. Leagues rank by XP, so any free starting
+// value would be unfair, and invented games or accuracy would feed the readiness engine with evidence nobody earned.
 export const DEFAULT_GAME_METRICS: ExtendedGameMetrics = {
-  totalGamesPlayed: 6,
-  totalQuestionsAnswered: 48,
-  totalQuestionsCorrect: 41,
-  overallAccuracy: 85,
-  allTimeHighStreak: 8,
-  allTimeHighScore: 2450,
-  fastestAnswerTimeMs: 1420,
-  avgAnswerTimeMs: 3200,
-  totalHintsUsed: 5,
-  totalLifelinesUsed: 3,
+  totalGamesPlayed: 0,
+  totalQuestionsAnswered: 0,
+  totalQuestionsCorrect: 0,
+  overallAccuracy: 0,
+  allTimeHighStreak: 0,
+  allTimeHighScore: 0,
+  fastestAnswerTimeMs: 0,
+  avgAnswerTimeMs: 0,
+  totalHintsUsed: 0,
+  totalLifelinesUsed: 0,
   freezeLifelinesCount: 2,
   fiftyFiftyCount: 3,
   agentWhisperCount: 2,
   streakShieldCount: 1,
   domainStats: {
-    "cloud-concepts": { correct: 12, total: 14, name: "Cloud Concepts (24%)" },
-    "security-compliance": { correct: 11, total: 13, name: "Security & Compliance (30%)" },
-    "cloud-technology": { correct: 10, total: 12, name: "Cloud Technology & Services (34%)" },
-    "billing-pricing": { correct: 8, total: 9, name: "Billing, Pricing & Support (12%)" }
+    "cloud-concepts": { correct: 0, total: 0, name: "Cloud Concepts (24%)" },
+    "security-compliance": { correct: 0, total: 0, name: "Security & Compliance (30%)" },
+    "cloud-technology": { correct: 0, total: 0, name: "Cloud Technology & Services (34%)" },
+    "billing-pricing": { correct: 0, total: 0, name: "Billing, Pricing & Support (12%)" }
   },
-  recentSessions: [
-    {
-      id: "sess-init-1",
-      mode: "blitz_rush",
-      title: "Blitz Rush 60s Sprint",
-      timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
-      score: 1800,
-      accuracy: 88,
-      questionsAttempted: 8,
-      questionsCorrect: 7,
-      maxStreak: 6,
-      avgResponseTimeMs: 2800,
-      hintsUsed: 1,
-      lifelinesUsed: 1,
-      xpEarned: 350
-    },
-    {
-      id: "sess-init-2",
-      mode: "trap_simulator",
-      title: "Exam Trap & Distractor Run",
-      timestamp: new Date(Date.now() - 3600000 * 5).toISOString(),
-      score: 1400,
-      accuracy: 83,
-      questionsAttempted: 6,
-      questionsCorrect: 5,
-      maxStreak: 4,
-      avgResponseTimeMs: 4100,
-      hintsUsed: 2,
-      lifelinesUsed: 1,
-      xpEarned: 250
-    }
-  ],
-  ratingTier: "Specialist"
+  recentSessions: [],
+  ratingTier: "Novice"
 };
 
 const DEFAULT_PROFILE: GamificationProfile = {
-  xp: 350,
+  xp: 0,
   level: 1,
-  streakDays: 3,
-  cratesInventory: [
-    {
-      id: "crate-starter",
-      title: "Novice Practitioner Chest",
-      rarity: "rare",
-      tier: "Tier 1",
-      source: "Welcome Pack",
-      isOpened: false
-    }
-  ],
-  unlockedBadges: ["Cloud Initiate", "First Socratic Drill"],
+  streakDays: 0,
+  cratesInventory: [],
+  unlockedBadges: ["Cloud Initiate"],
   unlockedArtifacts: [],
   xpMultiplier: 1.0,
-  totalCheckpointsAnswered: 4,
-  totalCheckpointsCorrect: 3,
+  totalCheckpointsAnswered: 0,
+  totalCheckpointsCorrect: 0,
   completedBountyIds: [],
   swarmBounties: DEFAULT_SWARM_BOUNTIES,
   gameMetrics: DEFAULT_GAME_METRICS
+};
+
+/** A fresh copy every time, so earning XP can never modify the shared default. */
+export const freshGamificationProfile = (): GamificationProfile => JSON.parse(JSON.stringify(DEFAULT_PROFILE));
+
+// Earlier builds seeded every new profile with invented activity. These are those exact seeded amounts.
+const SEEDED = {
+  xp: 350, checkpoints: 4, checkpointsCorrect: 3, games: 6, answered: 48, correct: 41, streak: 8, score: 2450,
+  fastest: 1420, hints: 5, lifelines: 3,
+  domains: { "cloud-concepts": [12, 14], "security-compliance": [11, 13], "cloud-technology": [10, 12], "billing-pricing": [8, 9] } as Record<string, [number, number]>,
+};
+const isSeedSession = (s: { id?: string }) => typeof s?.id === "string" && s.id.startsWith("sess-init-");
+
+/**
+ * Removes the old invented starting data from a stored profile. An untouched seeded profile becomes a fresh one
+ * (0 XP). A learner with any real activity keeps every XP point and chest; only the invented statistics are
+ * subtracted. Safe to run repeatedly: once the seeded sessions are gone it changes nothing.
+ */
+export const stripSeededDefaults = (profile: any): any => {
+  const metrics = profile?.gameMetrics;
+  const sessions: any[] = Array.isArray(metrics?.recentSessions) ? metrics.recentSessions : [];
+  if (!sessions.some(isSeedSession)) return profile;
+  const real = sessions.filter((s) => !isSeedSession(s));
+  const untouched =
+    real.length === 0 &&
+    profile.xp === SEEDED.xp &&
+    profile.totalCheckpointsAnswered === SEEDED.checkpoints &&
+    (profile.completedBountyIds || []).length === 0;
+  if (untouched) return { ...freshGamificationProfile(), swarmBounties: profile.swarmBounties || DEFAULT_SWARM_BOUNTIES };
+
+  const less = (value: unknown, seeded: number) => Math.max(0, (Number(value) || 0) - seeded);
+  const answered = less(metrics.totalQuestionsAnswered, SEEDED.answered);
+  const correct = Math.min(answered, less(metrics.totalQuestionsCorrect, SEEDED.correct));
+  const best = (key: string) => real.reduce((m, s) => Math.max(m, Number(s?.[key]) || 0), 0);
+  const times = real.map((s) => Number(s?.avgResponseTimeMs) || 0).filter((n) => n > 0);
+  const domainStats = JSON.parse(JSON.stringify(metrics.domainStats || {}));
+  for (const [key, [c, n]] of Object.entries(SEEDED.domains)) {
+    if (domainStats[key]) {
+      domainStats[key].total = less(domainStats[key].total, n);
+      domainStats[key].correct = Math.min(domainStats[key].total, less(domainStats[key].correct, c));
+    }
+  }
+  const games = less(metrics.totalGamesPlayed, SEEDED.games);
+  const overallAccuracy = answered > 0 ? Math.round((correct / answered) * 100) : 0;
+  const highStreak = metrics.allTimeHighStreak === SEEDED.streak ? best("maxStreak") : metrics.allTimeHighStreak || 0;
+  const checkpoints = less(profile.totalCheckpointsAnswered, SEEDED.checkpoints);
+  return {
+    ...profile,
+    totalCheckpointsAnswered: checkpoints,
+    totalCheckpointsCorrect: Math.min(checkpoints, less(profile.totalCheckpointsCorrect, SEEDED.checkpointsCorrect)),
+    unlockedBadges: checkpoints === 0 ? (profile.unlockedBadges || []).filter((b: string) => b !== "First Socratic Drill") : profile.unlockedBadges,
+    gameMetrics: {
+      ...metrics,
+      totalGamesPlayed: games,
+      totalQuestionsAnswered: answered,
+      totalQuestionsCorrect: correct,
+      overallAccuracy,
+      allTimeHighStreak: highStreak,
+      allTimeHighScore: metrics.allTimeHighScore === SEEDED.score ? best("score") : metrics.allTimeHighScore || 0,
+      fastestAnswerTimeMs: metrics.fastestAnswerTimeMs === SEEDED.fastest ? (times.length ? Math.min(...times) : 0) : metrics.fastestAnswerTimeMs || 0,
+      totalHintsUsed: less(metrics.totalHintsUsed, SEEDED.hints),
+      totalLifelinesUsed: less(metrics.totalLifelinesUsed, SEEDED.lifelines),
+      domainStats,
+      recentSessions: real,
+      ratingTier: calculateRatingTier(overallAccuracy, games, highStreak),
+    },
+  };
 };
 
 // Event emitter subscribers
@@ -278,17 +307,20 @@ const notifyListeners = (profile: GamificationProfile) => {
 export const getGamificationProfile = (): GamificationProfile => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PROFILE;
-    const parsed = JSON.parse(raw);
+    if (!raw) return freshGamificationProfile();
+    const stored = JSON.parse(raw);
+    const parsed = stripSeededDefaults(stored);
+    if (parsed !== stored) localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+    const base = freshGamificationProfile();
     return {
-      ...DEFAULT_PROFILE,
+      ...base,
       ...parsed,
-      swarmBounties: parsed.swarmBounties && parsed.swarmBounties.length > 0 ? parsed.swarmBounties : DEFAULT_SWARM_BOUNTIES,
-      gameMetrics: parsed.gameMetrics ? { ...DEFAULT_GAME_METRICS, ...parsed.gameMetrics } : DEFAULT_GAME_METRICS,
-      level: calculateLevel(parsed.xp || DEFAULT_PROFILE.xp)
+      swarmBounties: parsed.swarmBounties && parsed.swarmBounties.length > 0 ? parsed.swarmBounties : base.swarmBounties,
+      gameMetrics: parsed.gameMetrics ? { ...base.gameMetrics, ...parsed.gameMetrics } : base.gameMetrics,
+      level: calculateLevel(parsed.xp || 0)
     };
   } catch {
-    return DEFAULT_PROFILE;
+    return freshGamificationProfile();
   }
 };
 
@@ -489,7 +521,7 @@ export const recordGameSessionMetric = (
   sessionData: Omit<GameSessionMetric, "id" | "timestamp">
 ): { updatedMetrics: ExtendedGameMetrics; profile: GamificationProfile } => {
   const profile = getGamificationProfile();
-  const metrics: ExtendedGameMetrics = profile.gameMetrics || { ...DEFAULT_GAME_METRICS };
+  const metrics: ExtendedGameMetrics = profile.gameMetrics || freshGamificationProfile().gameMetrics!;
 
   const session: GameSessionMetric = {
     ...sessionData,
@@ -545,7 +577,7 @@ export const consumeLifeline = (
   type: "freeze" | "fiftyFifty" | "agentWhisper" | "streakShield"
 ): { success: boolean; remaining: number } => {
   const profile = getGamificationProfile();
-  const metrics = profile.gameMetrics || { ...DEFAULT_GAME_METRICS };
+  const metrics = profile.gameMetrics || freshGamificationProfile().gameMetrics!;
 
   let currentCount = 0;
   if (type === "freeze") currentCount = metrics.freezeLifelinesCount || 0;
@@ -575,7 +607,7 @@ export const replenishLifelines = (
   count: number = 1
 ): number => {
   const profile = getGamificationProfile();
-  const metrics = profile.gameMetrics || { ...DEFAULT_GAME_METRICS };
+  const metrics = profile.gameMetrics || freshGamificationProfile().gameMetrics!;
 
   if (type === "freeze") metrics.freezeLifelinesCount = (metrics.freezeLifelinesCount || 0) + count;
   else if (type === "fiftyFifty") metrics.fiftyFiftyCount = (metrics.fiftyFiftyCount || 0) + count;

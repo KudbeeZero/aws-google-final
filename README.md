@@ -96,6 +96,7 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run check` | Lint, every offline self-test, content audit and production build; run before pushing |
 | `npm run cards:test` | Offline self-test (23 checks) of custom flashcard ownership |
 | `node tests/smoke/signout.mjs` | Browser test of sign-out (needs `npm run dev:emulator` running; set `BASE_URL`) |
+| `npm run test` | Unit tests (vitest) in `tests/unit` |
 | `npm run content:audit` | Validate all study content (`-- --write` regenerates `docs/content-review.md`; `-- --self-test` proves the audit catches defects) |
 | `npm run metrics [days]` | Anonymous D1/D7 retention and funnel from the `app_events` table |
 | `npm run db:generate` | Generate SQL migrations in `drizzle/` from `src/db/schema.ts` |
