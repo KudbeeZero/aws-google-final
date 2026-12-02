@@ -126,11 +126,11 @@ export const PlacementOnboardingCard: React.FC<PlacementOnboardingCardProps> = (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-7 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 font-semibold">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-amber-600 dark:text-amber-400 font-semibold">
               <Compass className="w-4 h-4 shrink-0" />
               <span>60-Second Skill Placement</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-slate-500 dark:text-slate-400 font-normal">
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="w-full sm:w-auto text-slate-500 dark:text-slate-400 font-normal">
                 Calibrates Pass Forecast & Daily Path
               </span>
             </div>

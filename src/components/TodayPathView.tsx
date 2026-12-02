@@ -157,20 +157,20 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               <span className={`font-bold ${statusToneClass}`}>{passForecast.statusText}</span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span>{profile.certTrack} Pass Forecast</span>
               {passForecast.daysUntilExam !== null && (
                 <>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-[#FF9900]" />
                     {passForecast.daysUntilExam}d to exam
                   </span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span>{passForecast.passProbability}% pass odds</span>
             </div>
 

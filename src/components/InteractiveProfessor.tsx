@@ -330,6 +330,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const {
     playLesson,
@@ -646,7 +647,9 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   };
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Scroll only the chat pane. scrollIntoView also scrolls ancestors, which pushed the whole Tutor header off-screen on open.
+    const pane = chatScrollRef.current;
+    if (pane) pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
   }, [messages.length, isLoading]);
 
   const parseProfessorMessage = (text: string) => {
@@ -1447,7 +1450,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
       )}
 
       {/* CONVERSATION STREAM */}
-      <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 space-y-5 bg-slate-50/70 dark:bg-slate-950 touch-scroll">
+      <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 space-y-5 bg-slate-50/70 dark:bg-slate-950 touch-scroll">
         {messages.map((msg) => (
           <div
             key={msg.id}
