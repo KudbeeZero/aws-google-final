@@ -33,6 +33,7 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 | `ELEVENLABS_API_KEY` (or `ELEVEN_LABS_API_KEY`) | ElevenLabs narration |
 | `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` | PostgreSQL connection used by the app |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Used only by drizzle-kit (`npm run db:push`) |
+| `UPSTASH_BLOB_TOKEN` | Upstash Blob bucket token (server-side only; `src/lib/blob.ts`) |
 | `PORT` | Server port (hosts set this automatically) |
 | `CORS_ORIGINS` | Extra web origins allowed to call `/api` (native shells are always allowed) |
 | `VITE_API_BASE_URL` | Backend URL for the native iOS build |
