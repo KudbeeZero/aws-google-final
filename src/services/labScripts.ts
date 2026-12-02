@@ -1,0 +1,102 @@
+// Scripts written into a lab Box next to the learner's input. Kept in the repo (not the snapshot)
+// so grading logic can change without rebuilding the snapshot.
+
+/**
+ * IAM policy linter. parliament's CLI refuses to run when stdin is not a TTY, so call its Python API.
+ * Prints one line: "@@RESULT@@" + JSON array of findings.
+ */
+export const IAM_LINT_RUNNER_PY = String.raw`
+import json, warnings
+warnings.filterwarnings("ignore")
+from parliament import analyze_policy_string, enhance_finding
+
+policy = analyze_policy_string(open("policy.json").read(), include_community_auditors=True)
+out = []
+for f in policy.findings:
+    try:
+        f = enhance_finding(f)
+    except Exception:
+        # community-auditor issues have no entry in parliament's built-in config
+        f.title, f.severity, f.description = f.issue.replace("_", " ").capitalize(), "MEDIUM", ""
+    out.append({"issue": f.issue, "title": getattr(f, "title", ""), "severity": getattr(f, "severity", ""),
+                "description": getattr(f, "description", ""), "detail": f.detail, "location": f.location})
+print("@@RESULT@@" + json.dumps(out, default=str))
+`;
+
+/**
+ * S3 lab runner. Reads lab.json ({ commands, checks }), starts a local moto S3 server, runs each
+ * command WITHOUT a shell (shlex + argv), then grades the bucket state with boto3.
+ * Prints one line: "@@RESULT@@" + JSON { steps, checks }.
+ */
+export const S3_LAB_RUNNER_PY = String.raw`
+import json, os, shlex, socket, subprocess, time
+
+ENDPOINT = "http://127.0.0.1:5000"
+env = dict(os.environ, AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing",
+           AWS_DEFAULT_REGION="us-east-1", AWS_PAGER="", AWS_EC2_METADATA_DISABLED="true")
+lab = json.load(open("lab.json"))
+
+srv = subprocess.Popen(["moto_server", "-p", "5000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(150):
+    try:
+        socket.create_connection(("127.0.0.1", 5000), 0.2).close()
+        break
+    except OSError:
+        time.sleep(0.1)
+
+BLOCKED_FLAGS = ("--endpoint-url", "--profile", "--debug")
+steps = []
+for line in lab["commands"]:
+    try:
+        argv = shlex.split(line)
+    except ValueError as e:
+        steps.append({"command": line, "ok": False, "output": "Could not parse this line: %s" % e})
+        continue
+    if len(argv) < 3 or argv[0] != "aws" or argv[1] not in ("s3", "s3api"):
+        steps.append({"command": line, "ok": False, "output": "Only 'aws s3 ...' and 'aws s3api ...' commands run in this lab."})
+        continue
+    if any(a.split("=")[0] in BLOCKED_FLAGS for a in argv):
+        steps.append({"command": line, "ok": False, "output": "That flag is managed by the lab."})
+        continue
+    try:
+        p = subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, text=True, timeout=20, env=env)
+        out = (p.stdout + p.stderr).strip()
+        steps.append({"command": line, "ok": p.returncode == 0, "output": out[-1500:]})
+    except subprocess.TimeoutExpired:
+        steps.append({"command": line, "ok": False, "output": "Command timed out."})
+
+import boto3
+s3 = boto3.client("s3", endpoint_url=ENDPOINT, region_name="us-east-1",
+                  aws_access_key_id="testing", aws_secret_access_key="testing")
+
+def check(c):
+    t, b = c["type"], c.get("bucket")
+    try:
+        if t == "bucket_exists":
+            s3.head_bucket(Bucket=b)
+            return True
+        if t == "versioning":
+            return s3.get_bucket_versioning(Bucket=b).get("Status") == "Enabled"
+        if t == "object_exists":
+            s3.head_object(Bucket=b, Key=c["key"])
+            return True
+        if t == "public_access_block":
+            cfg = s3.get_public_access_block(Bucket=b)["PublicAccessBlockConfiguration"]
+            return all(cfg.get(k) for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"))
+        if t == "kms_encryption":
+            rules = s3.get_bucket_encryption(Bucket=b)["ServerSideEncryptionConfiguration"]["Rules"]
+            return any(r["ApplyServerSideEncryptionByDefault"]["SSEAlgorithm"] == "aws:kms" for r in rules)
+        if t == "tag":
+            tags = {x["Key"]: x["Value"] for x in s3.get_bucket_tagging(Bucket=b)["TagSet"]}
+            return tags.get(c["key"]) == c["value"]
+        if t == "lifecycle_expiration":
+            rules = s3.get_bucket_lifecycle_configuration(Bucket=b)["Rules"]
+            return any(r.get("Status") == "Enabled" and r.get("Expiration", {}).get("Days") == c["days"] for r in rules)
+    except Exception:
+        return False
+    return False
+
+checks = [{"id": c["id"], "passed": check(c)} for c in lab["checks"]]
+srv.terminate()
+print("@@RESULT@@" + json.dumps({"steps": steps, "checks": checks}))
+`;
