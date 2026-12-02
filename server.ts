@@ -562,6 +562,9 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  // Number of reverse-proxy hops in front of the app (Cloud Run = 1). 0 locally, so X-Forwarded-For is ignored.
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 0);
+
   // Global Security Hardening Middlewares
   app.use(securityHeaders);
   // Allow the native iOS/Android shells (Capacitor) and any configured web origins to call the API.
@@ -922,7 +925,8 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
   let inMemoryLeaderboard: any[] = [];
   try {
     if (fs.existsSync(leaderboardCacheFile)) {
-      inMemoryLeaderboard = JSON.parse(fs.readFileSync(leaderboardCacheFile, "utf8"));
+      // Drop any emails persisted by older versions that accepted unauthenticated writes.
+      inMemoryLeaderboard = JSON.parse(fs.readFileSync(leaderboardCacheFile, "utf8")).map((item: any) => ({ ...item, email: "" }));
     }
   } catch (e) {
     inMemoryLeaderboard = [];
@@ -933,24 +937,35 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
     const cleanList = inMemoryLeaderboard
       .filter((item) => item.userId && !item.userId.startsWith("c-"))
       .sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0))
-      .slice(0, 25);
+      .slice(0, 25)
+      .map(({ email: _email, ...publicEntry }) => publicEntry); // never expose emails on a public board
     res.json(cleanList);
   });
 
-  app.post("/api/leaderboard", (req, res) => {
+  app.post("/api/leaderboard", async (req, res) => {
     try {
-      const { userId, displayName, email, photoURL, streak } = req.body;
-      if (!userId) {
-        return res.status(400).json({ error: "userId is required" });
+      // Only a signed-in user may write, and only their own entry (uid comes from the verified token).
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Unauthorized: sign in to appear on the leaderboard" });
+      }
+      let uid: string;
+      try {
+        uid = (await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1])).uid;
+      } catch {
+        return res.status(401).json({ error: "Unauthorized: invalid or expired token" });
       }
 
-      const existingIndex = inMemoryLeaderboard.findIndex((item) => item.userId === userId);
+      const { displayName, photoURL, streak } = req.body || {};
+      const safePhoto =
+        typeof photoURL === "string" && /^https:\/\//i.test(photoURL) ? photoURL.slice(0, 512) : "";
+      const existingIndex = inMemoryLeaderboard.findIndex((item) => item.userId === uid);
       const entry = {
-        userId,
-        displayName: displayName || "Cloud Learner",
-        email: email || "",
-        photoURL: photoURL || "",
-        streak: Number(streak) || 0,
+        userId: uid,
+        displayName: String(displayName || "Cloud Learner").trim().slice(0, 80) || "Cloud Learner",
+        email: "",
+        photoURL: safePhoto,
+        streak: Math.max(0, Math.min(5000, Math.round(Number(streak) || 0))),
         updatedAt: new Date().toISOString()
       };
 
@@ -958,6 +973,11 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         inMemoryLeaderboard[existingIndex] = entry;
       } else {
         inMemoryLeaderboard.push(entry);
+        // Bound memory and disk: keep the top 5,000 streaks.
+        if (inMemoryLeaderboard.length > 5000) {
+          inMemoryLeaderboard.sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0));
+          inMemoryLeaderboard.length = 5000;
+        }
       }
 
       // Persist to disk

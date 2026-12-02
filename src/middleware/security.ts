@@ -10,11 +10,23 @@ const aiRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const AI_RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 const MAX_AI_REQUESTS_PER_WINDOW = 20; // 20 requests per minute per IP
 
+// Drop expired buckets so the maps cannot grow without bound.
+const sweepRateLimitMaps = () => {
+  const now = Date.now();
+  for (const map of [rateLimitMap, aiRateLimitMap]) {
+    for (const [key, record] of map) {
+      if (now > record.resetTime) map.delete(key);
+    }
+  }
+};
+setInterval(sweepRateLimitMaps, 60 * 1000).unref();
+
 /**
  * Express Security Middleware for Rate Limiting
  */
 export const rateLimiter = (req: Request, res: Response, next: NextFunction) => {
-  const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown-ip';
+  // req.ip honours Express "trust proxy" (set in server.ts); never key on a client-supplied X-Forwarded-For.
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown-ip';
   const now = Date.now();
 
   const record = rateLimitMap.get(clientIp);
@@ -44,7 +56,8 @@ export const rateLimiter = (req: Request, res: Response, next: NextFunction) => 
  * Express Security Middleware for AI & Text-to-Speech Rate Limiting
  */
 export const aiRateLimiter = (req: Request, res: Response, next: NextFunction) => {
-  const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown-ip';
+  // req.ip honours Express "trust proxy" (set in server.ts); never key on a client-supplied X-Forwarded-For.
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown-ip';
   const now = Date.now();
 
   const record = aiRateLimitMap.get(clientIp);
