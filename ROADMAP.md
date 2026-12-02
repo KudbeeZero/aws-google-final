@@ -124,7 +124,7 @@ Migrating off Google AI Studio to a local Windows laptop, then shipping to the A
 | :---: | :--- | :--- |
 | B1 | Dockerfile and `.dockerignore` for Cloud Run | ✅ Added (not yet built; Docker not installed locally) |
 | B2 | CORS allowance for native shells (`capacitor://localhost`, plus `CORS_ORIGINS`) | ✅ Done |
-| B3 | Audit `/api/*` routes: about 31 of 45 lack `requireAuth`; add auth and per-user quotas on Gemini/ElevenLabs routes | ⏳ Pending |
+| B3 | **Security (highest priority):** `/api/sqs/purge`, `/redrive-dlq` and `/send` are unauthenticated; audit all `/api/*` routes (about 31 of 45 lack `requireAuth`); add auth and per-user quotas on Gemini/ElevenLabs routes | ⏳ Pending |
 | B4 | Move `.cache` leaderboard and audio persistence to the database or Cloud Storage (Cloud Run disk is ephemeral); `.cache/` is now gitignored | ⏳ Pending |
 | B5 | Production Postgres on Cloud SQL (SSL, dedicated user, migration step; there is no `drizzle/` migrations folder yet) | ⏳ Pending |
 | B6 | Deploy backend to Google Cloud Run; deploy `firestore.rules`; add production domain to Firebase Authorized Domains | ⏳ Pending (needs GCP project) |
@@ -168,3 +168,21 @@ Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
 | D12 | **Apple rating risk: simulated gambling.** `NewAgeSlotMachine`, loot crates and boss raids may force a 17+ age rating or draw review scrutiny (guidelines 5.3 and 1.4), which hurts a study-app audience. Decide whether to keep them, soften them (no slot-reel or "gamble" language), or ship them only in the web build | Avoids a rejection or a bad age rating late in submission | ⚠️ Needs decision |
 | D13 | **Analytics and crash reporting** (privacy-respecting) to see where learners drop off | Data to prioritise everything above | 💡 Proposed |
 | D14 | **Monetisation plan**: free tier plus Pro (full exam simulator, unlimited AI tutor) using StoreKit or RevenueCat; note Apple requires in-app purchase for digital content | Needed to cover Gemini, ElevenLabs and hosting costs at scale | 💡 Proposed |
+
+---
+
+## 🧭 Next Steps, in Order (updated 2026-12-01)
+
+Draft PR: https://github.com/KudbeeZero/aws-google-final/pull/1 (branch `feat/local-migration-ios-shell`, not merged).
+
+| Order | Step | Roadmap items | Needs user? | Status |
+| :---: | :--- | :--- | :---: | :--- |
+| 1 | **Security hardening:** require auth on the SQS routes; audit the other unprotected routes; per-user quotas on Gemini and ElevenLabs routes; check the prompt-injection guard (an obvious attack returned HTTP 200); rotate the exposed keys | B3, A7 | Key rotation only | ⏳ Next |
+| 2 | **Prove it locally:** add `localhost` to Firebase Authorized Domains; browser click-through of the UI; dedicated Postgres user; wire the Inception and Grok fallback chain | A8, A9, D1 | Firebase console | ⏳ Pending |
+| 3 | **Deploy backend:** GCP project with Cloud Run and Cloud SQL; move `.cache` data to the database or Cloud Storage; SSL and migrations; deploy `firestore.rules` | B4, B5, B6 | GCP project | ⏳ Pending |
+| 4 | **Apple blockers:** enroll in the Apple Developer Program and confirm the bundle ID; Sign in with Apple; in-app account deletion; privacy policy and terms; decide D12 (slot machine and loot crates vs a 17+ age rating); native features; icon, splash and screenshots | C2 to C7, D12 | Enrollment, D12 decision | ⏳ Pending |
+| 5 | **Ship:** cloud Mac build and signing, TestFlight, App Store submission | C8 | Apple account | ⏳ Pending |
+
+Then the improvement ideas in Phase D, starting with D2 (real exam simulator), D3 (spaced repetition), D4 (adaptive weak-area targeting) and D5 (question quality checks).
+
+**Verified so far:** lint and build pass; `npm run smoke` 19/19; local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2` and xAI keys all work. **Not yet verified:** Firebase sign-in, the iOS app in Xcode, the Docker image, and UI click-through.
