@@ -237,7 +237,7 @@ const DEFAULT_PROFILE: GamificationProfile = {
   cratesInventory: [
     {
       id: "crate-starter",
-      title: "Novice Practitioner Crate",
+      title: "Novice Practitioner Chest",
       rarity: "rare",
       tier: "Tier 1",
       source: "Welcome Pack",
@@ -322,7 +322,7 @@ export const addXP = (amount: number, source: string): { newXP: number; newLevel
   if (leveledUp) {
     bonusCrate = {
       id: `crate-lvl-${newLevel}-${Date.now()}`,
-      title: `Level ${newLevel} Mastery Crate`,
+      title: `Level ${newLevel} Mastery Chest`,
       rarity: newLevel >= 5 ? "legendary" : newLevel >= 3 ? "epic" : "rare",
       tier: `Level ${newLevel} Reward`,
       source: `Ranked up to Level ${newLevel}`,
@@ -352,13 +352,46 @@ export const awardLootCrate = (rarity: LootRarity, title: string, source: string
   return newCrate;
 };
 
-// Generates high-yield rewards based on crate rarity
+
+// One fixed reward per chest rarity (no random draw), so contents can be shown before opening.
+const REWARD_POOL: Record<LootRarity, LootItem[]> = {
+  common: [
+    { id: "item-xp-100", name: "+100 Exam XP Surge", rarity: "common", type: "xp_boost", description: "Instantly adds 100 XP to your Cloud Practitioner rank.", icon: "⚡", value: 100, obtainedAt: new Date().toISOString() },
+    { id: "item-tip-s3", name: "S3 Lifecycle Cheat Card", rarity: "common", type: "cheat_sheet", description: "Quick reference card: Standard -> IA (30 days) -> Glacier (90 days) -> Deep Archive (180 days).", icon: "📦", obtainedAt: new Date().toISOString() }
+  ],
+  rare: [
+    { id: "item-xp-250", name: "+250 Exam XP Burst", rarity: "rare", type: "xp_boost", description: "Adds 250 XP towards your next mastery rank.", icon: "⚡", value: 250, obtainedAt: new Date().toISOString() },
+    { id: "item-badge-arch", name: "Archie's Blueprint Key", rarity: "rare", type: "swarm_artifact", description: "Architectural clearance token unlocked from Agent Archie.", icon: "🏗️", obtainedAt: new Date().toISOString() },
+    { id: "item-mult-15", name: "1.5x XP Multiplier (24 Hours)", rarity: "rare", type: "xp_boost", description: "Boosts all session study XP by 50% for 24 hours.", icon: "🔥", value: 1.5, obtainedAt: new Date().toISOString() }
+  ],
+  epic: [
+    { id: "item-xp-500", name: "+500 Exam XP Mega-Burst", rarity: "epic", type: "xp_boost", description: "Massive 500 XP surge straight into your profile.", icon: "🌟", value: 500, obtainedAt: new Date().toISOString() },
+    { id: "item-badge-secops", name: "Guardian's Zero-Trust Shield", rarity: "epic", type: "badge", description: "Exclusive SecOps artifact certifying mastery over KMS and WAF.", icon: "🛡️", obtainedAt: new Date().toISOString() },
+    { id: "item-mult-20", name: "2.0x Double XP Boost (24 Hours)", rarity: "epic", type: "xp_boost", description: "Doubles all quiz and professor study XP.", icon: "🚀", value: 2.0, obtainedAt: new Date().toISOString() }
+  ],
+  legendary: [
+    { id: "item-xp-1000", name: "+1000 Mythic Exam XP", rarity: "legendary", type: "xp_boost", description: "Instant 1,000 XP mastery jump!", icon: "👑", value: 1000, obtainedAt: new Date().toISOString() },
+    { id: "item-algo-token", name: "Algorand ASA Study Token (TestNet)", rarity: "legendary", type: "token", description: "Blockchain-verified study achievement token on Algorand TestNet.", icon: "💎", obtainedAt: new Date().toISOString() },
+    { id: "item-trap-slayer", name: "TrapMaster's Anti-Distractor Ring", rarity: "legendary", type: "swarm_artifact", description: "Bypasses all exam trick wording traps with +100% confidence.", icon: "⚡", obtainedAt: new Date().toISOString() }
+  ],
+  mythic: [
+    { id: "item-xp-2000", name: "+2000 Godlike Knowledge Core", rarity: "mythic", type: "xp_boost", description: "Unprecedented 2,000 XP leap into elite tier!", icon: "🌌", value: 2000, obtainedAt: new Date().toISOString() },
+    { id: "item-title-guru", name: "Title: Master of the Swarm", rarity: "mythic", type: "badge", description: "Ultimate achievement title unlocked for your candidate profile.", icon: "🏆", obtainedAt: new Date().toISOString() }
+  ]
+};
+
+const rewardFor = (rarity: LootRarity): LootItem => (REWARD_POOL[rarity] || REWARD_POOL.common)[0];
+
+/** What a chest of this rarity contains, for display before it is opened. */
+export const previewCrateReward = (rarity: LootRarity): LootItem => rewardFor(rarity);
+
+// Opens a reward chest and grants its fixed reward
 export const openLootCrate = (crateId: string): { crate: LootCrate; rewards: LootItem[]; xpEarned: number } => {
   const profile = getGamificationProfile();
   const crateIdx = profile.cratesInventory.findIndex((c) => c.id === crateId);
   
   if (crateIdx === -1) {
-    throw new Error("Loot crate not found in inventory");
+    throw new Error("Reward chest not found in inventory");
   }
 
   const crate = profile.cratesInventory[crateIdx];
@@ -366,34 +399,8 @@ export const openLootCrate = (crateId: string): { crate: LootCrate; rewards: Loo
     return { crate, rewards: crate.contents, xpEarned: 0 };
   }
 
-  const possibleRewards: Record<LootRarity, LootItem[]> = {
-    common: [
-      { id: "item-xp-100", name: "+100 Exam XP Surge", rarity: "common", type: "xp_boost", description: "Instantly adds 100 XP to your Cloud Practitioner rank.", icon: "⚡", value: 100, obtainedAt: new Date().toISOString() },
-      { id: "item-tip-s3", name: "S3 Lifecycle Cheat Card", rarity: "common", type: "cheat_sheet", description: "Quick reference card: Standard -> IA (30 days) -> Glacier (90 days) -> Deep Archive (180 days).", icon: "📦", obtainedAt: new Date().toISOString() }
-    ],
-    rare: [
-      { id: "item-xp-250", name: "+250 Exam XP Burst", rarity: "rare", type: "xp_boost", description: "Adds 250 XP towards your next mastery rank.", icon: "⚡", value: 250, obtainedAt: new Date().toISOString() },
-      { id: "item-badge-arch", name: "Archie's Blueprint Key", rarity: "rare", type: "swarm_artifact", description: "Architectural clearance token unlocked from Agent Archie.", icon: "🏗️", obtainedAt: new Date().toISOString() },
-      { id: "item-mult-15", name: "1.5x XP Multiplier (24 Hours)", rarity: "rare", type: "xp_boost", description: "Boosts all session study XP by 50% for 24 hours.", icon: "🔥", value: 1.5, obtainedAt: new Date().toISOString() }
-    ],
-    epic: [
-      { id: "item-xp-500", name: "+500 Exam XP Mega-Burst", rarity: "epic", type: "xp_boost", description: "Massive 500 XP surge straight into your profile.", icon: "🌟", value: 500, obtainedAt: new Date().toISOString() },
-      { id: "item-badge-secops", name: "Guardian's Zero-Trust Shield", rarity: "epic", type: "badge", description: "Exclusive SecOps artifact certifying mastery over KMS and WAF.", icon: "🛡️", obtainedAt: new Date().toISOString() },
-      { id: "item-mult-20", name: "2.0x Double XP Boost (24 Hours)", rarity: "epic", type: "xp_boost", description: "Doubles all quiz and professor study XP.", icon: "🚀", value: 2.0, obtainedAt: new Date().toISOString() }
-    ],
-    legendary: [
-      { id: "item-xp-1000", name: "+1000 Mythic Exam XP", rarity: "legendary", type: "xp_boost", description: "Instant 1,000 XP mastery jump!", icon: "👑", value: 1000, obtainedAt: new Date().toISOString() },
-      { id: "item-algo-token", name: "Algorand ASA Study Token (TestNet)", rarity: "legendary", type: "token", description: "Blockchain-verified study achievement token on Algorand TestNet.", icon: "💎", obtainedAt: new Date().toISOString() },
-      { id: "item-trap-slayer", name: "TrapMaster's Anti-Distractor Ring", rarity: "legendary", type: "swarm_artifact", description: "Bypasses all exam trick wording traps with +100% confidence.", icon: "⚡", obtainedAt: new Date().toISOString() }
-    ],
-    mythic: [
-      { id: "item-xp-2000", name: "+2000 Godlike Knowledge Core", rarity: "mythic", type: "xp_boost", description: "Unprecedented 2,000 XP leap into elite tier!", icon: "🌌", value: 2000, obtainedAt: new Date().toISOString() },
-      { id: "item-title-guru", name: "Title: Master of the Swarm", rarity: "mythic", type: "badge", description: "Ultimate achievement title unlocked for your candidate profile.", icon: "🏆", obtainedAt: new Date().toISOString() }
-    ]
-  };
-
-  const pool = possibleRewards[crate.rarity] || possibleRewards.common;
-  const picked = pool[Math.floor(Math.random() * pool.length)];
+  // Skill-based, not a draw: every chest of a rarity holds the same reward, shown before it is opened.
+  const picked = { ...rewardFor(crate.rarity), obtainedAt: new Date().toISOString() };
   
   let xpEarned = 0;
   if (picked.type === "xp_boost" && picked.value && picked.value >= 50) {
@@ -430,11 +437,11 @@ export const claimDailyCrate = (): { success: boolean; crate?: LootCrate; messag
   if (profile.lastDailyClaimDate === todayStr) {
     return {
       success: false,
-      message: "You have already claimed today's daily loot crate! Check back tomorrow for your next reward."
+      message: "You have already claimed today's daily reward chest! Check back tomorrow for your next reward."
     };
   }
 
-  const crate = awardLootCrate("rare", "Daily AWS Mystery Crate", "Daily Login Reward");
+  const crate = awardLootCrate("rare", "Daily Reward Chest", "Daily Login Reward");
   profile.lastDailyClaimDate = todayStr;
   profile.streakDays = (profile.streakDays || 0) + 1;
   saveGamificationProfile(profile);
@@ -442,7 +449,7 @@ export const claimDailyCrate = (): { success: boolean; crate?: LootCrate; messag
   return {
     success: true,
     crate,
-    message: `🎉 Daily Mystery Crate claimed! You are on a ${profile.streakDays}-Day study streak!`
+    message: `🎉 Daily Reward Chest claimed! You are on a ${profile.streakDays}-Day study streak!`
   };
 };
 
@@ -455,11 +462,13 @@ export const recordProfessorCheckpoint = (isCorrect: boolean): { xpEarned: numbe
     profile.totalCheckpointsCorrect += 1;
   }
 
-  // 25% chance of a Mystery Loot Crate drop on a correct answer!
+  // Persist the counters first: awardLootCrate and addXP re-read the profile from storage.
+  saveGamificationProfile(profile);
+
+  // Skill-based, predictable reward: every 5th correct checkpoint earns a Reward Chest (no random drop).
   let crateDropped: LootCrate | undefined;
-  if (isCorrect && Math.random() < 0.25) {
-    const rarity: LootRarity = Math.random() < 0.1 ? "epic" : "rare";
-    crateDropped = awardLootCrate(rarity, "Professor's Socratic Bonus Crate", "Answered Socratic Checkpoint Correctly");
+  if (isCorrect && profile.totalCheckpointsCorrect % 5 === 0) {
+    crateDropped = awardLootCrate("rare", "Professor's Socratic Reward Chest", "5 correct Socratic checkpoints");
   }
 
   addXP(xpEarned, isCorrect ? "Socratic Checkpoint Victory" : "Socratic Practice Attempt");

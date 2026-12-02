@@ -336,7 +336,7 @@ export const ScenarioMatcher: React.FC = () => {
       addXP(score, "Scenario Matcher Speed Run");
     }
 
-    // Award bonus loot crate on high performance
+    // Award bonus reward chest on high performance
     if (bestStreak >= 4 || accuracy >= 80) {
       awardLootCrate("rare", "Architect Matcher Mastery Crate", `Achieved ${accuracy}% accuracy in Scenario Matcher`);
     }

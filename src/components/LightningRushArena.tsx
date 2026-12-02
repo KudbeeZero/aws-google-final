@@ -31,7 +31,8 @@ import {
   getGamificationProfile, 
   addXP, 
   awardLootCrate, 
-  openLootCrate, 
+  openLootCrate,
+  previewCrateReward,
   claimDailyCrate, 
   subscribeGamification, 
   getXPForNextLevel, 
@@ -347,17 +348,17 @@ export const LightningRushArena: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 font-mono text-[10px] uppercase font-bold tracking-wider rounded-full border border-amber-500/30">
-                🎮 AWS Rush & Loot Engine
+                🎮 AWS Rush & Reward Engine
               </span>
               <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 font-mono text-[10px] uppercase font-bold tracking-wider rounded-full border border-emerald-500/30">
                 Level {profile.level} Cloud Practitioner
               </span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight font-sans">
-              AWS Blitz Rush & Loot Arena
+              AWS Blitz Rush & Arena
             </h1>
             <p className="text-slate-300 text-xs md:text-sm mt-1 max-w-xl">
-              Rapid 60-second trivia sprints, rare mystery loot drops, tactical in-game lifelines, and real-time game analytics!
+              Rapid 60-second trivia sprints, rare reward chests, tactical in-game lifelines, and real-time game analytics!
             </p>
 
             {/* XP Bar */}
@@ -377,7 +378,7 @@ export const LightningRushArena: React.FC = () => {
 
           <div className="flex items-center gap-3 bg-slate-900/90 p-3 rounded-lg border border-slate-800">
             <div className="text-center px-3 border-r border-slate-800">
-              <div className="text-[10px] text-slate-400 uppercase font-mono">Unopened Crates</div>
+              <div className="text-[10px] text-slate-400 uppercase font-mono">Unopened Chests</div>
               <div className="text-xl font-black text-pink-400 flex items-center justify-center gap-1">
                 <Gift className="w-4 h-4" />
                 {unopenedCrates.length}
@@ -432,7 +433,7 @@ export const LightningRushArena: React.FC = () => {
             }`}
           >
             <Gift className="w-4 h-4 text-pink-400" />
-            Daily Mystery Crate
+            Daily Reward Chest
           </button>
 
           <button
@@ -444,7 +445,7 @@ export const LightningRushArena: React.FC = () => {
             }`}
           >
             <Crown className="w-4 h-4 text-amber-400" />
-            Loot Crate Vault ({unopenedCrates.length})
+            Reward Chest Vault ({unopenedCrates.length})
           </button>
 
           <button
@@ -471,7 +472,7 @@ export const LightningRushArena: React.FC = () => {
 
             <div className="space-y-1">
               <span className="text-xs uppercase font-mono font-bold tracking-widest text-pink-400">
-                {openedCrateResult.crate.rarity.toUpperCase()} CRATE OPENED!
+                {openedCrateResult.crate.rarity.toUpperCase()} CHEST OPENED!
               </span>
               <h2 className="text-2xl font-black text-white">{openedCrateResult.crate.title}</h2>
             </div>
@@ -858,7 +859,7 @@ export const LightningRushArena: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: Daily Mystery Crate */}
+      {/* TAB 3: Daily Reward Chest */}
       {activeTab === "loot" && (
         <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center space-y-6 max-w-2xl mx-auto">
           <div className="w-24 h-24 bg-gradient-to-br from-pink-500/20 to-purple-500/20 text-pink-500 rounded-2xl flex items-center justify-center mx-auto shadow-lg border border-pink-500/30">
@@ -867,10 +868,10 @@ export const LightningRushArena: React.FC = () => {
 
           <div className="space-y-2">
             <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-              Daily Mystery Loot Crate
+              Daily Reward Chest
             </h2>
             <p className="text-slate-600 dark:text-slate-400 text-sm">
-              Claim your free daily mystery crate to unlock bonus exam XP, XP multipliers, and exclusive badges!
+              Claim your free daily reward chest: a fixed +250 bonus exam XP, shown before you open it.
             </p>
           </div>
 
@@ -885,7 +886,7 @@ export const LightningRushArena: React.FC = () => {
             className="px-8 py-4 bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-black text-sm rounded-lg shadow-xl hover:shadow-2xl transition-all flex items-center justify-center gap-2 mx-auto cursor-pointer min-h-[44px]"
           >
             <Sparkles className="w-5 h-5" />
-            Claim Daily Crate Now
+            Claim Daily Chest Now
           </button>
         </div>
       )}
@@ -896,9 +897,9 @@ export const LightningRushArena: React.FC = () => {
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
               <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                Your Loot Crate Inventory
+                Your Reward Chest Inventory
               </h2>
-              <p className="text-xs text-slate-500">Unopened and unlocked crates earned across the app.</p>
+              <p className="text-xs text-slate-500">Unopened and unlocked chests earned across the app.</p>
             </div>
             <div className="px-3 py-1 bg-pink-500/10 text-pink-400 font-mono text-xs font-bold rounded border border-pink-500/20">
               {unopenedCrates.length} Crates Ready to Open
@@ -924,6 +925,7 @@ export const LightningRushArena: React.FC = () => {
                     </div>
                     <h3 className="font-bold text-sm text-white">{crate.title}</h3>
                     <p className="text-[11px] text-slate-300">Source: {crate.source}</p>
+                    {!crate.isOpened && <p className="text-[11px] font-semibold text-amber-300">Contains: {previewCrateReward(crate.rarity).icon} {previewCrateReward(crate.rarity).name}</p>}
                   </div>
 
                   {crate.isOpened ? (
@@ -936,7 +938,7 @@ export const LightningRushArena: React.FC = () => {
                       className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-[#FF9900] hover:bg-amber-400 text-slate-950 font-black text-xs rounded-md shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Key className="w-3.5 h-3.5" />
-                      Open This Crate
+                      Open This Chest
                     </button>
                   )}
                 </div>
@@ -966,7 +968,7 @@ export const LightningRushArena: React.FC = () => {
               { title: "Complete 1 Lightning Rush Session", reward: "+250 XP", done: score > 0 },
               { title: "Ask Professor Cloud a Socratic Concept Question", reward: "+150 XP", done: true },
               { title: "Run 1 Agent Swarm Autonomous Evaluation", reward: "+200 XP", done: false },
-              { title: "Open a Daily Mystery Loot Crate", reward: "+300 XP", done: unopenedCrates.length === 0 }
+              { title: "Open a Daily Reward Chest", reward: "+300 XP", done: unopenedCrates.length === 0 }
             ].map((q, idx) => (
               <div key={idx} className="flex items-center justify-between p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-3">

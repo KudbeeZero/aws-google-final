@@ -101,7 +101,7 @@ export const AlgorandBounties: React.FC<AlgorandBountiesProps> = ({ walletAddres
             Active Swarm Agent Bounties
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
-            Deploy swarm agents to test your AWS knowledge. Each solved bounty banks XP and a loot crate, and is recorded as a
+            Deploy swarm agents to test your AWS knowledge. Each solved bounty banks XP and a reward chest, and is recorded as a
             claim receipt on your linked Algorand wallet.
           </p>
         </div>
@@ -177,7 +177,7 @@ export const AlgorandBounties: React.FC<AlgorandBountiesProps> = ({ walletAddres
                       +{bounty.xpReward} XP
                     </span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${rarity.text} bg-black/40 border ${rarity.border}`}>
-                      {bounty.crateRarity} Crate
+                      {bounty.crateRarity} Chest
                     </span>
                   </div>
                 </div>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from "react";
+import { SLOT_GAMES_ENABLED } from "../lib/flags";
 import { motion } from "motion/react";
 import { 
   Award, CheckCircle, Flame, ShieldAlert, Sparkles, BookOpen, Layers, Trophy, 
@@ -1692,14 +1693,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 color: "text-[#FF9900] bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
                 badge: "Audio + Diagrams",
               },
-              {
-                id: "slots",
-                title: "New Age Slot Machine",
-                desc: "Spin AWS reels, match architecture blueprints & solve Socratic multiplier jackpots",
-                icon: Crown,
-                color: "text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
-                badge: "Neo-Casino XP",
-              },
+              ...(SLOT_GAMES_ENABLED
+                ? [
+                    {
+                      id: "slots",
+                      title: "New Age Slot Machine",
+                      desc: "Spin AWS reels, match architecture blueprints & solve Socratic multiplier jackpots",
+                      icon: Crown,
+                      color: "text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
+                      badge: "Neo-Casino XP",
+                    },
+                  ]
+                : []),
               {
                 id: "flashcards",
                 title: "Concept Flashcards",
@@ -1743,7 +1748,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {
                 id: "lightning-rush",
                 title: "Lightning Rush Trivia",
-                desc: "60-second rapid-fire speed sprint with streak multipliers & loot crates",
+                desc: "60-second rapid-fire speed sprint with streak multipliers & reward chests",
                 icon: Zap,
                 color: "text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800",
                 badge: "60s Sprint",

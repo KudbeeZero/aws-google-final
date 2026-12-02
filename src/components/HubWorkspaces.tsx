@@ -52,6 +52,7 @@ import { AIQuestionBankView } from "./AIQuestionBankView";
 import { LightningRushArena } from "./LightningRushArena";
 import { ScenarioMatcher } from "./ScenarioMatcher";
 import { NewAgeSlotMachine } from "./NewAgeSlotMachine";
+import { SLOT_GAMES_ENABLED } from "../lib/flags";
 import { TechnicalInterviewSimulator } from "./TechnicalInterviewSimulator";
 import { InteractiveProfessor } from "./InteractiveProfessor";
 import { DashboardView } from "./DashboardView";
@@ -353,7 +354,7 @@ export const PracticeHubWorkspace: React.FC<PracticeHubWorkspaceProps> = ({
             {[
               { id: "lightning-rush" as const, label: "Lightning Blitz 60s", icon: Sparkles },
               { id: "matching" as const, label: "Scenario Matcher", icon: Zap },
-              { id: "slots" as const, label: "Architecture Slots", icon: Crown },
+              ...(SLOT_GAMES_ENABLED ? [{ id: "slots" as const, label: "Architecture Slots", icon: Crown }] : []),
             ].map((mode) => {
               const Icon = mode.icon;
               const active = arcadeMode === mode.id;
@@ -379,7 +380,7 @@ export const PracticeHubWorkspace: React.FC<PracticeHubWorkspaceProps> = ({
 
           {arcadeMode === "lightning-rush" && <LightningRushArena />}
           {arcadeMode === "matching" && <ScenarioMatcher />}
-          {arcadeMode === "slots" && <NewAgeSlotMachine />}
+          {SLOT_GAMES_ENABLED && arcadeMode === "slots" && <NewAgeSlotMachine />}
         </div>
       )}
 

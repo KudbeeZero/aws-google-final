@@ -580,12 +580,12 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
     if (quest.crateRarity) {
       awardLootCrate(
         quest.crateRarity,
-        `${quest.title} Crate`,
+        `${quest.title} Chest`,
         "Blueprint Adaptive Quests"
       );
     }
     showToast(
-      `+${quest.xpReward} XP${quest.crateRarity ? ` + ${quest.crateRarity.toUpperCase()} Crate` : ""} Claimed`
+      `+${quest.xpReward} XP${quest.crateRarity ? ` + ${quest.crateRarity.toUpperCase()} Chest` : ""} Claimed`
     );
   };
 
@@ -950,7 +950,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Earn bonus XP and loot crates by completing adaptive chapters & diagram cues.
+                  Earn bonus XP and reward chests by completing adaptive chapters & diagram cues.
                 </p>
               </div>
               <button

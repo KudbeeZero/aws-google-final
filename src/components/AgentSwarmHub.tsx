@@ -58,6 +58,7 @@ import {
   addXP,
   awardLootCrate,
   openLootCrate,
+  previewCrateReward,
   subscribeGamification,
   getXPForNextLevel,
   LootCrate,
@@ -1096,7 +1097,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
             { id: "copilot-workflows", label: "Workflows", icon: Workflow, badge: 0 },
             { id: "gap-filler", label: "Gap Filler", icon: Zap, badge: 0 },
             { id: "analytics", label: "Analytics", icon: Activity, badge: 0 },
-            { id: "loot-bounties", label: "Bounties & Loot", icon: Gift, badge: gamification.cratesInventory.filter((c) => !c.isOpened).length },
+            { id: "loot-bounties", label: "Bounties & Rewards", icon: Gift, badge: gamification.cratesInventory.filter((c) => !c.isOpened).length },
           ] as const).map((tab) => {
             const Icon = tab.icon;
             const active = hubViewMode === tab.id;
@@ -2097,7 +2098,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
         </div>
       )}
 
-      {/* View Mode 5: Swarm Bounties & Loot Crate Terminal */}
+      {/* View Mode 5: Swarm Bounties & Reward Chest Terminal */}
       {hubViewMode === "loot-bounties" && (
         <div className="space-y-6 animate-fade-in">
           {/* Top Banner HUD */}
@@ -2109,7 +2110,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
                 <div className="flex items-center gap-2 mb-2">
                   <span className="px-2.5 py-0.5 bg-pink-500/20 text-pink-300 font-mono text-[10px] uppercase font-bold tracking-wider rounded-full border border-pink-500/30 flex items-center gap-1">
                     <Gift className="w-3 h-3 text-pink-400" />
-                    Swarm Bounties & Loot Engine
+                    Swarm Bounties & Reward Engine
                   </span>
                   <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 font-mono text-[10px] uppercase font-bold tracking-wider rounded-full border border-amber-500/30 flex items-center gap-1">
                     <Crown className="w-3 h-3 text-amber-400" />
@@ -2117,10 +2118,10 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
                   </span>
                 </div>
                 <h2 className="text-xl md:text-2xl font-black text-white font-sans">
-                  Autonomous Swarm Bounties & Loot Vault
+                  Autonomous Swarm Bounties & Reward Vault
                 </h2>
                 <p className="text-slate-300 text-xs md:text-sm mt-1 max-w-xl">
-                  Accept specialized architecture and security challenges from Archie, Guardian, PennyWise, TrapMaster, and Alex. Execute autonomous AI evaluations to bank XP and unlock rare mystery loot crates!
+                  Accept specialized architecture and security challenges from Archie, Guardian, PennyWise, TrapMaster, and Alex. Execute autonomous AI evaluations to bank XP and unlock rare reward chests!
                 </p>
 
                 {/* Level progress */}
@@ -2145,7 +2146,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
 
               <div className="flex items-center gap-3 bg-slate-900/90 p-3 rounded-lg border border-slate-800">
                 <div className="text-center px-3 border-r border-slate-800">
-                  <div className="text-[10px] text-slate-400 uppercase font-mono">Unopened Crates</div>
+                  <div className="text-[10px] text-slate-400 uppercase font-mono">Unopened Chests</div>
                   <div className="text-xl font-black text-pink-400 flex items-center justify-center gap-1">
                     <Gift className="w-4 h-4" />
                     {gamification.cratesInventory.filter(c => !c.isOpened).length}
@@ -2215,7 +2216,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
               <div className="font-bold">Swarm Agent Bounties moved to your Algorand wallet</div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Open Learn, then Web3 Credentials, then Swarm Agent Bounties. Link a wallet there to accept bounties and keep claim
-                receipts. Crates you already earned stay in the vault below.
+                receipts. Chests you already earned stay in the vault below.
               </p>
             </div>
           </div>
@@ -2226,8 +2227,8 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
               <div className="flex items-center gap-2">
                 <Crown className="w-5 h-5 text-amber-400" />
                 <div>
-                  <h3 className="font-black text-sm text-white">Your Swarm Loot Crate Vault</h3>
-                  <p className="text-xs text-slate-400">Open earned crates right here to claim multipliers and bonus study items.</p>
+                  <h3 className="font-black text-sm text-white">Your Swarm Reward Chest Vault</h3>
+                  <p className="text-xs text-slate-400">Open earned chests right here to claim multipliers and bonus study items.</p>
                 </div>
               </div>
               <span className="text-xs font-mono text-pink-400 font-bold">
@@ -2254,6 +2255,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
                       </div>
                       <h4 className="font-bold text-sm text-white">{crate.title}</h4>
                       <p className="text-[11px] text-slate-300 mt-1">{crate.source}</p>
+                      {!crate.isOpened && <p className="text-[11px] font-semibold text-amber-300 mt-1">Contains: {previewCrateReward(crate.rarity).icon} {previewCrateReward(crate.rarity).name}</p>}
                     </div>
 
                     {crate.isOpened ? (
@@ -2269,7 +2271,7 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
                         className="w-full py-2 bg-gradient-to-r from-amber-500 to-[#FF9900] hover:bg-amber-400 text-slate-950 font-black text-xs rounded shadow-md flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
                       >
                         <Key className="w-3.5 h-3.5" />
-                        Open Crate Now
+                        Open Chest Now
                       </button>
                     )}
                   </div>

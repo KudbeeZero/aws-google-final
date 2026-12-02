@@ -186,13 +186,6 @@ export const calculateComprehensiveReadiness = (
     if (rawStreak) bestScenarioStreak = parseInt(rawStreak, 10) || 0;
   } catch {}
 
-  let slotHighestWin = 0;
-  let slotJackpots = 0;
-  try {
-    slotHighestWin = parseInt(localStorage.getItem("aws_slot_highest_win") || "0", 10);
-    slotJackpots = parseInt(localStorage.getItem("aws_slot_jackpots_won") || "0", 10);
-  } catch {}
-
   // Map SAA domains to corresponding CLF domains for baseline flashcard/quiz carryover while weighting SAA events higher
   const saaDomainBridge: Record<string, { clfDomain: string; pillar: AwsPillarId }> = {
     "saa-secure": { clfDomain: "security-compliance", pillar: "security" },
@@ -453,7 +446,6 @@ export const calculateComprehensiveReadiness = (
   if (bestScenarioStreak >= 5) toolBonus += 2;
   if (visualArchCount >= 2) toolBonus += 2;
   if (blitzHighScore >= 1500) toolBonus += 1;
-  if (slotJackpots >= 1 || slotHighestWin >= 2000) toolBonus += 1;
 
   // Proprietary CMI-16 Index: 45% Official Weighted Domains + 30% 6 AWS Pillars + 25% 6 Exam Skills
   const cmi16Computed = Math.min(
