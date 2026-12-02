@@ -43,6 +43,15 @@ await check("POST /api/leaderboard rejects anonymous and forged tokens", async (
   const forged = await fetch(BASE + "/api/leaderboard", { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer abc.def.ghi" }, body: JSON.stringify({ streak: 9999 }) });
   expect(forged.status === 401, `forged token got ${forged.status}`);
 });
+await check("Sandbox lab: status reachable, anonymous and forged tokens rejected", async () => {
+  const status = await (await j("/api/labs/status")).json();
+  expect(typeof status.templateDoctor === "boolean", "status missing templateDoctor flag");
+  const anon = await j("/api/labs/template-doctor", { template: "x" });
+  expect(anon.status === 401, `anonymous got ${anon.status}`);
+  const forged = await fetch(BASE + "/api/labs/template-doctor", { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer abc.def.ghi" }, body: JSON.stringify({ template: "x" }) });
+  expect(forged.status === 401, `forged token got ${forged.status}`);
+  return `templateDoctor=${status.templateDoctor}`;
+});
 await check("GET /api/leaderboard never exposes emails", async () => {
   const list = await (await j("/api/leaderboard")).json();
   expect(Array.isArray(list), "not an array");
