@@ -851,8 +851,8 @@ export default function App() {
         if (saved) {
           savedSeqRef.current = Math.max(savedSeqRef.current, seqAtSave);
           setPendingChanges(changeSeqRef.current - savedSeqRef.current);
+          setLastSyncTime(new Date());
         }
-        setLastSyncTime(new Date());
         setSyncing(false);
       }, 1000); // Debounce to avoid overloading write rate
       return () => clearTimeout(delaySave);
@@ -877,8 +877,9 @@ export default function App() {
     // Cloud copy not loaded yet: saving now could overwrite it. The background retry will sync it.
     if (!cloudWritesAllowedRef.current) return;
     setSyncing(true);
+    const seqAtSave = changeSeqRef.current;
     try {
-      await handleCloudOperation("saveProgressToCloud-force",() => saveProgressToCloud(user.uid, {
+      const saved = await handleCloudOperation("saveProgressToCloud-force",() => saveProgressToCloud(user.uid, {
         totalStudyMinutes,
         todayStudyMinutes,
         dailyStudyGoal,
@@ -889,8 +890,12 @@ export default function App() {
         trickSimulatorState,
         vaultState
         ,customFlashcards: loadAccountCustomFlashcards(user.uid)
-      }), undefined);
-      setLastSyncTime(new Date());
+      }), false);
+      if (saved) {
+        savedSeqRef.current = Math.max(savedSeqRef.current, seqAtSave);
+        setPendingChanges(changeSeqRef.current - savedSeqRef.current);
+        setLastSyncTime(new Date());
+      }
     } catch (err) {
       console.error("Force sync failed:", err);
     } finally {
@@ -1410,13 +1415,13 @@ export default function App() {
                     className={`w-4 h-4 shrink-0 ${
                       isOffline
                         ? "text-red-500"
-                        : syncing
+                        : syncing || cloudSyncOk === false || pendingChanges > 0
                         ? "text-[#FF9900]"
                         : "text-emerald-500"
                     }`}
                   />
                   <span className="hidden lg:inline text-[11px] font-medium tabular-nums">
-                    {syncing ? "Syncing" : isOffline ? "Offline" : "Synced"}
+                    {syncing ? "Syncing" : isOffline ? "Offline" : cloudSyncOk === false || pendingChanges > 0 ? "Unsaved" : "Synced"}
                   </span>
                 </button>
 
@@ -1705,6 +1710,7 @@ export default function App() {
 
           {primaryTab === "progress" && (
             <ProgressHubWorkspace
+                syncState={{ signedIn: Boolean(user && !user.isAnonymous), cloudOk: cloudSyncOk, pendingChanges, lastSaved: lastSyncTime }}
               subTab={progressSubTab}
               onChangeSubTab={setProgressSubTab}
               learningProfile={learningProfile}

@@ -8,6 +8,7 @@ import * as dotenv from "dotenv";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import { requireAuth } from "./src/middleware/auth.js";
+import { buildProbes, createStatusChecker, isAdminUid, publicStatus } from "./src/services/systemStatus.js";
 import { adminAuth } from "./src/lib/firebase-admin.js";
 import { renderLegalPage, LegalKind } from "./src/services/legalPages.js";
 import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } from "./src/middleware/security.js";
@@ -1062,6 +1063,34 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       },
       auditTimestamp: new Date().toISOString()
     });
+  });
+
+  // API: System Status. Free, cached probes only. The public view is ok/degraded/down and nothing else;
+  // detail is limited to the uids in ADMIN_UIDS (nobody when unset).
+  let firebaseApplet: { projectId?: string; firestoreDatabaseId?: string } = {};
+  try {
+    firebaseApplet = JSON.parse(fs.readFileSync(path.join(process.cwd(), "firebase-applet-config.json"), "utf8"));
+  } catch {
+    // Cloud sync then reports as not configured.
+  }
+  const checkStatus = createStatusChecker(
+    buildProbes({
+      env: process.env,
+      pingDatabase: () => db.execute(sql`SELECT 1`),
+      readAnalytics: () => db.execute(sql`SELECT 1 FROM app_events LIMIT 1`),
+      firebaseProjectId: firebaseApplet.projectId || "",
+      firestoreDatabaseId: firebaseApplet.firestoreDatabaseId || "",
+    }),
+  );
+  app.get("/api/system-status", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(publicStatus(await checkStatus()));
+  });
+  app.get("/api/system-status/details", requireAuth, async (req: any, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!isAdminUid(req.user?.uid, process.env.ADMIN_UIDS)) return res.status(403).json({ error: "Not allowed." });
+    const results = await checkStatus();
+    res.json({ ...publicStatus(results), results });
   });
 
   // API: Backend & Professor Cloud Health Diagnostics

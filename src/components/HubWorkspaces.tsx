@@ -39,6 +39,7 @@ import {
   TutorSubTab,
 } from "../services/learningPathService";
 import { FsrsRating, ProfessorDrillIntent } from "../types/studyLoop";
+import type { SyncState } from "./SystemStatus";
 import type { CertTrack } from "../types/workforce";
 import { BlueprintLessonView } from "./BlueprintLessonView";
 import { VisualArchitectureLearning } from "./VisualArchitectureLearning";
@@ -66,6 +67,7 @@ import { ProCard } from "./ProCard";
 
 // Heavy, rarely-first views load on demand (the Algorand SDK alone is several hundred KB).
 const AgentSwarmHub = lazy(() => import("./AgentSwarmHub").then((m) => ({ default: m.AgentSwarmHub })));
+const SystemStatus = lazy(() => import("./SystemStatus"));
 const AlgorandPortal = lazy(() => import("./AlgorandPortal").then((m) => ({ default: m.AlgorandPortal })));
 const LazyFallback = () => <Skeleton className="h-72 w-full rounded-3xl" />;
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
@@ -578,6 +580,7 @@ interface ProgressHubWorkspaceProps {
   onAlgorandLogout: () => Promise<void>;
   onDownloadOfflineCompanion: () => void;
   onOpenDeployGuide: () => void;
+  syncState: SyncState;
 }
 
 export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
@@ -625,6 +628,7 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
   onAlgorandLogout,
   onDownloadOfflineCompanion,
   onOpenDeployGuide,
+  syncState,
 }) => {
   const [showPlacementFlow, setShowPlacementFlow] = useState(false);
 
@@ -707,12 +711,17 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
       )}
 
       {subTab === "backup" && (
-        <StorageHub
-          studyHistory={studyHistory}
-          quizHistory={quizHistory}
-          onImportProgress={onImportProgress}
-          onClearAll={onClearAllProgress}
-        />
+        <div className="space-y-5">
+          <Suspense fallback={<LazyFallback />}>
+            <SystemStatus sync={syncState} />
+          </Suspense>
+          <StorageHub
+            studyHistory={studyHistory}
+            quizHistory={quizHistory}
+            onImportProgress={onImportProgress}
+            onClearAll={onClearAllProgress}
+          />
+        </div>
       )}
 
       {subTab === "algorand" && (
