@@ -1,7 +1,29 @@
+import { withoutAccountCards } from "./customCards";
+
 // "Reset All Progress": clears every browser-side store that feeds the readiness score.
 // The readiness engine reads far more than flashcards and quizzes (vault, architecture studio, game
 // stats, spaced-repetition schedules, AI workforce memory), so a reset that only clears study and quiz
 // history leaves a non-zero percentage behind. Keep this list in step with readinessService.
+
+/** Local key of the learner's custom flashcards (same value as CUSTOM_FLASHCARDS_KEY in fsrsService). */
+const CUSTOM_CARDS_KEY = "aws_custom_flashcards_v2";
+
+/**
+ * Removes custom flashcards that belong to an account from this browser, and keeps guest cards (made while signed
+ * out, never tied to an account). Their cloud copy is untouched and returns at the next sign-in.
+ */
+export const removeAccountCustomFlashcards = (): void => {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CARDS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    const guestOnly = Array.isArray(parsed) ? withoutAccountCards(parsed) : [];
+    if (guestOnly.length > 0) localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(guestOnly));
+    else localStorage.removeItem(CUSTOM_CARDS_KEY);
+  } catch {
+    /* storage unavailable or corrupt: nothing to remove */
+  }
+};
 
 /** Exact localStorage keys that hold learning evidence or derived progress. */
 export const PROGRESS_LOCAL_KEYS = [
@@ -35,6 +57,7 @@ export const PROGRESS_LOCAL_KEYS = [
  * per-account copy of the given uid. Never touches settings such as dark mode or the sign-in session.
  */
 export const clearLocalProgress = (uid?: string | null): void => {
+  removeAccountCustomFlashcards();
   try {
     for (const key of PROGRESS_LOCAL_KEYS) localStorage.removeItem(key);
     for (const key of Object.keys(localStorage)) {

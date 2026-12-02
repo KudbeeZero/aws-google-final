@@ -40,6 +40,9 @@ import {
   FSRS_UPDATED_EVENT,
   getDueFlashcardsCount,
   loadCustomFlashcards,
+  loadAccountCustomFlashcards,
+  applySignInCustomCards,
+  setCustomCardOwner,
   loadFsrsSchedules,
   mintQuizTrapCardIfMissed,
   recordFsrsReview,
@@ -100,6 +103,7 @@ import {
   loginWithAlgorandPera,
   logoutUser,
   setBeforeSignOut,
+  type SignOutPrep,
   saveProgressToCloud,
   loadProgressFromCloud,
   allowProgressReset,
@@ -359,6 +363,8 @@ export default function App() {
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setAuthLoading(true);
+      // New custom cards are stamped with this account, and cards of any other account are hidden.
+      setCustomCardOwner(currentUser?.uid ?? null);
       if (currentUser) {
         signedInUidRef.current = currentUser.uid;
         setUser(currentUser);
@@ -371,6 +377,10 @@ export default function App() {
           setCloudSyncOk(load.ok);
           // Cloud copy first; if it is unavailable (or empty) fall back to this browser's copy for this account.
           const data: CloudProgress | null = (load.ok && load.data) || readUserProgressCache(currentUser.uid);
+
+          // Custom flashcards: adopt this account's cloud copy, keep guest cards, drop other accounts' leftovers.
+          applySignInCustomCards(currentUser.uid, data?.customFlashcards || []);
+          const accountCardsNow = loadAccountCustomFlashcards(currentUser.uid);
 
           // Get local guest state values
           const localHistory = getLocalState("studyHistory", {} as { [key: string]: "known" | "review" | null });
@@ -432,7 +442,8 @@ export default function App() {
             dailyMinutesLog: mergedMinutesLog,
             honePathwayState: mergedHoneState,
             trickSimulatorState: mergedTrickState,
-            vaultState: mergedVaultState
+            vaultState: mergedVaultState,
+            customFlashcards: accountCardsNow
           });
 
           // Save the unified dataset to Postgres Cloud immediately (only after a successful load)
@@ -446,7 +457,8 @@ export default function App() {
               dailyMinutesLog: mergedMinutesLog,
               honePathwayState: mergedHoneState,
               trickSimulatorState: mergedTrickState,
-              vaultState: mergedVaultState
+              vaultState: mergedVaultState,
+              customFlashcards: accountCardsNow
             }), undefined);
 
             // Clean up the guest keys to keep browser local storage tidy (they are now in the cloud + account copy)
@@ -641,15 +653,27 @@ export default function App() {
   // cloud, because the in-memory state might be missing data the server still has.
   const cloudWritesAllowedRef = useRef(false);
   const signedInUidRef = useRef<string | null>(null);
+  // Changes made since the last successful save to the account (shown on Progress, and checked before sign-out).
+  const changeSeqRef = useRef(0);
+  const savedSeqRef = useRef(0);
+  const [pendingChanges, setPendingChanges] = useState(0);
   // Latest progress, readable from the sign-out hook without re-registering it on every change.
   const latestProgressRef = useRef<any>(null);
-  latestProgressRef.current = { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState: honeState, trickSimulatorState, vaultState };
+  latestProgressRef.current = { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState: honeState, trickSimulatorState, vaultState, customFlashcards: customFlashcards.filter((c) => c.ownerUid && c.ownerUid === signedInUidRef.current) };
   useEffect(() => {
-    setBeforeSignOut(async () => {
+    setBeforeSignOut(async (): Promise<SignOutPrep> => {
       const uid = signedInUidRef.current;
-      await flushWorkforceMemory().catch(() => {});
-      if (!uid || !cloudWritesAllowedRef.current || !latestProgressRef.current) return;
-      await saveProgressToCloud(uid, latestProgressRef.current);
+      const progressPending = changeSeqRef.current !== savedSeqRef.current;
+      // Offline: nothing can reach the account, so only warn when something is actually waiting.
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return { saved: false, unsynced: progressPending };
+      }
+      const memoryOk = await flushWorkforceMemory().catch(() => false);
+      if (!uid || !cloudWritesAllowedRef.current || !latestProgressRef.current) return { saved: memoryOk, unsynced: !memoryOk };
+      const seqAtSave = changeSeqRef.current;
+      const progressOk = await saveProgressToCloud(uid, latestProgressRef.current);
+      if (progressOk) savedSeqRef.current = Math.max(savedSeqRef.current, seqAtSave);
+      return { saved: progressOk && memoryOk, unsynced: !progressOk || !memoryOk };
     });
     return () => setBeforeSignOut(null);
   }, []);
@@ -806,10 +830,13 @@ export default function App() {
   // Auto-save changes to cloud when state changes (debounced)
   useEffect(() => {
     if (user && hasLoadedCloudData && cloudSyncOk !== false) {
+      changeSeqRef.current += 1;
+      setPendingChanges(changeSeqRef.current - savedSeqRef.current);
       const delaySave = setTimeout(async () => {
         if (!cloudWritesAllowedRef.current) return;
         setSyncing(true);
-        await handleCloudOperation("saveProgressToCloud-autosave", () => saveProgressToCloud(user.uid, {
+        const seqAtSave = changeSeqRef.current;
+        const saved = await handleCloudOperation("saveProgressToCloud-autosave", () => saveProgressToCloud(user.uid, {
           totalStudyMinutes,
           todayStudyMinutes,
           dailyStudyGoal,
@@ -818,14 +845,19 @@ export default function App() {
           dailyMinutesLog,
           honePathwayState: honeState,
           trickSimulatorState,
-          vaultState
-        }), undefined);
+          vaultState,
+          customFlashcards: loadAccountCustomFlashcards(user.uid)
+        }), false);
+        if (saved) {
+          savedSeqRef.current = Math.max(savedSeqRef.current, seqAtSave);
+          setPendingChanges(changeSeqRef.current - savedSeqRef.current);
+        }
         setLastSyncTime(new Date());
         setSyncing(false);
       }, 1000); // Debounce to avoid overloading write rate
       return () => clearTimeout(delaySave);
     }
-  }, [user, hasLoadedCloudData, cloudSyncOk, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
+  }, [user, hasLoadedCloudData, cloudSyncOk, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState, customFlashcards]);
 
   // Sync streak to the Global Leaderboard in Firestore
   useEffect(() => {
@@ -856,6 +888,7 @@ export default function App() {
         honePathwayState: honeState,
         trickSimulatorState,
         vaultState
+        ,customFlashcards: loadAccountCustomFlashcards(user.uid)
       }), undefined);
       setLastSyncTime(new Date());
     } catch (err) {

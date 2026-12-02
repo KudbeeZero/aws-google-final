@@ -28,6 +28,7 @@ export const userProgress = pgTable("user_progress", {
   honePathwayState: text("hone_pathway_state").default("{}").notNull(),
   trickSimulatorState: text("trick_simulator_state").default("{}").notNull(),
   vaultState: text("vault_state").default("{}").notNull(),
+  customFlashcards: text("custom_flashcards").default("[]").notNull(), // JSON array of the learner's own flashcards
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

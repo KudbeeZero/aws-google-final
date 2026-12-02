@@ -1,3 +1,4 @@
+import type { Flashcard } from "../types";
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { track } from "./analytics";
 import { 
@@ -328,19 +329,31 @@ export const loginWithDevAccount = async () => {
 };
 
 // The app registers a function that saves the latest progress, so the last seconds of study are not lost on sign-out.
-let beforeSignOut: (() => Promise<void>) | null = null;
-export const setBeforeSignOut = (fn: (() => Promise<void>) | null) => {
+export type SignOutPrep = { saved: boolean; unsynced: boolean };
+let beforeSignOut: (() => Promise<SignOutPrep>) | null = null;
+export const setBeforeSignOut = (fn: (() => Promise<SignOutPrep>) | null) => {
   beforeSignOut = fn;
 };
 
+export const UNSYNCED_SIGN_OUT_MESSAGE = "You have changes that haven't synced. Sign out anyway?";
+
 // Sign out helper
-export const logoutUser = async () => {
+// Resolves false when the learner chose to stay signed in (unsynced changes and they cancelled the warning).
+export const logoutUser = async (): Promise<boolean> => {
   try {
     if (beforeSignOut) {
       // Best effort and bounded: a slow network must never trap the learner in a signed-in session.
-      await Promise.race([beforeSignOut().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3000))]);
+      const prep = await Promise.race([
+        beforeSignOut().catch((): SignOutPrep => ({ saved: false, unsynced: true })),
+        new Promise<SignOutPrep>((resolve) => setTimeout(() => resolve({ saved: false, unsynced: true }), 3000)),
+      ]);
+      // Signing out wipes this browser's copy, so changes that never reached the account would be lost for good.
+      if (prep.unsynced && !prep.saved && typeof window !== "undefined" && !window.confirm(UNSYNCED_SIGN_OUT_MESSAGE)) {
+        return false;
+      }
     }
     await signOut(auth);
+    return true;
   } catch (error) {
     console.error("Firebase Signout error:", error);
     throw error;
@@ -349,6 +362,8 @@ export const logoutUser = async () => {
 
 // Sync user study progress to/from firestore
 export interface CloudProgress {
+  /** The account's own custom flashcards (guest cards are never uploaded). */
+  customFlashcards?: Flashcard[];
   totalStudyMinutes: number;
   todayStudyMinutes: number;
   dailyStudyGoal: number;
@@ -368,13 +383,14 @@ export const allowProgressReset = () => {
   nextSaveMayReset = true;
 };
 
-export const saveProgressToCloud = async (userId: string, progress: CloudProgress) => {
+// Resolves true only when the server stored the progress, so callers can tell "saved" from "still waiting to sync".
+export const saveProgressToCloud = async (userId: string, progress: CloudProgress): Promise<boolean> => {
   const allowReset = nextSaveMayReset;
   try {
     const token = await auth.currentUser?.getIdToken();
     if (!token) {
       console.warn("No auth token available for saveProgressToCloud");
-      return;
+      return false;
     }
     const response = await fetch("/api/progress", {
       method: "POST",
@@ -388,8 +404,10 @@ export const saveProgressToCloud = async (userId: string, progress: CloudProgres
       throw new Error(`HTTP error! status: ${response.status}`);
     }
     if (allowReset) nextSaveMayReset = false;
+    return true;
   } catch (error) {
     console.error("Failed to save progress to cloud:", error);
+    return false;
   }
 };
 

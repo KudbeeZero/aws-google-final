@@ -93,6 +93,9 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run ai:guard-test` | Offline self-test (25 checks) of the Gemini input guardrails in `src/services/aiGuard.ts` |
 | `npm run boss:test` | Offline self-test (20 checks) of the Boss Fight rules in `src/services/bossFight.ts` |
 | `npm run daily:test` | Offline self-test of the Daily Run queue, daily themes and the calibration fix |
+| `npm run check` | Lint, every offline self-test, content audit and production build; run before pushing |
+| `npm run cards:test` | Offline self-test (23 checks) of custom flashcard ownership |
+| `node tests/smoke/signout.mjs` | Browser test of sign-out (needs `npm run dev:emulator` running; set `BASE_URL`) |
 | `npm run content:audit` | Validate all study content (`-- --write` regenerates `docs/content-review.md`; `-- --self-test` proves the audit catches defects) |
 | `npm run metrics [days]` | Anonymous D1/D7 retention and funnel from the `app_events` table |
 | `npm run db:generate` | Generate SQL migrations in `drizzle/` from `src/db/schema.ts` |

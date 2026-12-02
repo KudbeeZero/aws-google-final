@@ -14,6 +14,7 @@ import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } fro
 import { db } from "./src/db/index.js";
 import { readCachedAudio, writeCachedAudio } from "./src/services/audioStore.js";
 import { isBlobConfigured } from "./src/lib/blob.js";
+import { sanitizeCustomFlashcards, parseCustomFlashcards } from "./src/services/customCards.js";
 import { checkContents, checkSystemInstruction, checkPrompt, checkSchemaSize, cleanLabel, cleanText, withGuardrails, guardConfig, LIMITS } from "./src/services/aiGuard.js";
 import { searchKnowledge, formatGroundingBlock, latestUserText, isVectorConfigured, type KnowledgeHit } from "./src/services/vectorMemory.js";
 import { lintCloudFormation, lintIamPolicy, runS3Lab, labAvailability, LabError, startLabReaper } from "./src/services/boxLab.js";
@@ -2032,7 +2033,8 @@ Produce:
           dailyMinutesLog: JSON.parse(result.dailyMinutesLog),
           honePathwayState: JSON.parse(result.honePathwayState),
           trickSimulatorState: JSON.parse(result.trickSimulatorState),
-          vaultState: JSON.parse(result.vaultState)
+          vaultState: JSON.parse(result.vaultState),
+          customFlashcards: parseCustomFlashcards(result.customFlashcards)
         });
       } else {
         res.json(null);
@@ -2188,6 +2190,10 @@ Produce:
         honePathwayState: JSON.stringify(honePathwayState || {}),
         trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
         vaultState: JSON.stringify(vaultState || {}),
+        // Older clients do not send the field: keep what is stored. A sent array (even empty) is authoritative.
+        customFlashcards: Array.isArray(body.customFlashcards)
+          ? JSON.stringify(sanitizeCustomFlashcards(body.customFlashcards))
+          : existing?.customFlashcards ?? "[]",
         updatedAt: new Date(),
       };
       await db.insert(userProgress)
