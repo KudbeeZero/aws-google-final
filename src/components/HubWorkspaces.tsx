@@ -42,7 +42,7 @@ import { FsrsRating, ProfessorDrillIntent } from "../types/studyLoop";
 import type { CertTrack } from "../types/workforce";
 import { BlueprintLessonView } from "./BlueprintLessonView";
 import { VisualArchitectureLearning } from "./VisualArchitectureLearning";
-import { TemplateDoctor } from "./TemplateDoctor";
+import { SandboxLabs } from "./SandboxLabs";
 import { TheDistractorVault } from "./TheDistractorVault";
 import { FirstTimeTools } from "./FirstTimeTools";
 import { SmartReviewQueueView } from "./SmartReviewQueueView";
@@ -103,7 +103,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
   const items: Array<{ id: LearnSubTab; label: string; icon: React.ComponentType<any> }> = [
     { id: "blueprint", label: "Blueprint Masterclass", icon: Building2 },
     { id: "visual-architecture", label: "Visual Architecture", icon: Layers },
-    { id: "template-doctor", label: "Template Doctor", icon: FlaskConical },
+    { id: "template-doctor", label: "Sandbox Labs", icon: FlaskConical },
     { id: "vault", label: "Distractor Vault", icon: HelpCircle },
     { id: "glossary", label: "Service Glossary", icon: BookOpen },
   ];
@@ -158,7 +158,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
       )}
 
       {subTab === "template-doctor" && (
-        <TemplateDoctor user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
+        <SandboxLabs user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
       )}
 
       {subTab === "vault" && (

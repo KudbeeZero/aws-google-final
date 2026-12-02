@@ -33,7 +33,9 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 | `ELEVENLABS_API_KEY` (or `ELEVEN_LABS_API_KEY`) | ElevenLabs narration |
 | `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` | PostgreSQL connection used by the app |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Used only by drizzle-kit (`npm run db:push`) |
-| `UPSTASH_BOX_API_KEY`, `BOX_CFN_LINT_SNAPSHOT_ID` | Upstash Box sandbox labs (Template Doctor); build the snapshot with `npm run box:snapshot` |
+| `UPSTASH_BOX_API_KEY`, `BOX_LAB_SNAPSHOT_ID` | Upstash Box sandbox labs (S3 Lab, IAM Linter, Template Doctor); build the snapshot with `npm run box:snapshot` |
+| `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN` | Dense Upstash Vector index (built-in `text-embedding-3-small`): knowledge base that grounds the tutor; seed with `npm run kb:seed` |
+| `UPSTASH_BLOB_TOKEN` | Private Blob bucket `cloudmaster-assets`: shared TTS/podcast audio cache (`audio-cache/`), local disk is the first tier |
 | `QUOTA_LABS_USER_DAILY`, `BOX_LAB_MAX_CONCURRENT` | Optional lab quota per signed-in user (default 15/day) and concurrent sandboxes per server (default 3) |
 | `UPSTASH_BLOB_TOKEN` | Upstash Blob bucket token (server-side only; `src/lib/blob.ts`) |
 | `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
@@ -54,7 +56,9 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run lint` | TypeScript type check (`tsc --noEmit`) |
 | `npm run build` / `npm start` | Production bundle (`dist/`) and run `dist/server.cjs` |
 | `npm run smoke` | End-to-end API smoke test against a running server (`BASE_URL`, `SMOKE_AI=0` to skip billable AI calls) |
-| `npm run box:snapshot` | Build the Upstash Box snapshot (cfn-lint preinstalled) and print its id |
+| `npm run dev:emulator` | Run the app with the Firebase Auth Emulator: real sign-in on localhost with no Google popup ("Local test account" button). Development only |
+| `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
+| `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
 | `npm run db:push` | Push the Drizzle schema to PostgreSQL |
 | `npm run cap:sync` | Build the web app and sync it into the iOS project |
 | `npm run cap:assets` | Generate iOS icons and splash screens |

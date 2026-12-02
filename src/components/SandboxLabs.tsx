@@ -1,0 +1,72 @@
+import React, { useState } from "react";
+import { Database, FlaskConical, KeyRound } from "lucide-react";
+import { TemplateDoctor } from "./TemplateDoctor";
+import { S3Lab } from "./S3Lab";
+import { triggerHaptic } from "../utils/haptics";
+import type { ProfessorDrillIntent } from "../types/studyLoop";
+
+type LabId = "s3" | "iam" | "cloudformation";
+
+const LABS: { id: LabId; label: string; icon: React.ElementType }[] = [
+  { id: "s3", label: "S3 Lab", icon: Database },
+  { id: "iam", label: "IAM Linter", icon: KeyRound },
+  { id: "cloudformation", label: "Template Doctor", icon: FlaskConical },
+];
+
+const LAB_KEY = "aws_sandbox_lab_tab_v1";
+
+interface SandboxLabsProps {
+  user: any;
+  onLaunchProfessorDrill: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
+}
+
+/** Hands-on labs that run in throwaway Upstash Box sandboxes. */
+export const SandboxLabs: React.FC<SandboxLabsProps> = ({ user, onLaunchProfessorDrill }) => {
+  const [lab, setLab] = useState<LabId>(() => {
+    try {
+      const saved = localStorage.getItem(LAB_KEY) as LabId | null;
+      return saved && LABS.some((l) => l.id === saved) ? saved : "s3";
+    } catch {
+      return "s3";
+    }
+  });
+
+  const pick = (id: LabId) => {
+    triggerHaptic("light");
+    setLab(id);
+    try {
+      localStorage.setItem(LAB_KEY, id);
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div role="tablist" aria-label="Sandbox labs" className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/70">
+        {LABS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={lab === id}
+            onClick={() => pick(id)}
+            className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              lab === id
+                ? "bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs"
+                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <Icon className="w-4 h-4 shrink-0" />
+            <span className="truncate">{label}</span>
+          </button>
+        ))}
+      </div>
+      {lab === "s3" ? (
+        <S3Lab user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
+      ) : (
+        <TemplateDoctor key={lab} kind={lab} user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
+      )}
+    </div>
+  );
+};
