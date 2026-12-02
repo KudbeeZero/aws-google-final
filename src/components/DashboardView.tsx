@@ -49,6 +49,8 @@ interface DashboardViewProps {
   studyHistory: { [key: string]: "known" | "review" | null };
   quizHistory: { [key: string]: boolean };
   totalQuizCount: number;
+  /** The readiness engine's headline percentage (readinessService). When given it replaces the local flashcard + quiz formula so the whole app shows one number. */
+  engineReadiness?: number;
   onNavigateToTab: (tab: string) => void;
   onSelectDomainForFlashcards: (domainId: string) => void;
   dailyStudyGoal: number;
@@ -76,6 +78,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   studyHistory,
   quizHistory,
   totalQuizCount,
+  engineReadiness,
   onNavigateToTab,
   onSelectDomainForFlashcards,
   dailyStudyGoal,
@@ -143,7 +146,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Exam Readiness Score calculation (50% flashcard mastery, 50% quiz accuracy)
   const flashcardWeight = (knownCards / (totalCards || 1)) * 50;
   const quizWeight = attemptedQuizzes > 0 ? (correctQuizzes / (totalQuizCount || 1)) * 50 : 0;
-  const readinessScore = Math.min(100, Math.round(flashcardWeight + quizWeight));
+  const localReadiness = Math.min(100, Math.round(flashcardWeight + quizWeight));
+  // One readiness number app-wide: prefer the engine's (it is evidence-scaled and matches the header pill and the Hub).
+  const readinessScore = typeof engineReadiness === "number" ? engineReadiness : localReadiness;
 
   // Determine readiness evaluation text
   let readinessLabel = "Inception";

@@ -2984,52 +2984,42 @@ Respond as a coordinated council where the lead specialist answers directly, cit
     }
   });
 
+  // GET /api/projections/global-benchmarks: REAL cohort statistics only. The cohort is the latest saved projection of
+  // each distinct learner on the track. Below MIN_COHORT learners nothing is invented: the response says "not ready"
+  // and the app shows how many learners are still needed (a made-up "1,240 learners" average used to be returned).
+  const MIN_COHORT = 30;
   app.get("/api/projections/global-benchmarks", async (req, res) => {
     const certTrack = VALID_CERT_TRACKS.has(String(req.query.certTrack)) ? String(req.query.certTrack) : "CLF-C02";
     const userScaled = Math.max(100, Math.min(1000, parseInt(String(req.query.scaledScore || "650"), 10) || 650));
 
-    const baselineAvg = certTrack === "SAA-C03" ? 688 : 714;
-    const baselineTopQ = certTrack === "SAA-C03" ? 812 : 835;
-
     try {
       const rows = await db
         .select({
+          userId: readinessProjections16.userId,
           scaledScore: readinessProjections16.scaledScore,
           dimensionsJson: readinessProjections16.dimensionsJson,
         })
         .from(readinessProjections16)
         .where(eq(readinessProjections16.certTrack, certTrack))
         .orderBy(desc(readinessProjections16.createdAt))
-        .limit(500);
+        .limit(5000);
 
-      if (rows.length < 3) {
-        const estPercentile = Math.max(5, Math.min(99, Math.round(((userScaled - 400) / 520) * 100)));
-        return res.json({
-          certTrack,
-          sampleSize: Math.max(1240, rows.length),
-          avgScaledScore: baselineAvg,
-          topQuartileScaledScore: baselineTopQ,
-          userPercentile: estPercentile,
-          pillarAverages: {
-            operational_excellence: 71,
-            security: 74,
-            reliability: 72,
-            performance_efficiency: 69,
-            cost_optimization: 73,
-            sustainability: 64,
-          },
-          source: "cloudsql",
-        });
+      // Latest projection per learner (rows are newest first).
+      const seen = new Set<number>();
+      const latest = rows.filter((r) => (seen.has(r.userId) ? false : (seen.add(r.userId), true)));
+
+      if (latest.length < MIN_COHORT) {
+        return res.json({ certTrack, ready: false, sampleSize: latest.length, minCohort: MIN_COHORT, source: "cloudsql" });
       }
 
-      const scores = rows.map((r) => r.scaledScore).sort((a, b) => a - b);
+      const scores = latest.map((r) => r.scaledScore).sort((a, b) => a - b);
       const avgScaledScore = Math.round(scores.reduce((s, v) => s + v, 0) / scores.length);
-      const topQuartileScaledScore = scores[Math.floor(scores.length * 0.75)] || baselineTopQ;
+      const topQuartileScaledScore = scores[Math.floor(scores.length * 0.75)];
       const belowCount = scores.filter((s) => s <= userScaled).length;
       const userPercentile = Math.max(1, Math.min(99, Math.round((belowCount / scores.length) * 100)));
 
       const pillarSums: Record<string, { sum: number; count: number }> = {};
-      for (const r of rows) {
+      for (const r of latest) {
         try {
           const dims = JSON.parse(r.dimensionsJson || "[]");
           if (Array.isArray(dims)) {
@@ -3043,24 +3033,16 @@ Respond as a coordinated council where the lead specialist answers directly, cit
           }
         } catch {}
       }
-
-      const pillarAverages: Record<string, number> = {
-        operational_excellence: 71,
-        security: 74,
-        reliability: 72,
-        performance_efficiency: 69,
-        cost_optimization: 73,
-        sustainability: 64,
-      };
-      for (const key of Object.keys(pillarAverages)) {
-        if (pillarSums[key]?.count) {
-          pillarAverages[key] = Math.round(pillarSums[key].sum / pillarSums[key].count);
-        }
+      const pillarAverages: Record<string, number> = {};
+      for (const [key, v] of Object.entries(pillarSums)) {
+        if (v.count >= MIN_COHORT) pillarAverages[key] = Math.round(v.sum / v.count);
       }
 
       return res.json({
         certTrack,
-        sampleSize: rows.length,
+        ready: true,
+        sampleSize: latest.length,
+        minCohort: MIN_COHORT,
         avgScaledScore,
         topQuartileScaledScore,
         userPercentile,
@@ -3068,23 +3050,8 @@ Respond as a coordinated council where the lead specialist answers directly, cit
         source: "cloudsql",
       });
     } catch {
-      const estPercentile = Math.max(5, Math.min(99, Math.round(((userScaled - 400) / 520) * 100)));
-      return res.json({
-        certTrack,
-        sampleSize: 1240,
-        avgScaledScore: baselineAvg,
-        topQuartileScaledScore: baselineTopQ,
-        userPercentile: estPercentile,
-        pillarAverages: {
-          operational_excellence: 71,
-          security: 74,
-          reliability: 72,
-          performance_efficiency: 69,
-          cost_optimization: 73,
-          sustainability: 64,
-        },
-        source: "baseline",
-      });
+      // Database unavailable: say so rather than showing invented numbers.
+      return res.json({ certTrack, ready: false, sampleSize: 0, minCohort: MIN_COHORT, source: "unavailable" });
     }
   });
 

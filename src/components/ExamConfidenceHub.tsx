@@ -649,13 +649,17 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
     fullName: d.name,
   }));
 
+  // Cohort numbers come only from real learners (the server returns ready:false below its minimum cohort).
+  const cohortReady = benchmarks?.ready === true;
+  const cohortNeeds = benchmarks && !benchmarks.ready ? Math.max(0, benchmarks.minCohort - benchmarks.sampleSize) : null;
   const pillarDimensions = report.dimensions16.filter((d) => d.group === "pillar");
   const radarData = pillarDimensions.map((p) => ({
     subject: p.shortName,
     candidate: p.score,
     target: p.target,
-    cohort: benchmarks?.pillarAverages?.[p.id as AwsPillarId] || 70,
+    cohort: cohortReady ? benchmarks?.pillarAverages?.[p.id as AwsPillarId] : undefined,
   }));
+  const hasCohortRadar = radarData.some((d) => typeof d.cohort === "number");
 
   const getToolIcon = (iconName: string) => {
     switch (iconName) {
@@ -1158,12 +1162,14 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                   </div>
                   <div className="mt-2">
                     <div className="text-3xl font-display font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                      {benchmarks ? `Top ${Math.max(1, 100 - benchmarks.userPercentile)}%` : "—"}
+                      {cohortReady ? `Top ${Math.max(1, 100 - (benchmarks!.userPercentile ?? 0))}%` : "—"}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
-                      {benchmarks
-                        ? `Cohort avg ${benchmarks.avgScaledScore} · ${benchmarks.sampleSize} learners`
-                        : "Syncing cohort telemetry"}
+                      {cohortReady
+                        ? `Cohort avg ${benchmarks!.avgScaledScore} · ${benchmarks!.sampleSize} learners`
+                        : cohortNeeds !== null
+                        ? `Unlocks at ${benchmarks!.minCohort} learners (${benchmarks!.sampleSize} so far)`
+                        : "Checking cohort data"}
                     </p>
                   </div>
                 </div>
@@ -1551,10 +1557,12 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                 <div className="flex items-center justify-between mb-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      6-Pillar Mastery vs. Global Cohort
+                      {hasCohortRadar ? "6-Pillar Mastery vs. Global Cohort" : "6-Pillar Mastery"}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Your score compared against global test-takers and target threshold
+                      {hasCohortRadar
+                        ? "Your score compared against other learners"
+                        : "Your score across the six Well-Architected pillars. Cohort comparison appears once enough learners have joined."}
                     </p>
                   </div>
                 </div>
@@ -1574,13 +1582,15 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                         fill="#FF9900"
                         fillOpacity={0.32}
                       />
-                      <Radar
-                        name="Global Avg"
-                        dataKey="cohort"
-                        stroke="#10b981"
-                        fill="#10b981"
-                        fillOpacity={0.14}
-                      />
+                      {hasCohortRadar && (
+                        <Radar
+                          name="Global Avg"
+                          dataKey="cohort"
+                          stroke="#10b981"
+                          fill="#10b981"
+                          fillOpacity={0.14}
+                        />
+                      )}
                       <Tooltip
                         contentStyle={{
                           borderRadius: "12px",
@@ -1661,7 +1671,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
               {pillarDimensions.map((dim) => {
                 const pillarMeta = AWS_SIX_PILLARS.find((p) => p.id === dim.id);
                 const agent = WORKFORCE_AGENTS[pillarMeta?.leadAgent || "archie"];
-                const cohortAvg = benchmarks?.pillarAverages?.[dim.id as AwsPillarId] || 70;
+                const cohortAvg = cohortReady ? benchmarks?.pillarAverages?.[dim.id as AwsPillarId] : undefined;
                 const isGap = dim.score < dim.target;
                 const isBriefingThis =
                   activeWeakBriefingId === `${report.certTrack}-${dim.id}` && weakBriefingLoading;
@@ -1702,14 +1712,16 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                         />
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        <span>Global avg: {cohortAvg}%</span>
-                        <span>
-                          {dim.score >= cohortAvg
-                            ? `+${dim.score - cohortAvg}% vs cohort`
-                            : `${dim.score - cohortAvg}% vs cohort`}
-                        </span>
-                      </div>
+                      {typeof cohortAvg === "number" && (
+                        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          <span>Global avg: {cohortAvg}%</span>
+                          <span>
+                            {dim.score >= cohortAvg
+                              ? `+${dim.score - cohortAvg}% vs cohort`
+                              : `${dim.score - cohortAvg}% vs cohort`}
+                          </span>
+                        </div>
+                      )}
 
                       <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                         {dim.insight}
