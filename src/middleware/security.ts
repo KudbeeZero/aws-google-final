@@ -24,11 +24,15 @@ const envNumber = (name: string, fallback: number): number => {
 const QUOTAS = {
   gemini: { guest: envNumber('QUOTA_GEMINI_GUEST_DAILY', 40), user: envNumber('QUOTA_GEMINI_USER_DAILY', 300) },
   audio: { guest: envNumber('QUOTA_AUDIO_GUEST_DAILY', 20), user: envNumber('QUOTA_AUDIO_USER_DAILY', 100) },
+  // Sandbox labs spin up a cloud container per run, so they are for signed-in users only.
+  labs: { guest: 0, user: envNumber('QUOTA_LABS_USER_DAILY', 15) },
 } as const;
 type QuotaCategory = keyof typeof QUOTAS;
+const QUOTA_LABELS: Record<QuotaCategory, string> = { gemini: "AI", audio: "audio", labs: "sandbox lab" };
 
 const quotaCategoryFor = (path: string): QuotaCategory | null => {
   if (path.startsWith('/api/audio') || path.startsWith('/api/elevenlabs')) return 'audio';
+  if (path.startsWith('/api/labs')) return 'labs';
   if (
     path.startsWith('/api/gemini') ||
     path.startsWith('/api/tutor') ||
@@ -144,8 +148,8 @@ export const aiRateLimiter = async (req: Request, res: Response, next: NextFunct
           limit,
           signedIn: caller.signedIn,
           message: caller.signedIn
-            ? `You have used today's ${limit} ${category === 'audio' ? 'audio' : 'AI'} requests. The quota resets at midnight UTC.`
-            : `Guest limit of ${limit} ${category === 'audio' ? 'audio' : 'AI'} requests per day reached. Sign in for a higher limit, or come back after midnight UTC.`,
+            ? `You have used today's ${limit} ${QUOTA_LABELS[category]} requests. The quota resets at midnight UTC.`
+            : `Guest limit of ${limit} ${QUOTA_LABELS[category]} requests per day reached. Sign in for a higher limit, or come back after midnight UTC.`,
           retryAfterSeconds: daily.retryAfterSeconds,
         });
       }

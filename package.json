@@ -12,6 +12,7 @@
     "db:local": "pglite-server --db=./.cache/pgdata --port=5432 --max-connections=10",
     "db:push": "drizzle-kit push --config src/db/drizzle.config.ts",
     "smoke": "node scripts/smoke-test.mjs",
+    "box:snapshot": "node scripts/build-lab-snapshot.mjs",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs"
@@ -30,6 +31,7 @@
     "@tailwindcss/vite": "^4.1.14",
     "@types/pg": "^8.20.0",
     "@upstash/blob": "^0.0.14",
+    "@upstash/box": "^0.8.1",
     "@vitejs/plugin-react": "^5.0.4",
     "algosdk": "^3.6.0",
     "dotenv": "^17.2.3",

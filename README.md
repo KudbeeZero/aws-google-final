@@ -33,6 +33,8 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 | `ELEVENLABS_API_KEY` (or `ELEVEN_LABS_API_KEY`) | ElevenLabs narration |
 | `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` | PostgreSQL connection used by the app |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Used only by drizzle-kit (`npm run db:push`) |
+| `UPSTASH_BOX_API_KEY`, `BOX_CFN_LINT_SNAPSHOT_ID` | Upstash Box sandbox labs (Template Doctor); build the snapshot with `npm run box:snapshot` |
+| `QUOTA_LABS_USER_DAILY`, `BOX_LAB_MAX_CONCURRENT` | Optional lab quota per signed-in user (default 15/day) and concurrent sandboxes per server (default 3) |
 | `UPSTASH_BLOB_TOKEN` | Upstash Blob bucket token (server-side only; `src/lib/blob.ts`) |
 | `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
 | `TRUST_PROXY_HOPS` | Reverse-proxy hops in front of the server (Cloud Run = 1, local = 0) |
@@ -52,6 +54,7 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run lint` | TypeScript type check (`tsc --noEmit`) |
 | `npm run build` / `npm start` | Production bundle (`dist/`) and run `dist/server.cjs` |
 | `npm run smoke` | End-to-end API smoke test against a running server (`BASE_URL`, `SMOKE_AI=0` to skip billable AI calls) |
+| `npm run box:snapshot` | Build the Upstash Box snapshot (cfn-lint preinstalled) and print its id |
 | `npm run db:push` | Push the Drizzle schema to PostgreSQL |
 | `npm run cap:sync` | Build the web app and sync it into the iOS project |
 | `npm run cap:assets` | Generate iOS icons and splash screens |

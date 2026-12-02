@@ -11,6 +11,7 @@ import { requireAuth } from "./src/middleware/auth.js";
 import { adminAuth } from "./src/lib/firebase-admin.js";
 import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } from "./src/middleware/security.js";
 import { db } from "./src/db/index.js";
+import { lintCloudFormation, isBoxLabConfigured, LabError, startLabReaper } from "./src/services/boxLab.js";
 import {
   users,
   userProgress,
@@ -917,6 +918,23 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         agentName: req.body.agentName || "AWS Agent",
         agentRole: req.body.agentRole || "AWS Specialist"
       });
+    }
+  });
+
+  // API: Sandbox labs (Upstash Box). Signed-in users only: each run is a throwaway, network-isolated container.
+  app.get("/api/labs/status", (_req, res) => {
+    res.json({ templateDoctor: isBoxLabConfigured() });
+  });
+
+  app.post("/api/labs/template-doctor", requireAuth, aiRateLimiter, async (req, res) => {
+    try {
+      return res.json(await lintCloudFormation(req.body?.template));
+    } catch (err: any) {
+      if (err instanceof LabError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      console.error("[labs] unexpected error:", err);
+      return res.status(500).json({ error: "The lab hit an unexpected error.", code: "sandbox_failed" });
     }
   });
 
@@ -3910,6 +3928,7 @@ export class ErrorOverlay {}
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    startLabReaper(); // removes sandbox boxes that outlived a crashed or timed-out request
   });
 }
 
