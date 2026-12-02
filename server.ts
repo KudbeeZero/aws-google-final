@@ -30,6 +30,7 @@ import {
   appEvents,
 } from "./src/db/schema.js";
 import { sanitizeEvent, ANON_ID_PATTERN } from "./src/services/analyticsEvents.js";
+import { getEntitlement, setEntitlement, proGatingEnabled } from "./src/services/entitlements.js";
 import { eq, desc, and, gte, sql } from "drizzle-orm";
 import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
@@ -2047,6 +2048,54 @@ Produce:
     } catch (err) {
       console.error("Failed to fetch progress from Postgres:", err);
       res.status(500).json({ error: "Database error" });
+    }
+  });
+
+  // ---- Subscriptions (P4) ----
+  // GET /api/entitlements: what the signed-in learner has. The client only displays this; limits are
+  // enforced server-side (src/middleware/security.ts and the lab routes).
+  app.get("/api/entitlements", requireAuth, async (req: any, res) => {
+    const ent = await getEntitlement(req.user.uid);
+    res.json({ ...ent, gating: proGatingEnabled() });
+  });
+
+  // Dev-only: flip the local test account between plans to exercise gating. Works only with the Auth
+  // Emulator (never in production, where FIREBASE_AUTH_EMULATOR_HOST is ignored).
+  app.post("/api/dev/entitlement", requireAuth, async (req: any, res) => {
+    if (process.env.NODE_ENV === "production" || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+      return res.status(404).json({ error: "Not found" });
+    }
+    const plan = req.body?.plan === "pro" ? "pro" : "free";
+    const until = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const ok = await setEntitlement(req.user.uid, plan, until, plan === "pro" ? "dev" : "none");
+    res.json({ ok, plan });
+  });
+
+  // RevenueCat webhook (configure in the RevenueCat dashboard with the same Authorization header value in
+  // REVENUECAT_WEBHOOK_SECRET). app_user_id must be the Firebase uid. Pro stays active until the period ends,
+  // so a cancellation does not revoke it early; EXPIRATION does.
+  app.post("/api/webhooks/revenuecat", async (req, res) => {
+    const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
+    const given = String(req.headers.authorization || "");
+    const okAuth =
+      !!secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+    if (!okAuth) return res.status(401).json({ error: "unauthorized" });
+    try {
+      const ev = req.body?.event || {};
+      const uid = typeof ev.app_user_id === "string" ? ev.app_user_id : "";
+      if (!uid) return res.status(400).json({ error: "missing app_user_id" });
+      const active = ["INITIAL_PURCHASE", "RENEWAL", "PRODUCT_CHANGE", "UNCANCELLATION", "NON_RENEWING_PURCHASE"].includes(ev.type);
+      const ended = ev.type === "EXPIRATION";
+      const expiresAt = Number(ev.expiration_at_ms);
+      if (active && Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+        await setEntitlement(uid, "pro", new Date(expiresAt), "revenuecat");
+      } else if (ended) {
+        await setEntitlement(uid, "free", null, "revenuecat");
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("revenuecat webhook failed:", err);
+      res.status(500).json({ error: "webhook failed" });
     }
   });
 

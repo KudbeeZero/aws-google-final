@@ -123,7 +123,7 @@ function terms(c: LegalConfig): string {
 <p>The tutor and other AI features can make mistakes. Always check important facts against the official AWS documentation before relying on them.</p>
 
 <h2>Subscriptions (when offered)</h2>
-<p>Some features may be offered as an auto-renewing subscription purchased through your Apple ID. Payment is charged to your Apple ID account at confirmation; it renews automatically unless cancelled at least 24 hours before the end of the current period; you can manage or cancel it in your Apple ID account settings. Prices are shown in the app before you buy. Free features remain available without a subscription.</p>
+<p>Some features may be offered as an auto-renewing subscription purchased through your Apple ID. Payment is charged to your Apple ID account at confirmation; it renews automatically unless cancelled at least 24 hours before the end of the current period; you can manage or cancel it in your Apple ID account settings. Prices are shown in the app before you buy. Free features remain available without a subscription. <strong>Deleting your CloudMaster account does not cancel an Apple subscription</strong>: cancel it in your Apple ID account settings first.</p>
 
 <h2>Availability and changes</h2>
 <p>The service is provided "as is" and may change, be interrupted or be discontinued. We may update these terms; continued use means you accept the update.</p>

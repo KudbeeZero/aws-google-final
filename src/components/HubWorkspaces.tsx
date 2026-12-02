@@ -62,6 +62,7 @@ import { Skeleton } from "./Skeleton";
 import { DeleteAccountCard } from "./DeleteAccountCard";
 import { LegalLinks } from "./LegalLinks";
 import { AnalyticsToggle } from "./AnalyticsToggle";
+import { ProCard } from "./ProCard";
 
 // Heavy, rarely-first views load on demand (the Algorand SDK alone is several hundred KB).
 const AgentSwarmHub = lazy(() => import("./AgentSwarmHub").then((m) => ({ default: m.AgentSwarmHub })));
@@ -883,6 +884,8 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
               </div>
             </div>
           </div>
+
+          <ProCard signedIn={Boolean(user?.uid) && !user?.isAnonymous} />
 
           <AnalyticsToggle />
 

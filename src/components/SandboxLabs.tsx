@@ -3,6 +3,7 @@ import { Database, FlaskConical, KeyRound } from "lucide-react";
 import { TemplateDoctor } from "./TemplateDoctor";
 import { S3Lab } from "./S3Lab";
 import { triggerHaptic } from "../utils/haptics";
+import { ProCard } from "./ProCard";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
 type LabId = "s3" | "iam" | "cloudformation";
@@ -43,6 +44,7 @@ export const SandboxLabs: React.FC<SandboxLabsProps> = ({ user, onLaunchProfesso
 
   return (
     <div className="space-y-4">
+      <ProCard variant="banner" signedIn={Boolean(user?.uid) && !user?.isAnonymous} />
       <div role="tablist" aria-label="Sandbox labs" className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/70">
         {LABS.map(({ id, label, icon: Icon }) => (
           <button

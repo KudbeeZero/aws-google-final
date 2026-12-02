@@ -18,7 +18,7 @@ ship, because they change the answers. Analytics (P5) is already reflected below
 | User content: Other user content (study history, tutor and interview text) | Yes (signed-in sync) | Yes | No | App functionality |
 | Usage data: Product Interaction | Yes (anonymous events; can be turned off in Preferences) | No (random device ID, never joined to the account) | No | Analytics |
 | Identifiers: Device ID (the random analytics ID, declared conservatively) | Yes | No | No | Analytics |
-| Purchases | No (until P4 ships; Apple handles payment) | n/a | No | n/a |
+| Purchases (subscription status) | Only when Pro is enabled: Apple processes payment; we store plan and expiry per account (RevenueCat receives the Apple ID-linked purchase record). Update this row and the privacy policy before enabling Pro | Yes | No | App functionality |
 | Diagnostics / crash data | No (until Crashlytics is added) | n/a | No | n/a |
 
 Guests who never sign in keep study data on the device only.

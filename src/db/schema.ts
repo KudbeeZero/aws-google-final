@@ -6,6 +6,10 @@ export const users = pgTable("users", {
   uid: text("uid").notNull().unique(), // Firebase Auth UID
   email: text("email").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Subscription entitlement (P4). The server is the source of truth; clients only display it.
+  plan: text("plan").default("free").notNull(), // "free" | "pro"
+  proUntil: timestamp("pro_until"), // null for free; pro is active while proUntil is in the future
+  entitlementSource: text("entitlement_source").default("none").notNull(), // "none" | "revenuecat" | "dev"
 });
 
 // Define 'user_progress' table

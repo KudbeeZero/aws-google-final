@@ -6,3 +6,9 @@
  * for a non-store build with VITE_ENABLE_SLOT_GAMES=true.
  */
 export const SLOT_GAMES_ENABLED = import.meta.env.VITE_ENABLE_SLOT_GAMES === "true";
+
+/**
+ * Pro subscription UI (paywall, upgrade prompts, Pro card). OFF by default: purchases need the Apple
+ * Developer account and App Store Connect products. The server decides what is actually allowed.
+ */
+export const PRO_ENABLED = import.meta.env.VITE_PRO_ENABLED === "true";

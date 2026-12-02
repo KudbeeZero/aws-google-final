@@ -42,7 +42,7 @@ export const DeleteAccountCard: React.FC<{ uid: string }> = ({ uid }) => {
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">Delete account</h3>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             Permanently deletes your sign-in, study progress, readiness history, tutor and interview history, cloud-synced data
-            and leaderboard entry. This cannot be undone. Data saved only in this browser is cleared too.
+            and leaderboard entry. This cannot be undone. Data saved only in this browser is cleared too. If you subscribe to Pro, cancel the subscription in your Apple ID settings first: deleting the account does not cancel it.
           </p>
         </div>
       </div>
