@@ -1,3 +1,4 @@
+import 'dotenv/config'; // ES imports are hoisted, so load .env before the pool reads process.env
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pkg from 'pg';
 const { Pool } = pkg;

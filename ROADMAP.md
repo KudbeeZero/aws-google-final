@@ -94,3 +94,77 @@ To ensure strict type-safety and long-term codebase maintainability, here are th
     - **File:** `src/components/InteractiveProfessor.tsx`
     - **Cause:** Parsing potentially null variables returned from `localStorage` without a fallback or type coercion.
     - **Status:** ✅ Resolved
+
+---
+
+## 💻 Local Migration & App Store Launch (added 2026-12-01)
+
+Migrating off Google AI Studio to a local Windows laptop, then shipping to the Apple App Store via Capacitor.
+
+### Phase A: Run locally
+
+| Step | Item | Status |
+| :---: | :--- | :--- |
+| A1 | `.env` created (`GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `SQL_*`); `.env.example` restored to the three app keys plus `SQL_*` placeholders | ✅ Done |
+| A2 | Local PostgreSQL 18 database `awsccp` created; 10 Drizzle tables pushed with `npm run db:push` | ✅ Done |
+| A3 | Fixed `.env` load order: `src/db/index.ts` now imports `dotenv/config` so the pool sees `SQL_*` (the health check reported `database: connected`) | ✅ Done |
+| A4 | `PORT` env var supported in `server.ts` (default 3000) | ✅ Done |
+| A5 | ElevenLabs TTS verified locally (`/api/elevenlabs/tts` returns `audio/mpeg`) | ✅ Done |
+| A11 | Replaced non-existent primary model `gemini-4-hydrogen` (15 s timeout per call) with configurable `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and `GEMINI_FALLBACK_MODEL` (`gemini-3.1-flash-lite`); chat latency about 15 s down to about 1 s | ✅ Done |
+| A12 | `npm run smoke` end-to-end API smoke test (19 checks: health/db, auth rejection, Gemini, ElevenLabs); 19/19 pass locally | ✅ Done |
+| A6 | Add a real `GEMINI_API_KEY` to `.env` (health shows `aiConfigured: false`; the professor chat returns mock answers until set) | ✅ Done (key set and verified) |
+| A7 | Rotate the keys that were exposed in the old uncommitted `.env.example` (xAI, DeepSeek, Inception, ElevenLabs) | ⏳ Pending (needs user) |
+| A8 | Verify Firebase Auth and Firestore on `localhost` (add `localhost` to Firebase Authorized Domains; confirm the `ai-studio-…` Firestore DB exists in the project) | ⏳ Pending |
+| A9 | Create a dedicated Postgres app user for `awsccp` instead of using the `postgres` superuser | ⏳ Pending |
+| A10 | Remove the unused PGlite `db:local` script and dev dependencies | ⏳ Pending |
+
+### Phase B: Production readiness
+
+| Step | Item | Status |
+| :---: | :--- | :--- |
+| B1 | Dockerfile and `.dockerignore` for Cloud Run | ✅ Added (not yet built; Docker not installed locally) |
+| B2 | CORS allowance for native shells (`capacitor://localhost`, plus `CORS_ORIGINS`) | ✅ Done |
+| B3 | Audit `/api/*` routes: about 31 of 45 lack `requireAuth`; add auth and per-user quotas on Gemini/ElevenLabs routes | ⏳ Pending |
+| B4 | Move `.cache` leaderboard and audio persistence to the database or Cloud Storage (Cloud Run disk is ephemeral); `.cache/` is now gitignored | ⏳ Pending |
+| B5 | Production Postgres on Cloud SQL (SSL, dedicated user, migration step; there is no `drizzle/` migrations folder yet) | ⏳ Pending |
+| B6 | Deploy backend to Google Cloud Run; deploy `firestore.rules`; add production domain to Firebase Authorized Domains | ⏳ Pending (needs GCP project) |
+| B7 | Smoke tests (`/api/health`, auth middleware) and bundle code-splitting (`manualChunks`) | ⏳ Pending |
+
+### Phase C: iOS App Store (Capacitor)
+
+| Step | Item | Status |
+| :---: | :--- | :--- |
+| C1 | Capacitor installed, `capacitor.config.ts` and `ios/` project generated; `src/lib/apiBase.ts` routes `/api` to `VITE_API_BASE_URL` in the native shell. Scripts: `cap:sync`, `cap:assets` | ✅ Done (not yet built in Xcode) |
+| C2 | Enroll in the Apple Developer Program and confirm the bundle ID (placeholder `com.kudbee.cloudmaster`) | ⏳ Pending (needs user) |
+| C3 | Sign in with Apple (required because Google sign-in is offered, guideline 4.8) | ⏳ Pending |
+| C4 | In-app account deletion (guideline 5.1.1(v)) | ⏳ Pending |
+| C5 | Privacy policy and terms pages, App Store privacy labels, `PrivacyInfo.xcprivacy` | ⏳ Pending |
+| C6 | Native features to avoid a 4.2 "web wrapper" rejection: haptics, offline mode, study-reminder notifications, native audio | ⏳ Pending |
+| C7 | App icon (1024px source), splash screen, App Store screenshots | ⏳ Pending |
+| C8 | Cloud Mac build and signing (Codemagic or GitHub Actions macOS), TestFlight beta, then App Store submission | ⏳ Pending |
+
+---
+
+## 🚀 Phase D: App Improvement Ideas (added 2026-12-01)
+
+Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
+- **Inception `mercury-2`:** both keys return model lists and chat completions in about 1 second. Mercury is a reasoning model, so use `max_tokens` of 500 or more (an 80-token cap was consumed entirely by reasoning and returned no text). Inception reportedly blocks cloud/AWS IPs, so test it from Cloud Run before relying on it in production.
+- **xAI:** key is valid. Models include `grok-4.20-non-reasoning`, `grok-4.20-reasoning`, `grok-4.3` through `grok-4.7` and the `grok-imagine-*` image/video models. A `grok-4.20-non-reasoning` chat completion works.
+- Neither provider is wired into the app yet. Gemini is still the only AI backend, and `GEMINI_API_KEY` is still empty.
+
+| Step | Idea | Why it matters | Status |
+| :---: | :--- | :--- | :--- |
+| D1 | **Provider-agnostic AI layer** in `server.ts`: one `generate()` with a fallback chain, Gemini → Inception `mercury-2` (fast, cheap drills and question generation) → xAI Grok (deep explanations) | Removes the single point of failure and the empty-Gemini-key problem, and cuts cost and latency on high-volume routes | 💡 Proposed |
+| D2 | **Real exam simulator**: 65 questions (50 scored + 15 unscored), 90-minute timer, scaled score 100–1000 with a 700 pass mark, weighted by the four CLF-C02 domains (Security 30%, Technology 34%, Cloud Concepts 24%, Billing 12%) | The core outcome users pay for; today's mixed quizzes and games don't mirror the real exam | 💡 Proposed |
+| D3 | **Spaced repetition (FSRS or SM-2)** for flashcards, the Distractor Vault and missed questions, with a daily review queue | Biggest proven retention gain; uses data the app already stores | 💡 Proposed |
+| D4 | **Adaptive weak-area targeting**: pick the next questions by domain and service accuracy, and show a domain-level readiness score | Turns the telemetry in `ProactiveGapFiller` and `ReadinessMilestones` into guidance | 💡 Proposed |
+| D5 | **Question quality pipeline**: AI-generated questions get a second-model verification pass, a "report this question" button, and the `verified_questions` table as the source of truth | Wrong answers in an exam-prep app destroy trust and invite bad reviews | 💡 Proposed |
+| D6 | **Offline-first study mode**: cache question banks and lessons locally (IndexedDB), queue progress writes and sync later (builds on Task 3 reconciliation) | Study on planes and trains; important for native-app quality | 💡 Proposed |
+| D7 | **Study reminders and streak protection**: local notifications at the user's preferred time, an iOS home-screen widget for streak and next review | Retention and daily-active use | 💡 Proposed |
+| D8 | **Voice-first learning**: use the existing ElevenLabs narrators for hands-free review sessions, with speech-in answers | Differentiator; reuses Task 11 and Task 24 audio infrastructure | 💡 Proposed |
+| D9 | **Code health**: `server.ts` is about 3,900 lines in one file, so split it into route modules (ai, audio, progress, leaderboard, agents) with shared middleware | Faster builds, testability, safer changes | 💡 Proposed |
+| D10 | **Test and quality gates**: Vitest for services (gamification, audio cache, reconciliation), Playwright smoke flows, CI running lint, build and tests | No tests exist today; needed before store submissions | 💡 Proposed |
+| D11 | **Accessibility and polish**: VoiceOver labels, Dynamic Type, reduced-motion respect for confetti and slot animations, high-contrast checks | App Store quality bar and review risk | 💡 Proposed |
+| D12 | **Apple rating risk: simulated gambling.** `NewAgeSlotMachine`, loot crates and boss raids may force a 17+ age rating or draw review scrutiny (guidelines 5.3 and 1.4), which hurts a study-app audience. Decide whether to keep them, soften them (no slot-reel or "gamble" language), or ship them only in the web build | Avoids a rejection or a bad age rating late in submission | ⚠️ Needs decision |
+| D13 | **Analytics and crash reporting** (privacy-respecting) to see where learners drop off | Data to prioritise everything above | 💡 Proposed |
+| D14 | **Monetisation plan**: free tier plus Pro (full exam simulator, unlimited AI tutor) using StoreKit or RevenueCat; note Apple requires in-app purchase for digital content | Needed to cover Gemini, ElevenLabs and hosting costs at scale | 💡 Proposed |

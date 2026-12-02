@@ -9,9 +9,20 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "db:local": "pglite-server --db=./.cache/pgdata --port=5432 --max-connections=10",
+    "db:push": "drizzle-kit push --config src/db/drizzle.config.ts",
+    "smoke": "node scripts/smoke-test.mjs",
+    "cap:sync": "vite build && cap sync ios",
+    "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "@elevenlabs/cli": "^1.12.2",
     "@elevenlabs/elevenlabs-js": "^2.79.0",
     "@google/genai": "^3.6.1",
@@ -37,6 +48,10 @@
     "vite": "^6.2.3"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",

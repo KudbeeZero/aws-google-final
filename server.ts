@@ -28,6 +28,10 @@ import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
 dotenv.config();
 
+// Cheap-but-capable defaults; override in .env. ("gemini-4-hydrogen" does not exist and cost 15s per call before falling back.)
+const GEMINI_PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
+
 // Global Process Error Handlers to prevent server crashes
 process.on('uncaughtException', (err) => {
   console.error('[CRITICAL] Uncaught Exception:', err);
@@ -295,8 +299,8 @@ async function generateTextWithFallback(options: {
   const {
     contents,
     config,
-    primaryModel = "gemini-4-hydrogen",
-    fallbackModel = "gemini-3.1-flash-lite",
+    primaryModel = GEMINI_PRIMARY_MODEL,
+    fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini",
     primaryTimeoutMs = 15000,
     fallbackTimeoutMs = 22000,
@@ -357,8 +361,8 @@ async function* streamTextWithFallback(options: {
   const {
     contents,
     config,
-    primaryModel = "gemini-4-hydrogen",
-    fallbackModel = "gemini-3.1-flash-lite",
+    primaryModel = GEMINI_PRIMARY_MODEL,
+    fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini Stream",
     signal,
     primaryFirstChunkTimeoutMs = 7000,
@@ -556,10 +560,23 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffe
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Global Security Hardening Middlewares
   app.use(securityHeaders);
+  // Allow the native iOS/Android shells (Capacitor) and any configured web origins to call the API.
+  const allowedOrigins = new Set(["capacitor://localhost", "ionic://localhost", "https://localhost", ...(process.env.CORS_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean)]);
+  app.use("/api", (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
   app.use("/api", rateLimiter);
   app.use(express.json({ limit: "6mb" })); // Supports audio transcription blobs safely
   app.use("/api", promptInjectionGuard);
@@ -990,8 +1007,8 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       ok: true,
       status: "ok",
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
-      primaryModel: "gemini-4-hydrogen",
-      fallbackModel: "gemini-3.1-flash-lite",
+      primaryModel: GEMINI_PRIMARY_MODEL,
+      fallbackModel: GEMINI_FALLBACK_MODEL,
       database: dbConnected ? "connected" : "fallback",
       timestamp: new Date().toISOString(),
     });
@@ -1369,7 +1386,7 @@ Rules:
           scriptResponse = await withGeminiRetry(
             () =>
               ai.models.generateContent({
-                model: "gemini-4-hydrogen",
+                model: GEMINI_PRIMARY_MODEL,
                 contents: scriptPrompt,
                 config: {
                   thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -1382,13 +1399,13 @@ Rules:
           );
         } catch (primaryScriptErr: any) {
           console.warn(
-            "[Podcast] gemini-4-hydrogen script unavailable, falling back to gemini-3.1-flash-lite:",
+            "[Podcast] primary script model unavailable, falling back:",
             primaryScriptErr?.message || primaryScriptErr
           );
           scriptResponse = await withGeminiRetry(
             () =>
               ai.models.generateContent({
-                model: "gemini-3.1-flash-lite",
+                model: GEMINI_FALLBACK_MODEL,
                 contents: scriptPrompt,
                 config: {
                   responseMimeType: "application/json",
