@@ -16,8 +16,8 @@ These tasks are structured to deliver a robust, persistent, and highly polished 
 | **2** | **Multi-Module Progress Persistence** | Extend the PostgreSQL (`user_progress`) schema and backend Express endpoints to fully persist student progress in sub-modules like *HonePathwayView*, *TrickQuestionSimulator*, and *TheDistractorVault*, ensuring no progress is lost across page sessions. | ✅ Completed |
 | **3** | **Offline-to-Cloud State Reconciliation** | Design an intelligent syncing mechanism that handles state reconciliation for users starting as guests (stored in `localStorage`) or offline, merging their study sessions and logs cleanly upon authentication/reconnection. | ✅ Completed |
 | **4** | **Technical Interview / Exam Simulator Archival** | Build database storage schemas to save and display historic technical interview transcripts, scores, and mock interview cards inside the student dashboard for comprehensive performance analysis over time. | ✅ Completed |
-| **5** | **Graceful Session & Middleware Error Handling** | Refine backend auth middleware to handle network dropouts, stale Firebase tokens, or database connection pool timeouts gracefully without crashing or freezing active study timers. | ⏳ Pending |
-| **6** | **High-Fidelity Streak Landmark Visualizer** | Implement premium animated canvas celebrations (using particle or firework micro-interactions) in the dashboard when the study streak reaches significant milestones like the 3-day or 7-day targets. | ⏳ Pending |
+| **5** | **Graceful Session & Middleware Error Handling** | Refine backend auth middleware to handle network dropouts, stale Firebase tokens, or database connection pool timeouts gracefully without crashing or freezing active study timers. | ✅ Completed |
+| **6** | **High-Fidelity Streak Landmark Visualizer** | Implement premium animated canvas celebrations (using particle or firework micro-interactions) in the dashboard when the study streak reaches significant milestones like the 3-day or 7-day targets. | 🟡 Partial (goal-completion confetti exists in `GoalConfettiBurst`; 3-day and 7-day streak landmark canvas not built) |
 
 ---
 
@@ -112,8 +112,11 @@ Migrating off Google AI Studio to a local Windows laptop, then shipping to the A
 | A5 | ElevenLabs TTS verified locally (`/api/elevenlabs/tts` returns `audio/mpeg`) | ✅ Done |
 | A11 | Replaced non-existent primary model `gemini-4-hydrogen` (15 s timeout per call) with configurable `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and `GEMINI_FALLBACK_MODEL` (`gemini-3.1-flash-lite`); chat latency about 15 s down to about 1 s | ✅ Done |
 | A12 | `npm run smoke` end-to-end API smoke test (19 checks: health/db, auth rejection, Gemini, ElevenLabs); 19/19 pass locally | ✅ Done |
+| A13 | Upstash audit: **Vector** token works (index emptied 2026-12-02, backup kept locally); **Redis** host is dead (not used by the app); **Box** key (new) verified: test box created, ran `node -v`, and was deleted (0 boxes left). `@upstash/box` 0.8.1 and `@upstash/cli` 1.8.0 install fine (kept out of the repo for now) | ✅ Done |
+| A14 | Honest readiness: headline readiness and CMI-16 stay 0 until real evidence exists; removed code that fabricated random study minutes for new signed-in users; Hub reads the localStorage keys the Vault and Architecture components actually write | ✅ Done |
+| A15 | Build fix: `bun.lock` regenerated after adding Capacitor/PGlite (Cloudflare Pages runs a frozen bun install); `package-lock.json` removed; Dockerfile uses bun. PR #1 and #2 Cloudflare checks pass | ✅ Done |
 | A6 | Add a real `GEMINI_API_KEY` to `.env` (health shows `aiConfigured: false`; the professor chat returns mock answers until set) | ✅ Done (key set and verified) |
-| A7 | Rotate the keys that were exposed in the old uncommitted `.env.example` (xAI, DeepSeek, Inception, ElevenLabs) | ⏳ Pending (needs user) |
+| A7 | Rotate the keys that were exposed in the old uncommitted `.env.example` (xAI, DeepSeek, Inception, ElevenLabs) | ⏳ Pending (needs user; also rename `GITHUB_PRIVATE_KEY`, which is a personal access token, to `GITHUB_TOKEN`) |
 | A8 | Verify Firebase Auth and Firestore on `localhost` (add `localhost` to Firebase Authorized Domains; confirm the `ai-studio-…` Firestore DB exists in the project) | ⏳ Pending |
 | A9 | Create a dedicated Postgres app user for `awsccp` instead of using the `postgres` superuser | ⏳ Pending |
 | A10 | Remove the unused PGlite `db:local` script and dev dependencies | ⏳ Pending |
@@ -154,7 +157,7 @@ Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
 
 | Step | Idea | Why it matters | Status |
 | :---: | :--- | :--- | :--- |
-| D1 | **Provider-agnostic AI layer** in `server.ts`: one `generate()` with a fallback chain, Gemini → Inception `mercury-2` (fast, cheap drills and question generation) → xAI Grok (deep explanations) | Removes the single point of failure and the empty-Gemini-key problem, and cuts cost and latency on high-volume routes | 💡 Proposed |
+| D1 | **Provider-agnostic AI layer** in `server.ts`: one `generate()` with a fallback chain, Gemini → Inception `mercury-2` (fast, cheap drills and question generation) → xAI Grok (deep explanations) | Removes the single point of failure and the empty-Gemini-key problem, and cuts cost and latency on high-volume routes | 💡 Proposed (Gemini model now configurable via `GEMINI_MODEL`; Inception and xAI keys verified but not wired) |
 | D2 | **Real exam simulator**: 65 questions (50 scored + 15 unscored), 90-minute timer, scaled score 100–1000 with a 700 pass mark, weighted by the four CLF-C02 domains (Security 30%, Technology 34%, Cloud Concepts 24%, Billing 12%) | The core outcome users pay for; today's mixed quizzes and games don't mirror the real exam | 💡 Proposed |
 | D3 | **Spaced repetition (FSRS or SM-2)** for flashcards, the Distractor Vault and missed questions, with a daily review queue | Biggest proven retention gain; uses data the app already stores | 💡 Proposed |
 | D4 | **Adaptive weak-area targeting**: pick the next questions by domain and service accuracy, and show a domain-level readiness score | Turns the telemetry in `ProactiveGapFiller` and `ReadinessMilestones` into guidance | 💡 Proposed |
@@ -171,21 +174,23 @@ Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
 
 ---
 
-## 🧭 Next Steps, in Order (updated 2026-12-01)
+## 🧭 Next Steps, in Order (updated 2026-12-02)
 
-Draft PR: https://github.com/KudbeeZero/aws-google-final/pull/1 (branch `feat/local-migration-ios-shell`, not merged).
+Open draft PRs (never merged without approval): [#1](https://github.com/KudbeeZero/aws-google-final/pull/1) `feat/local-migration-ios-shell` into `main`, and [#2](https://github.com/KudbeeZero/aws-google-final/pull/2) `feat/swarm-hub-redesign` stacked on #1. `main` has not moved; both Cloudflare Pages checks pass.
 
 | Order | Step | Roadmap items | Needs user? | Status |
 | :---: | :--- | :--- | :---: | :--- |
-| 1 | **Security hardening:** require auth on the SQS routes; audit the other unprotected routes; per-user quotas on Gemini and ElevenLabs routes; check the prompt-injection guard (an obvious attack returned HTTP 200); rotate the exposed keys | B3, A7 | Key rotation only | ⏳ Next |
-| 2 | **Prove it locally:** add `localhost` to Firebase Authorized Domains; browser click-through of the UI; dedicated Postgres user; wire the Inception and Grok fallback chain | A8, A9, D1 | Firebase console | ⏳ Pending |
-| 3 | **Deploy backend:** GCP project with Cloud Run and Cloud SQL; move `.cache` data to the database or Cloud Storage; SSL and migrations; deploy `firestore.rules` | B4, B5, B6 | GCP project | ⏳ Pending |
-| 4 | **Apple blockers:** enroll in the Apple Developer Program and confirm the bundle ID; Sign in with Apple; in-app account deletion; privacy policy and terms; decide D12 (slot machine and loot crates vs a 17+ age rating); native features; icon, splash and screenshots | C2 to C7, D12 | Enrollment, D12 decision | ⏳ Pending |
-| 5 | **Ship:** cloud Mac build and signing, TestFlight, App Store submission | C8 | Apple account | ⏳ Pending |
+| 1 | **Security hardening:** require auth on the SQS routes (`purge`, `redrive-dlq`, `send` are open today); audit the other unprotected routes; per-user quotas on Gemini and ElevenLabs routes; check the prompt-injection guard (an obvious attack returned HTTP 200); rotate the exposed keys | B3, A7 | Key rotation only | ⏳ Next |
+| 2 | **Vector memory:** create a dense Upstash Vector index with a built-in embedding model, then build the service, knowledge base and tutor retrieval | Phase E | New index URL and token | ⏳ Planned |
+| 3 | **Prove it locally:** add `localhost` to Firebase Authorized Domains; sign-in test of Hub cloud sync; dedicated Postgres user; Inception and Grok fallback chain | A8, A9, D1 | Firebase console | ⏳ Pending |
+| 4 | **Deploy backend:** GCP project with Cloud Run and Cloud SQL; move `.cache` data to the database or Cloud Storage; SSL and migrations; deploy `firestore.rules` | B4, B5, B6 | GCP project | ⏳ Pending |
+| 5 | **Apple blockers:** Developer Program enrollment and bundle ID; Sign in with Apple; account deletion; privacy policy; decide D12 (slot machine and loot crates vs a 17+ age rating); native features; icon, splash, screenshots | C2 to C7, D12 | Enrollment, D12 decision | ⏳ Pending |
+| 6 | **Ship:** cloud Mac build and signing, TestFlight, App Store submission | C8 | Apple account | ⏳ Pending |
 
-Then the improvement ideas in Phase D, starting with D2 (real exam simulator), D3 (spaced repetition), D4 (adaptive weak-area targeting) and D5 (question quality checks).
+**Verified so far:** lint and build pass; `npm run smoke` 19/19 (15 without AI calls); local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2`, xAI, Upstash Vector and Upstash Box keys all work; GitHub token authenticates. Mobile and desktop UI checked with headless Chromium screenshots. **Not yet verified:** Firebase sign-in and Hub cloud sync, the iOS app in Xcode, the Docker image, dark mode, a real device, and the cross-aware tutor strip with real workforce data.
 
-**Verified so far:** lint and build pass; `npm run smoke` 19/19; local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2` and xAI keys all work. **Not yet verified:** Firebase sign-in, the iOS app in Xcode, the Docker image, and UI click-through.
+**Dead or unused credentials:** Upstash Redis (host gone), QStash (points at localhost), `GITHUB_PRIVATE_KEY` (a PAT, unused by the app).
+
 
 ---
 
