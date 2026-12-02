@@ -118,6 +118,7 @@ Migrating off Google AI Studio to a local Windows laptop, then shipping to the A
 | A16 | Upstash agent tooling: remote MCP server `https://mcp.upstash.com/mcp` added to the local Claude Code config (needs the user's browser OAuth sign-in via `/mcp`); 14 Upstash skills installed at project scope in `.claude/skills/` (untracked, not committed; review before committing) | 🟡 Installed, MCP sign-in pending |
 | A17 | Upstash QStash (hosted, `qstash-us-east-1`) verified 2026-12-02: token valid, signing keys match the account, no schedules, queues or DLQ messages yet. Nothing in the app calls it (the `/api/sqs/*` queue is a Postgres simulation). QStash needs a public HTTPS callback URL, so local work uses the QStash dev server and production uses Cloud Run | ✅ Done |
 | A18 | New Upstash Redis database (`holy-cicada-233339`) verified 2026-12-02: PING, SET/GET/DEL work with the REST token; empty. Planned use: shared rate-limit counters and caches for multi-instance Cloud Run (replaces the in-memory limiter maps and the disk `.cache`) | ✅ Done |
+| A19 | Upstash Blob bucket `cloudmaster-assets` (private, free plan, CORS `http://localhost:3000`) created by the user; `UPSTASH_BLOB_TOKEN` in `.env`; `@upstash/blob` installed and `src/lib/blob.ts` added (server-side only, `getBucket()` returns null when unset). Verified 2026-12-02: put, exists, list, get, signed read URL and delete all work (private bucket: no public URL). The Upstash CLI is logged in locally (`upstash blob list` works). Not yet used by app code | ✅ Done |
 | A6 | Add a real `GEMINI_API_KEY` to `.env` (health shows `aiConfigured: false`; the professor chat returns mock answers until set) | ✅ Done (key set and verified) |
 | A7 | Rotate the keys that were exposed in the old uncommitted `.env.example` (xAI, DeepSeek, Inception, ElevenLabs) | ⏳ Pending (needs user; also rename `GITHUB_PRIVATE_KEY`, which is a personal access token, to `GITHUB_TOKEN`) |
 | A8 | Verify Firebase Auth and Firestore on `localhost` (add `localhost` to Firebase Authorized Domains; confirm the `ai-studio-…` Firestore DB exists in the project) | ⏳ Pending |
@@ -131,7 +132,7 @@ Migrating off Google AI Studio to a local Windows laptop, then shipping to the A
 | B1 | Dockerfile and `.dockerignore` for Cloud Run | ✅ Added (not yet built; Docker not installed locally) |
 | B2 | CORS allowance for native shells (`capacitor://localhost`, plus `CORS_ORIGINS`) | ✅ Done |
 | B3 | **Security (in progress).** Done 2026-12-02: rate limiter no longer trusts a client-supplied `X-Forwarded-For` (it keyed on it, so a fake IP per request bypassed the limit); `trust proxy` is set from `TRUST_PROXY_HOPS` (Dockerfile sets 1 for Cloud Run); limiter maps are swept so they cannot grow without bound; `POST /api/leaderboard` now requires a verified Firebase token, takes the uid from the token, sanitises fields and caps the list; `GET /api/leaderboard` never returns emails. **Correction:** the SQS `purge`/`redrive-dlq`/`send` routes were wrongly described as open; they only act on the signed-in user's own rows and do nothing for anonymous callers. Still to do: per-user (not just per-IP) quotas on Gemini/ElevenLabs routes, move rate limits to Upstash Redis for multi-instance Cloud Run, stronger prompt-injection handling (the pattern guard misses simple rewordings and is not applied to the professor routes), return 401 instead of a fake success for bad tokens on the SQS routes | 🟡 Partly done |
-| B4 | Move `.cache` leaderboard and audio persistence to the database or Cloud Storage (Cloud Run disk is ephemeral); `.cache/` is now gitignored | ⏳ Pending |
+| B4 | Move `.cache` leaderboard and audio persistence off local disk (Cloud Run disk is ephemeral); `.cache/` is now gitignored. Audio and podcasts can go to the Upstash Blob bucket (A19), the leaderboard to the database or Redis | ⏳ Pending |
 | B5 | Production Postgres on Cloud SQL (SSL, dedicated user, migration step; there is no `drizzle/` migrations folder yet) | ⏳ Pending |
 | B6 | Deploy backend to Google Cloud Run; deploy `firestore.rules`; add production domain to Firebase Authorized Domains | ⏳ Pending (needs GCP project) |
 | B7 | Smoke tests (`/api/health`, auth middleware) and bundle code-splitting (`manualChunks`) | ⏳ Pending |
@@ -192,7 +193,7 @@ Open draft PRs (never merged without approval): [#1](https://github.com/KudbeeZe
 
 **Verified so far:** lint and build pass; `npm run smoke` 19/19 (15 without AI calls); local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2`, xAI, Upstash Vector and Upstash Box keys all work; GitHub token authenticates. Mobile and desktop UI checked with headless Chromium screenshots. **Not yet verified:** Firebase sign-in and Hub cloud sync, the iOS app in Xcode, the Docker image, dark mode, a real device, and the cross-aware tutor strip with real workforce data.
 
-**Working but unused credentials:** Inception, xAI, Upstash Vector (empty), Upstash Box, Upstash QStash, Upstash Redis (new database, empty). `GITHUB_PRIVATE_KEY` is a PAT, unused by the app.
+**Working but unused credentials:** Inception, xAI, Upstash Vector (empty), Upstash Box, Upstash QStash, Upstash Redis (new database, empty), Upstash Blob (`cloudmaster-assets`, empty). `GITHUB_PRIVATE_KEY` is a PAT, unused by the app.
 
 
 ---
@@ -228,5 +229,5 @@ Builds on Upstash QStash / Workflow (verified) and Upstash Box (verified: a box 
 | F2 | **Template Doctor** | Learner submits CloudFormation or an IAM policy; a box runs `cfn-lint` and the tutor explains the real findings | ⏳ Planned |
 | F3 | **Hands-on S3/IAM lab** | Per-learner box with moto and the AWS CLI; the tutor sets a task and grades the resulting state. Authenticated, rate-limited `/api/labs/*`; pre-baked snapshot to skip the 24 s install | ⏳ Planned |
 | F4 | **Question factory** | Scheduled Workflow generates questions, verifies them with a second model, dedupes against Vector, and opens a draft PR for review | ⏳ Planned |
-| F5 | **Durable audio and reminders** | Move podcast rendering off the request path with Workflow; QStash cron for daily study-reminder pushes (iOS) | ⏳ Planned |
+| F5 | **Durable audio and reminders** | Move podcast rendering off the request path with Workflow and store the audio in the Blob bucket, serving it through short-lived signed URLs; QStash cron for daily study-reminder pushes (iOS) | ⏳ Planned |
 | F6 | **Real queue behind `/api/sqs/*`** | Optionally back the simulated SQS exam feature with QStash queues and its DLQ | 💡 Idea |

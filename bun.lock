@@ -17,6 +17,7 @@
         "@perawallet/connect": "^1.6.0",
         "@tailwindcss/vite": "^4.1.14",
         "@types/pg": "^8.20.0",
+        "@upstash/blob": "^0.0.14",
         "@vitejs/plugin-react": "^5.0.4",
         "algosdk": "^3.6.0",
         "dotenv": "^17.2.3",
@@ -843,6 +844,8 @@
     "@typescript-eslint/visitor-keys": ["@typescript-eslint/visitor-keys@8.74.0", "", { "dependencies": { "@typescript-eslint/types": "8.74.0", "eslint-visitor-keys": "^5.0.0" } }, "sha512-XSZmOtMUbWCBIM+2BK134FyMFxmll1mW2mPLk/PSwYQYzGIPMgJAqL929U4qXVizLv7Xq5b7r41/o7Ombuwk0g=="],
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.3.3", "", {}, "sha512-60YRaenCQcVjYEKOcG824+DRGGIQ3VKErcBoAEDJZz5bKIs2ZG+X/H9Nk+Q6EVkwJk5QNApxbrc5QtBSwtrXAg=="],
+
+    "@upstash/blob": ["@upstash/blob@0.0.14", "", { "peerDependencies": { "react": ">=18" }, "optionalPeers": ["react"] }, "sha512-ICktkqcFoerqwz/ke9eV/ieHggj9dGp9IjK+vffW8tR/n+8Eck3Yxb4U4B1qq60JoAs4SEGjn1Ea6hFrLgOCaw=="],
 
     "@vitejs/plugin-react": ["@vitejs/plugin-react@5.2.0", "", { "dependencies": { "@babel/core": "^7.29.0", "@babel/plugin-transform-react-jsx-self": "^7.27.1", "@babel/plugin-transform-react-jsx-source": "^7.27.1", "@rolldown/pluginutils": "1.0.0-rc.3", "@types/babel__core": "^7.20.5", "react-refresh": "^0.18.0" }, "peerDependencies": { "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0" } }, "sha512-YmKkfhOAi3wsB1PhJq5Scj3GXMn3WvtQ/JC0xoopuHoXSdmtdStOpFrYaT1kie2YgFBcIe64ROzMYRjCrYOdYw=="],
 
