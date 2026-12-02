@@ -1,0 +1,41 @@
+# App Store privacy answers (draft)
+
+Source of truth for what the app collects: the Privacy Policy at `/privacy` (`src/services/legalPages.ts`) and
+`ios/App/App/PrivacyInfo.xcprivacy`. Keep all three in sync. Re-check this file when analytics (P5) or purchases (P4)
+ship, because both change the answers.
+
+## App Privacy ("nutrition label") in App Store Connect
+
+**Do you or your third-party partners collect data from this app?** Yes.
+
+**Do you use data for tracking (linking with other companies' data for ads or sharing with data brokers)?** No.
+
+| Data type | Collected | Linked to the user | Used for tracking | Purpose |
+| :--- | :---: | :---: | :---: | :--- |
+| Contact info: Email address | Yes (only if signed in with Google or email) | Yes | No | App functionality |
+| Contact info: Name (display name) | Yes (only if signed in) | Yes | No | App functionality |
+| Identifiers: User ID (Firebase uid) | Yes (only if signed in) | Yes | No | App functionality |
+| User content: Other user content (study history, tutor and interview text) | Yes (signed-in sync) | Yes | No | App functionality |
+| Usage data / analytics | No (until P5 ships; then add Product Interaction, not linked, Analytics) | n/a | No | n/a |
+| Purchases | No (until P4 ships; Apple handles payment) | n/a | No | n/a |
+| Diagnostics / crash data | No (until Crashlytics is added) | n/a | No | n/a |
+
+Guests who never sign in keep study data on the device only.
+
+## Third parties that receive user text
+- Google (Firebase Auth, Firestore, Gemini API): sign-in, sync, AI tutor prompts.
+- ElevenLabs: text sent to generate speech.
+- Upstash: rate-limit counters (IP / uid), cached audio, sandbox containers for lab submissions (deleted after each run).
+
+## Other App Store Connect fields
+- **Privacy Policy URL:** `https://<your-domain>/privacy`
+- **Support URL:** `https://<your-domain>/support`
+- **Account deletion:** in-app, Progress > Goals & Studio Settings > Delete account (guideline 5.1.1(v)).
+- **Age rating:** answer "None" for gambling and contests (slot games are disabled, see ROADMAP D12); "Infrequent/Mild" is not needed. User-generated content: AI tutor output is generated, not shared between users. Unrestricted web access: No.
+- **Export compliance:** the app uses only standard HTTPS; answer that it uses exempt encryption.
+
+## Privacy manifest
+`ios/App/App/PrivacyInfo.xcprivacy` declares: no tracking, the four collected data types above, and the UserDefaults
+required-reason API (CA92.1). **It must be added to the App target in Xcode** (Copy Bundle Resources); run
+Product > Archive then "Generate Privacy Report" to confirm nothing else needs declaring (Capacitor's own
+dependencies ship their own manifests).

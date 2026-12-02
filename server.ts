@@ -9,6 +9,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import { requireAuth } from "./src/middleware/auth.js";
 import { adminAuth } from "./src/lib/firebase-admin.js";
+import { renderLegalPage, LegalKind } from "./src/services/legalPages.js";
 import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } from "./src/middleware/security.js";
 import { db } from "./src/db/index.js";
 import { readCachedAudio, writeCachedAudio } from "./src/services/audioStore.js";
@@ -3930,6 +3931,22 @@ Your mission:
       success: false
     });
   });
+
+  // Legal pages (App Store Connect needs public privacy and support URLs). Text lives in src/services/legalPages.ts.
+  const legalConfig = {
+    supportEmail: (process.env.SUPPORT_EMAIL || "").trim(),
+    entity: (process.env.LEGAL_ENTITY_NAME || "CloudMaster").trim(),
+  };
+  if (process.env.NODE_ENV === "production" && !legalConfig.supportEmail) {
+    console.warn("[legal] SUPPORT_EMAIL is not set: /privacy, /terms and /support show a placeholder. Set it before submitting to the App Store.");
+  }
+  for (const kind of ["privacy", "terms", "support"] as LegalKind[]) {
+    app.get("/" + kind, (_req, res) => {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.send(renderLegalPage(kind, legalConfig));
+    });
+  }
 
   const httpServer = http.createServer(app);
 

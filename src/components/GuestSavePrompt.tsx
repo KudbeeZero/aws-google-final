@@ -3,6 +3,7 @@ import { Cloud, Loader2, ShieldCheck, Smartphone, X, FlaskConical } from "lucide
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, isAuthEmulator, loginWithDevAccount, loginWithGoogle } from "../lib/firebase";
 import { triggerHaptic } from "../utils/haptics";
+import { LegalLinks } from "./LegalLinks";
 
 const DISMISSED_KEY = "aws_guest_prompt_dismissed_v1";
 
@@ -103,6 +104,8 @@ export const GuestSavePrompt: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <LegalLinks className="mt-3" />
 
       {error && (
         <p role="alert" className="mt-3 text-xs font-medium text-rose-700 dark:text-rose-300">
