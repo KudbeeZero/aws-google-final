@@ -64,6 +64,8 @@ import {
   Globe,
   Layers,
   LogOut,
+  Moon,
+  Sun,
   RefreshCw,
   Rocket,
   Search,
@@ -173,6 +175,18 @@ export default function App() {
       document.documentElement.classList.remove("dark");
     }
   }, [darkMode]);
+
+  // Desktop shortcut: Ctrl/Cmd+Shift+D toggles dark mode.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        setDarkMode((d) => !d);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // (Streamlined 5-tab navigation removes the old mobile drawer overlay)
 
@@ -1196,13 +1210,31 @@ export default function App() {
             </button>
 
             <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                setDarkMode((d) => !d);
+              }}
+              className="flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer border border-slate-200/70 dark:border-slate-700/70 shrink-0"
+              title={darkMode ? "Switch to light mode (Ctrl+Shift+D)" : "Switch to dark mode (Ctrl+Shift+D)"}
+              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              aria-pressed={darkMode}
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-indigo-500" />}
+            </button>
+
+            <button
               data-tour-target="agents"
               onClick={() => {
                 triggerHaptic("light");
                 setShowExamConfidenceModal(true);
               }}
               className="flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors cursor-pointer shrink-0 tabular-nums"
-              title="Open Exam Passing Confidence Report"
+              title={
+                readinessReport.forecastReady
+                  ? "Open Exam Passing Confidence Report"
+                  : "Open Exam Passing Confidence Report (forecast still calibrating)"
+              }
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
@@ -1214,16 +1246,10 @@ export default function App() {
                 }`}
               />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                {readinessReport.forecastReady ? (
-                  <>
-                    {readinessScore}%{" "}
-                    <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
-                      Ready
-                    </span>
-                  </>
-                ) : (
-                  <span className="font-medium text-slate-500 dark:text-slate-400">Calibrating</span>
-                )}
+                {readinessScore}%{" "}
+                <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                  Ready
+                </span>
               </span>
             </button>
 

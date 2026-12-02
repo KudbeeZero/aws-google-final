@@ -764,11 +764,30 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
           ) : (
             <>
               <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-                Calibrating your forecast —{" "}
-                <span className="font-mono tabular-nums">{report.evidencePoints}/{FORECAST_MIN_EVIDENCE}</span> answers
+                {FORECAST_MIN_EVIDENCE - report.evidencePoints === 1
+                  ? "One more answer unlocks your forecast"
+                  : `${Math.max(0, FORECAST_MIN_EVIDENCE - report.evidencePoints)} more answers unlock your forecast`}
               </h2>
+              <div className="flex items-center gap-3 max-w-md">
+                <div
+                  className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={FORECAST_MIN_EVIDENCE}
+                  aria-valuenow={Math.min(FORECAST_MIN_EVIDENCE, report.evidencePoints)}
+                  aria-label="Progress toward unlocking the pass forecast"
+                >
+                  <div
+                    className="h-full rounded-full bg-[#FF9900] transition-all duration-500"
+                    style={{ width: `${Math.min(100, (report.evidencePoints / FORECAST_MIN_EVIDENCE) * 100)}%` }}
+                  />
+                </div>
+                <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                  {Math.min(report.evidencePoints, FORECAST_MIN_EVIDENCE)} of {FORECAST_MIN_EVIDENCE}
+                </span>
+              </div>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
-                A projected score from a handful of answers would be a guess. Answer {Math.max(0, FORECAST_MIN_EVIDENCE - report.evidencePoints)} more flashcards or practice questions (or take the 60-second placement on the Today tab) and your scaled score, pass odds and 16-area breakdown switch on. Your progress is saved, so this carries across sessions.
+                Flashcards, practice questions, mastered traps and passed blueprints all count. Until then a projected score would only be a guess, so your scaled score, pass odds and 16-area breakdown stay locked. Progress is saved, so this carries across sessions.
               </p>
             </>
           )}
@@ -895,8 +914,40 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
           variant === "modal" ? "overflow-y-auto flex-1 touch-scroll" : ""
         }`}
       >
+        {/* Locked state: the gauge, pass odds, cohort rank and what-if simulator are all derived from the
+            same few answers, so none of them is shown until there is enough evidence. */}
+        {activeTab === "overview" && !report.forecastReady && (
+          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-6 sm:p-8 text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center">
+              <Target className="w-6 h-6 text-[#FF9900]" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Your scaled score is on its way</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                Scaled score, pass probability, cohort rank and the what-if simulator unlock together once you have {FORECAST_MIN_EVIDENCE} answers on record. You are at {Math.min(report.evidencePoints, FORECAST_MIN_EVIDENCE)}.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleLaunchAction("flashcards")}
+                className="min-h-[48px] px-5 rounded-2xl bg-[#FF9900] hover:bg-amber-500 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <CreditCard className="w-4 h-4" /> Study flashcards
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLaunchAction("simulator")}
+                className="min-h-[48px] px-5 rounded-2xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ShieldAlert className="w-4 h-4" /> Try practice questions
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* TAB 1: OVERVIEW + SVG SCORE GAUGE + WHAT-IF PASS SIMULATOR + TRAJECTORY */}
-        {activeTab === "overview" && (
+        {activeTab === "overview" && report.forecastReady && (
           <div className="space-y-6">
             {/* Row 1: Calibrated SVG Pass Gauge + 4 KPI Metrics */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">

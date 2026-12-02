@@ -4,6 +4,10 @@ An interactive study app for the AWS Certified Cloud Practitioner (CLF-C02) exam
 
 Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents working in this repo live in [AGENTS.md](AGENTS.md).
 
+## Product direction
+
+CloudMaster is aiming for a premium, game-quality feel (the "App of the Week" bar): one fast core loop, motion, sound and haptics, a real design system, and iOS platform depth, while keeping every score honest. The full plan is **Phase G in [ROADMAP.md](ROADMAP.md)**. Dark mode: sun/moon button in the header or `Ctrl/Cmd+Shift+D`.
+
 ## Stack
 
 - **Frontend:** React 19, Vite, Tailwind CSS, Recharts, motion
