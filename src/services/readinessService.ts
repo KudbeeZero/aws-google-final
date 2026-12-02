@@ -148,19 +148,28 @@ export const calculateComprehensiveReadiness = (
   // Retrieve stored tool activities from localStorage
   let distractorMasteredCount = 0;
   try {
-    const rawVault = localStorage.getItem("aws_distractor_vault_state_v1");
-    if (rawVault) {
-      const parsed = JSON.parse(rawVault);
-      distractorMasteredCount = Array.isArray(parsed.masteredIds) ? parsed.masteredIds.length : 0;
+    // TheDistractorVault persists per-pair records here (hydrated from Firestore on sign-in).
+    const rawProgress = localStorage.getItem("aws_distractor_progress_v1");
+    if (rawProgress) {
+      const parsed = JSON.parse(rawProgress);
+      distractorMasteredCount = Object.values(parsed || {}).filter((r: any) => r && r.mastered).length;
+    }
+    // Guest/legacy snapshot of the vault state saved by App.tsx.
+    const rawGuestVault = localStorage.getItem("aws_guest_vaultState_v1");
+    if (rawGuestVault) {
+      const parsed = JSON.parse(rawGuestVault);
+      const guestCount = Array.isArray(parsed?.masteredIds) ? parsed.masteredIds.length : 0;
+      distractorMasteredCount = Math.max(distractorMasteredCount, guestCount);
     }
   } catch {}
 
   let visualArchCount = 0;
   try {
-    const rawArch = localStorage.getItem("aws_visual_arch_completed_v1");
+    // VisualArchitectureLearning persists per-scenario records here (hydrated from Firestore on sign-in).
+    const rawArch = localStorage.getItem("aws_arch_sandbox_progress_v1");
     if (rawArch) {
       const parsed = JSON.parse(rawArch);
-      visualArchCount = Array.isArray(parsed) ? parsed.length : 0;
+      visualArchCount = Object.values(parsed || {}).filter((r: any) => r && r.challengePassed).length;
     }
   } catch {}
 

@@ -1569,13 +1569,17 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
 
                 {/* INTERACTIVE CHECKPOINT QUIZ */}
                 {msg.role === "model" && !msg.isStreaming && msg.hasQuiz && msg.quizOptions && msg.quizOptions.length > 0 && (
-                  <div className="bg-slate-900 border border-slate-800 p-3.5 sm:p-4 rounded-xl space-y-2.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider font-mono">
-                      <span className="flex items-center gap-1.5 text-[#FF9900]">
-                        <Flame className="w-3.5 h-3.5" />
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl space-y-3.5 shadow-xs">
+                    <div className="flex items-center justify-between gap-3 text-xs font-bold uppercase tracking-wider">
+                      <span className="flex items-center gap-2 text-amber-700 dark:text-[#FF9900]">
+                        <span className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-500/15 flex items-center justify-center shrink-0">
+                          <Flame className="w-4 h-4" />
+                        </span>
                         Active Recall Check
                       </span>
-                      <span className="text-emerald-400">+50 XP</span>
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 tabular-nums">
+                        +50 XP
+                      </span>
                     </div>
 
                     <div className="grid grid-cols-1 gap-2">
@@ -1585,14 +1589,18 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                         const showResult = !!msg.userSelectedAnswer;
 
                         let buttonStyle =
-                          "bg-slate-950 border-slate-800 text-slate-200 hover:border-[#FF9900]/60";
+                          "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-[#FF9900] hover:bg-amber-50/60 dark:hover:bg-amber-500/5 active:scale-[0.99]";
+                        let chipStyle =
+                          "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300";
                         if (showResult) {
                           if (isAnswerCorrect) {
-                            buttonStyle = "bg-emerald-950/90 border-emerald-500 text-emerald-200 font-bold";
+                            buttonStyle = "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-900 dark:text-emerald-100 font-semibold";
+                            chipStyle = "bg-emerald-500 border-emerald-500 text-white";
                           } else if (isSelected) {
-                            buttonStyle = "bg-rose-950/90 border-rose-500 text-rose-200 font-bold";
+                            buttonStyle = "bg-rose-50 dark:bg-rose-950/60 border-rose-500 text-rose-900 dark:text-rose-100 font-semibold";
+                            chipStyle = "bg-rose-500 border-rose-500 text-white";
                           } else {
-                            buttonStyle = "bg-slate-950/40 border-slate-900 text-slate-500 opacity-50";
+                            buttonStyle = "bg-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-900 text-slate-400 dark:text-slate-500 opacity-60";
                           }
                         }
 
@@ -1602,14 +1610,16 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                             type="button"
                             disabled={showResult}
                             onClick={() => handleSelectQuizOption(msg.id, opt.key)}
-                            className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg border text-xs font-medium transition-all flex items-center gap-2.5 ${buttonStyle} ${
+                            className={`w-full min-h-[48px] text-left px-3.5 py-3 rounded-xl border-2 text-sm font-medium transition-all flex items-center gap-3 ${buttonStyle} ${
                               !showResult && "cursor-pointer"
                             }`}
                           >
-                            <span className="w-6 h-6 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 bg-slate-800 border border-slate-700 text-slate-300">
+                            <span className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 border transition-colors ${chipStyle}`}>
                               {opt.key}
                             </span>
-                            <span className="leading-snug">{opt.text}</span>
+                            <span className="leading-snug flex-1 min-w-0 break-words">{opt.text}</span>
+                            {showResult && isAnswerCorrect && <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />}
+                            {showResult && isSelected && !isAnswerCorrect && <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />}
                           </button>
                         );
                       })}
@@ -1617,10 +1627,10 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
 
                     {msg.userSelectedAnswer && (
                       <div
-                        className={`p-3 rounded-lg text-xs flex items-center justify-between gap-2 ${
+                        className={`p-3.5 rounded-xl text-sm flex flex-wrap items-center justify-between gap-x-3 gap-y-2 ${
                           msg.quizCorrect
-                            ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"
-                            : "bg-rose-500/10 border border-rose-500/30 text-rose-300"
+                            ? "bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300"
+                            : "bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-300"
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -1643,7 +1653,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                             )
                           }
                           disabled={isLoading}
-                          className="text-[11px] font-black underline hover:text-white shrink-0 cursor-pointer"
+                          className="min-h-[44px] px-3 -my-1 text-xs font-bold underline underline-offset-2 hover:opacity-80 shrink-0 cursor-pointer disabled:opacity-50"
                         >
                           Why?
                         </button>

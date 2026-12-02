@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { onAuthStateChanged } from "firebase/auth";
 import {
   Trophy,
   Sparkles,
@@ -206,6 +207,11 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
     setDomainOverrides({});
   }, [report.certTrack]);
 
+  // Firebase restores the session asynchronously, so auth.currentUser is null on first render.
+  // Track the signed-in uid reactively so cloud hydration runs as soon as auth is ready.
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
+  useEffect(() => onAuthStateChanged(auth, (u) => setAuthUid(u?.uid ?? null)), []);
+
   // Load Firestore checkpoints & config + global cohort benchmarks
   useEffect(() => {
     let cancelled = false;
@@ -223,7 +229,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
         }
       } catch {}
 
-      const user = auth.currentUser;
+      const user = authUid && auth.currentUser?.uid === authUid ? auth.currentUser : null;
       if (user) {
         try {
           const [cloudSnaps, cloudCfg, token] = await Promise.all([
@@ -231,6 +237,15 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
             getConfidenceConfigFromFirestore(user.uid),
             user.getIdToken().catch(() => null),
           ]);
+
+          // Guest/offline checkpoints that never reached the cloud: push them up after sign-in.
+          if (!cancelled) {
+            const cloudIds = new Set(cloudSnaps.map((s) => s.id));
+            loadLocalConfidenceSnapshots()
+              .filter((s) => !cloudIds.has(s.id))
+              .slice(-30)
+              .forEach((s) => saveConfidenceSnapshotToFirestore(user.uid, s).catch(() => {}));
+          }
 
           if (!cancelled && cloudSnaps.length > 0) {
             const localSnaps = loadLocalConfidenceSnapshots();
@@ -244,7 +259,9 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
             saveLocalConfidenceSnapshots(merged);
           }
 
-          if (!cancelled && cloudCfg) {
+          const localCfg = loadLocalConfidenceConfig(report.passingThreshold);
+          const cloudIsNewer = !localCfg.updatedAt || String(cloudCfg?.updatedAt || "") >= localCfg.updatedAt;
+          if (!cancelled && cloudCfg && cloudIsNewer) {
             setChecklistState(cloudCfg.checklistState);
             setTargetBufferScore(cloudCfg.targetBufferScore);
             saveLocalConfidenceConfig({
@@ -278,7 +295,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [report.certTrack, report.scaledScore, report.cmi16Score, report.passProbability, report.dimensions16]);
+  }, [authUid, report.certTrack, report.scaledScore, report.cmi16Score, report.passProbability, report.dimensions16]);
 
   // Fetch AI Study Prescription
   const fetchPrescription = useCallback(

@@ -929,13 +929,13 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
       {/* Header Banner */}
       <div className="bg-slate-900 text-white p-6 rounded-sm border border-slate-800 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="bg-emerald-500/20 text-emerald-400 font-mono text-[9px] font-black px-2 py-0.5 rounded-xs uppercase tracking-widest border border-emerald-500/30 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="bg-emerald-500/20 text-emerald-400 font-mono text-[10px] font-black px-2 py-1 rounded-xs uppercase tracking-widest border border-emerald-500/30 flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
               Autonomous Multi-Agent Swarm
             </span>
-            <span className="text-[10px] text-slate-400 font-mono">• 5 Active Agents</span>
-            <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-950/60 border border-emerald-800/80 px-2 py-0.5 rounded-xs">
+            <span className="text-[11px] text-slate-400 font-mono whitespace-nowrap">• {agents.length} Active Agents</span>
+            <span className="text-[11px] text-emerald-400 font-mono font-bold bg-emerald-950/60 border border-emerald-800/80 px-2 py-1 rounded-xs whitespace-nowrap">
               Phase 2 Active
             </span>
           </div>

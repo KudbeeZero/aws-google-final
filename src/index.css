@@ -282,3 +282,12 @@ a:active,
   outline-offset: 2px;
   animation: tourSpotlightPulse 1.8s ease-in-out infinite;
 }
+
+/* iOS Safari zooms the page when a focused input is under 16px; keep form controls at 16px on touch screens. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
