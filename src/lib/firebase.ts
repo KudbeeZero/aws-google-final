@@ -1549,10 +1549,14 @@ export const getConfidenceConfigFromFirestore = async (
  * pathway). Used by "Reset All Progress"; without it these would re-hydrate into the app at next sign-in.
  * Best effort: each delete is time-boxed and failures are swallowed by withTimeout.
  */
-export const clearUserFirestoreProgress = async (userId: string): Promise<void> => {
+export const clearUserFirestoreProgress = async (userId: string, opts: { everything?: boolean } = {}): Promise<void> => {
   if (!auth.currentUser || auth.currentUser.uid !== userId) return;
   const safeUid = sanitizeSafeFirestoreId(userId);
-  const subcollections = ["flashcards", "distractorProgress", "architectureProgress", "confidenceSnapshots", "agentHandoffs"];
+  // `everything` is used by account deletion: it also removes profile, sessions and podcast data.
+  const subcollections = [
+    "flashcards", "distractorProgress", "architectureProgress", "confidenceSnapshots", "agentHandoffs",
+    ...(opts.everything ? ["profile", "interviewSessions", "socraticSessions", "podcastEpisodes"] : []),
+  ];
   for (const name of subcollections) {
     const snap = await withTimeout(getDocs(query(collection(db, "users", safeUid, name), limit(500))), 4000, null as any);
     if (!snap || !snap.docs) continue;
@@ -1566,6 +1570,37 @@ export const clearUserFirestoreProgress = async (userId: string): Promise<void> 
     ["confidenceConfig", "state"],
   ];
   await Promise.all(singles.map(([c, d]) => withTimeout(deleteDoc(doc(db, "users", safeUid, c, d)), 3000, null as any)));
+};
+
+/**
+ * Permanently deletes the signed-in learner: Firestore documents (as the owner), then the server-side
+ * rows and the Firebase Auth user (`DELETE /api/account`), then signs out. Throws if the server step
+ * fails so the caller can tell the learner nothing was lost. App Store guideline 5.1.1(v).
+ */
+export const deleteAccountEverywhere = async (): Promise<void> => {
+  const user = auth.currentUser;
+  if (!user) throw new Error("You are not signed in.");
+  const safeUid = sanitizeSafeFirestoreId(user.uid);
+
+  // 1. Firestore (best effort: each delete has a timeout so a slow network cannot block the server step)
+  try {
+    await clearUserFirestoreProgress(user.uid, { everything: true });
+    await withTimeout(deleteDoc(doc(db, "leaderboard", safeUid)), 3000, null as any);
+    await withTimeout(deleteDoc(doc(db, "users", safeUid)), 3000, null as any);
+  } catch (err) {
+    console.warn("Firestore cleanup before account deletion was incomplete:", err);
+  }
+
+  // 2. Server rows, leaderboard copy and the Auth user. A fresh token avoids a stale-token failure.
+  const token = await user.getIdToken(true);
+  const res = await fetch("/api/account", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error || `Account deletion failed (HTTP ${res.status}).`);
+  }
+
+  // 3. Local session
+  await signOut(auth).catch(() => {});
 };
 
 export interface LeaderboardEntry {

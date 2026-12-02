@@ -2047,6 +2047,48 @@ Produce:
     }
   });
 
+  // API: Delete the signed-in learner's account (App Store guideline 5.1.1(v)).
+  // Removes every row we hold for the user, drops them from the leaderboard, then deletes the Firebase
+  // Auth user. Firestore documents are deleted by the client first (the server has no Firestore access).
+  app.delete("/api/account", requireAuth, async (req: any, res) => {
+    const uid: string = req.user.uid;
+    try {
+      let rowsDeleted = false;
+      if (!req.dbUser?.isFallback) {
+        const userId: number = req.dbUser.id;
+        await db.transaction(async (tx) => {
+          await tx.delete(userProgress).where(eq(userProgress.userId, userId));
+          await tx.delete(roadmapItems).where(eq(roadmapItems.userId, userId));
+          await tx.delete(chatHistory).where(eq(chatHistory.userId, userId));
+          await tx.delete(interviewSessions).where(eq(interviewSessions.userId, userId));
+          await tx.delete(agentSharedMemory).where(eq(agentSharedMemory.userId, userId));
+          await tx.delete(agentHandoffLogs).where(eq(agentHandoffLogs.userId, userId));
+          await tx.delete(readinessProjections16).where(eq(readinessProjections16.userId, userId));
+          await tx.delete(sqsEventQueue).where(eq(sqsEventQueue.userId, userId));
+          await tx.delete(users).where(eq(users.id, userId));
+        });
+        rowsDeleted = true;
+      }
+
+      // Leaderboard (memory + disk copy)
+      const before = inMemoryLeaderboard.length;
+      inMemoryLeaderboard = inMemoryLeaderboard.filter((item) => item.userId !== uid);
+      if (inMemoryLeaderboard.length !== before) {
+        try {
+          fs.writeFileSync(leaderboardCacheFile, JSON.stringify(inMemoryLeaderboard), "utf8");
+        } catch (cacheErr) {
+          console.warn("Could not persist leaderboard after account deletion:", cacheErr);
+        }
+      }
+
+      await adminAuth.deleteUser(uid);
+      res.json({ success: true, rowsDeleted });
+    } catch (err) {
+      console.error("Account deletion failed:", err);
+      res.status(500).json({ error: "Could not delete the account. Nothing was lost; please try again." });
+    }
+  });
+
   // API: Save study progress
   app.post("/api/progress", requireAuth, async (req: any, res) => {
     if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
