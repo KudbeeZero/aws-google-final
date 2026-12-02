@@ -162,3 +162,13 @@ export const appEvents = pgTable("app_events", {
   props: text("props").default("{}").notNull(), // small JSON of allowlisted scalar props
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+// Public leaderboard (replaces the ephemeral .cache/leaderboard.json, which Cloud Run wipes on restart).
+// Keyed by the Firebase uid; never stores an email.
+export const leaderboardEntries = pgTable("leaderboard_entries", {
+  uid: text("uid").primaryKey(),
+  displayName: text("display_name").notNull(),
+  photoURL: text("photo_url").default("").notNull(),
+  streak: integer("streak").default(0).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});

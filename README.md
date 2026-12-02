@@ -16,6 +16,7 @@ Runs fully on a developer laptop; **not yet deployed and not yet submitted to th
 | [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents |
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
 | [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
+| [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md) | Runbook for deploying the backend to Cloud Run and Cloud SQL |
 
 ## Legal pages
 
@@ -89,7 +90,9 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
 | `npm run content:audit` | Validate all study content (`-- --write` regenerates `docs/content-review.md`; `-- --self-test` proves the audit catches defects) |
 | `npm run metrics [days]` | Anonymous D1/D7 retention and funnel from the `app_events` table |
-| `npm run db:push` | Push the Drizzle schema to PostgreSQL (local development; production will use migrations, see P7) |
+| `npm run db:generate` | Generate SQL migrations in `drizzle/` from `src/db/schema.ts` |
+| `npm run db:migrate` | Apply `drizzle/` migrations (production path; the image runs the bundled `node dist/migrate.cjs`) |
+| `npm run db:push` | Push the schema straight to PostgreSQL (local development only; never production) |
 | `npm run cap:sync` | Build the web app and sync it into the iOS project |
 | `npm run cap:assets` | Generate iOS icons and splash screens |
 
@@ -100,7 +103,7 @@ Use **`bun.lock` only**. Cloudflare Pages runs a frozen bun install, so after ch
 ## Deploy
 
 - **Web (Cloudflare Pages):** builds on every push and PR. It must pass before merging.
-- **Backend:** a `Dockerfile` (bun build, Node runtime, reads `PORT`) is provided for Cloud Run. It has not been built or deployed yet.
+- **Backend:** a `Dockerfile` (bun build, Node runtime, reads `PORT`, healthcheck) and `.github/workflows/ci.yml` (lint, build, content audit, container build and smoke) are ready; the step-by-step Cloud Run + Cloud SQL runbook is [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md). Not deployed yet.
 - **iOS:** see Phase C of the roadmap. Account deletion, a privacy policy and terms exist; it still needs an Apple Developer account, Sign in with Apple and a Mac build before App Store review.
 
 ## Contributing

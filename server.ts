@@ -31,6 +31,7 @@ import {
 } from "./src/db/schema.js";
 import { sanitizeEvent, ANON_ID_PATTERN } from "./src/services/analyticsEvents.js";
 import { getEntitlement, setEntitlement, proGatingEnabled } from "./src/services/entitlements.js";
+import { listTop, upsertEntry, removeEntry, importLegacyIfEmpty } from "./src/services/leaderboardStore.js";
 import { eq, desc, and, gte, sql } from "drizzle-orm";
 import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
@@ -975,25 +976,12 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
   app.post("/api/labs/s3", requireAuth, aiRateLimiter, labRoute((b) => runS3Lab(b.challengeId, b.commands)));
 
   // API: Global Leaderboard (GET & POST)
-  const leaderboardCacheFile = path.join(process.cwd(), ".cache", "leaderboard.json");
-  let inMemoryLeaderboard: any[] = [];
-  try {
-    if (fs.existsSync(leaderboardCacheFile)) {
-      // Drop any emails persisted by older versions that accepted unauthenticated writes.
-      inMemoryLeaderboard = JSON.parse(fs.readFileSync(leaderboardCacheFile, "utf8")).map((item: any) => ({ ...item, email: "" }));
-    }
-  } catch (e) {
-    inMemoryLeaderboard = [];
-  }
+  // Leaderboard lives in PostgreSQL (src/services/leaderboardStore.ts), with an in-memory fallback.
+  importLegacyIfEmpty().then((n) => n && console.log(`[leaderboard] imported ${n} entries from .cache/leaderboard.json`)).catch(() => {});
 
-  app.get("/api/leaderboard", (req, res) => {
-    // Filter out mock IDs if any remained
-    const cleanList = inMemoryLeaderboard
-      .filter((item) => item.userId && !item.userId.startsWith("c-"))
-      .sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0))
-      .slice(0, 25)
-      .map(({ email: _email, ...publicEntry }) => publicEntry); // never expose emails on a public board
-    res.json(cleanList);
+  app.get("/api/leaderboard", async (_req, res) => {
+    const list = await listTop(25);
+    res.json(list.filter((item) => item.userId && !item.userId.startsWith("c-"))); // never includes emails
   });
 
   app.post("/api/leaderboard", async (req, res) => {
@@ -1019,33 +1007,15 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       const { displayName, photoURL, streak } = req.body || {};
       const safePhoto =
         typeof photoURL === "string" && /^https:\/\//i.test(photoURL) ? photoURL.slice(0, 512) : "";
-      const existingIndex = inMemoryLeaderboard.findIndex((item) => item.userId === uid);
       const entry = {
         userId: uid,
         displayName: String(displayName || "Cloud Learner").trim().slice(0, 80) || "Cloud Learner",
-        email: "",
         photoURL: safePhoto,
         streak: Math.max(0, Math.min(5000, Math.round(Number(streak) || 0))),
         updatedAt: new Date().toISOString()
       };
 
-      if (existingIndex >= 0) {
-        inMemoryLeaderboard[existingIndex] = entry;
-      } else {
-        inMemoryLeaderboard.push(entry);
-        // Bound memory and disk: keep the top 5,000 streaks.
-        if (inMemoryLeaderboard.length > 5000) {
-          inMemoryLeaderboard.sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0));
-          inMemoryLeaderboard.length = 5000;
-        }
-      }
-
-      // Persist to disk
-      const cacheDir = path.join(process.cwd(), ".cache");
-      if (!fs.existsSync(cacheDir)) {
-        fs.mkdirSync(cacheDir, { recursive: true });
-      }
-      fs.writeFileSync(leaderboardCacheFile, JSON.stringify(inMemoryLeaderboard), "utf8");
+      await upsertEntry(entry);
 
       res.json({ success: true, entry });
     } catch (err: any) {
@@ -2143,16 +2113,7 @@ Produce:
         rowsDeleted = true;
       }
 
-      // Leaderboard (memory + disk copy)
-      const before = inMemoryLeaderboard.length;
-      inMemoryLeaderboard = inMemoryLeaderboard.filter((item) => item.userId !== uid);
-      if (inMemoryLeaderboard.length !== before) {
-        try {
-          fs.writeFileSync(leaderboardCacheFile, JSON.stringify(inMemoryLeaderboard), "utf8");
-        } catch (cacheErr) {
-          console.warn("Could not persist leaderboard after account deletion:", cacheErr);
-        }
-      }
+      await removeEntry(uid);
 
       await adminAuth.deleteUser(uid);
       res.json({ success: true, rowsDeleted });
