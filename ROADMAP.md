@@ -186,3 +186,24 @@ Draft PR: https://github.com/KudbeeZero/aws-google-final/pull/1 (branch `feat/lo
 Then the improvement ideas in Phase D, starting with D2 (real exam simulator), D3 (spaced repetition), D4 (adaptive weak-area targeting) and D5 (question quality checks).
 
 **Verified so far:** lint and build pass; `npm run smoke` 19/19; local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2` and xAI keys all work. **Not yet verified:** Firebase sign-in, the iOS app in Xcode, the Docker image, and UI click-through.
+
+---
+
+## 🧠 Phase E: Upstash Vector Memory (planned 2026-12-02)
+
+**State today:** the Upstash Vector index in `.env` was emptied on 2026-12-02 (its 144 vectors belonged to an unrelated agent-memory project and were backed up locally, not in the repo). The index is a **SPARSE** index with **no built-in embedding model**, so it cannot accept plain text or do semantic similarity. Index type and embedding model cannot be changed after creation. Upstash Redis in `.env` is dead (host no longer resolves) and the Box key is rejected; neither is used by the app.
+
+**Decision needed first:** create a new **dense** index with a built-in embedding model (for example an English MiniLM/BGE-class model, cosine similarity) in the Upstash console and put its URL and token in `.env`. Using Upstash's built-in embeddings means no extra embedding API key or cost on our side. Keep the sparse index only if we also want keyword (BM25) hybrid search.
+
+| Step | Item | Detail | Status |
+| :---: | :--- | :--- | :--- |
+| E1 | **Server-side vector service** | `src/services/vectorMemory.ts` using `@upstash/vector`; all calls proxied through Express `/api/*` (keys stay server-side per AGENTS.md); graceful no-op fallback when the index is not configured, so local dev and guest mode keep working | ⏳ Planned |
+| E2 | **Knowledge base namespace `kb`** | Embed the question bank (`verified_questions`, seed questions), Blueprint chapters, Distractor Vault pairs and cheat-sheet notes with metadata (`certTrack`, `domainId`, `pillar`, `type`). One-time seed script plus upsert when a question is verified | ⏳ Planned |
+| E3 | **Tutor RAG** | `/api/gemini/professor-chat` and `/professor-stream` retrieve top-k `kb` items for the learner's message and weakest domain and add them to the system prompt as grounded context; cite the source in the answer. Cuts hallucination and Gemini tokens | ⏳ Planned |
+| E4 | **Per-learner memory namespace `user-<uid>`** | Store short memory notes (misconceptions, weak concepts, tutor takeaways) as vectors; recall the most relevant ones per question. Complements the structured Postgres/Firestore workforce memory (D1 cross-aware tutor) with semantic recall | ⏳ Planned |
+| E5 | **Question quality & dedupe** | Before saving an AI-generated question (roadmap D5), query `kb` for near-duplicates and reject above a similarity threshold; also find "similar traps" for the Distractor Vault | ⏳ Planned |
+| E6 | **Semantic search** | Upgrade the Cmd+K search to semantic results over lessons, questions and flashcards | ⏳ Planned |
+| E7 | **Privacy & lifecycle** | Per-user namespace is deleted on account deletion (App Store guideline 5.1.1(v), roadmap C4); no PII beyond a pseudonymous uid; opt-out toggle; never store raw chat transcripts, only distilled notes | ⏳ Planned |
+| E8 | **Tests & cost guardrails** | Smoke test for retrieve/upsert (skipped when unconfigured); cap top-k and snippet size; rate limit memory writes per user | ⏳ Planned |
+
+**Suggested order:** new dense index, then E1, E2, E3 (biggest quality win), then E5 and E4, then E6. E7 ships with E4.
