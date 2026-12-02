@@ -116,6 +116,7 @@ Migrating off Google AI Studio to a local Windows laptop, then shipping to the A
 | A14 | Honest readiness: headline readiness and CMI-16 stay 0 until real evidence exists; removed code that fabricated random study minutes for new signed-in users; Hub reads the localStorage keys the Vault and Architecture components actually write | ✅ Done |
 | A15 | Build fix: `bun.lock` regenerated after adding Capacitor/PGlite (Cloudflare Pages runs a frozen bun install); `package-lock.json` removed; Dockerfile uses bun. PR #1 and #2 Cloudflare checks pass | ✅ Done |
 | A16 | Upstash agent tooling: remote MCP server `https://mcp.upstash.com/mcp` added to the local Claude Code config (needs the user's browser OAuth sign-in via `/mcp`); 14 Upstash skills installed at project scope in `.claude/skills/` (untracked, not committed; review before committing) | 🟡 Installed, MCP sign-in pending |
+| A17 | Upstash QStash (hosted, `qstash-us-east-1`) verified 2026-12-02: token valid, signing keys match the account, no schedules, queues or DLQ messages yet. Nothing in the app calls it (the `/api/sqs/*` queue is a Postgres simulation). QStash needs a public HTTPS callback URL, so local work uses the QStash dev server and production uses Cloud Run | ✅ Done |
 | A6 | Add a real `GEMINI_API_KEY` to `.env` (health shows `aiConfigured: false`; the professor chat returns mock answers until set) | ✅ Done (key set and verified) |
 | A7 | Rotate the keys that were exposed in the old uncommitted `.env.example` (xAI, DeepSeek, Inception, ElevenLabs) | ⏳ Pending (needs user; also rename `GITHUB_PRIVATE_KEY`, which is a personal access token, to `GITHUB_TOKEN`) |
 | A8 | Verify Firebase Auth and Firestore on `localhost` (add `localhost` to Firebase Authorized Domains; confirm the `ai-studio-…` Firestore DB exists in the project) | ⏳ Pending |
@@ -190,7 +191,7 @@ Open draft PRs (never merged without approval): [#1](https://github.com/KudbeeZe
 
 **Verified so far:** lint and build pass; `npm run smoke` 19/19 (15 without AI calls); local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2`, xAI, Upstash Vector and Upstash Box keys all work; GitHub token authenticates. Mobile and desktop UI checked with headless Chromium screenshots. **Not yet verified:** Firebase sign-in and Hub cloud sync, the iOS app in Xcode, the Docker image, dark mode, a real device, and the cross-aware tutor strip with real workforce data.
 
-**Dead or unused credentials:** Upstash Redis (host gone), QStash (points at localhost), `GITHUB_PRIVATE_KEY` (a PAT, unused by the app).
+**Working but unused credentials:** Inception, xAI, Upstash Vector (empty), Upstash Box, Upstash QStash. **Dead:** Upstash Redis (host gone). `GITHUB_PRIVATE_KEY` is a PAT, unused by the app.
 
 
 ---
@@ -213,3 +214,18 @@ Open draft PRs (never merged without approval): [#1](https://github.com/KudbeeZe
 | E8 | **Tests & cost guardrails** | Smoke test for retrieve/upsert (skipped when unconfigured); cap top-k and snippet size; rate limit memory writes per user | ⏳ Planned |
 
 **Suggested order:** new dense index, then E1, E2, E3 (biggest quality win), then E5 and E4, then E6. E7 ships with E4.
+
+---
+
+## ⚙️ Phase F: Durable Jobs & Sandboxed Labs (planned 2026-12-02)
+
+Builds on Upstash QStash / Workflow (verified) and Upstash Box (verified: a box starts in about 1.4 s with Python 3.13, Node 22, git, curl and internet; `cfn-lint` and moto plus the AWS CLI both ran inside it; no Docker or ffmpeg; pricing, concurrency and runtime limits not yet known). Do roadmap B3 (route auth, quotas) first because labs execute user input.
+
+| Step | Item | Detail | Status |
+| :---: | :--- | :--- | :---: |
+| F1 | **Box reaper via QStash** | When a lab box is created, publish a delayed QStash message that deletes it, so a crashed request cannot leak boxes | ⏳ Planned |
+| F2 | **Template Doctor** | Learner submits CloudFormation or an IAM policy; a box runs `cfn-lint` and the tutor explains the real findings | ⏳ Planned |
+| F3 | **Hands-on S3/IAM lab** | Per-learner box with moto and the AWS CLI; the tutor sets a task and grades the resulting state. Authenticated, rate-limited `/api/labs/*`; pre-baked snapshot to skip the 24 s install | ⏳ Planned |
+| F4 | **Question factory** | Scheduled Workflow generates questions, verifies them with a second model, dedupes against Vector, and opens a draft PR for review | ⏳ Planned |
+| F5 | **Durable audio and reminders** | Move podcast rendering off the request path with Workflow; QStash cron for daily study-reminder pushes (iOS) | ⏳ Planned |
+| F6 | **Real queue behind `/api/sqs/*`** | Optionally back the simulated SQS exam feature with QStash queues and its DLQ (also needs the auth fix in B3) | 💡 Idea |
