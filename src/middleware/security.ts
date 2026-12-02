@@ -1,19 +1,49 @@
 import { Request, Response, NextFunction } from 'express';
+import { adminAuth } from '../lib/firebase-admin.js';
+import { incrementCounter } from '../services/rateStore.js';
 
-// In-memory sliding window rate limiter
-const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
+type Bucket = { count: number; resetTime: number };
+
+// In-memory fallbacks, used only when Upstash Redis is not configured or unreachable.
+const rateLimitMap = new Map<string, Bucket>();
+const aiRateLimitMap = new Map<string, Bucket>();
+const quotaMap = new Map<string, Bucket>();
+
 const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 const MAX_REQUESTS_PER_WINDOW = 120; // 120 requests per minute per IP
-
-// In-memory sliding window rate limiter for heavy AI/TTS endpoints
-const aiRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const AI_RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const MAX_AI_REQUESTS_PER_WINDOW = 20; // 20 requests per minute per IP
+const MAX_AI_REQUESTS_PER_WINDOW = 20; // 20 AI requests per minute per caller
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const envNumber = (name: string, fallback: number): number => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+// Daily per-caller quotas for the endpoints that cost real money. Override with env vars.
+const QUOTAS = {
+  gemini: { guest: envNumber('QUOTA_GEMINI_GUEST_DAILY', 40), user: envNumber('QUOTA_GEMINI_USER_DAILY', 300) },
+  audio: { guest: envNumber('QUOTA_AUDIO_GUEST_DAILY', 20), user: envNumber('QUOTA_AUDIO_USER_DAILY', 100) },
+} as const;
+type QuotaCategory = keyof typeof QUOTAS;
+
+const quotaCategoryFor = (path: string): QuotaCategory | null => {
+  if (path.startsWith('/api/audio') || path.startsWith('/api/elevenlabs')) return 'audio';
+  if (
+    path.startsWith('/api/gemini') ||
+    path.startsWith('/api/tutor') ||
+    path.startsWith('/api/questions/generate') ||
+    path.startsWith('/api/workforce/consult')
+  ) {
+    return 'gemini';
+  }
+  return null;
+};
 
 // Drop expired buckets so the maps cannot grow without bound.
 const sweepRateLimitMaps = () => {
   const now = Date.now();
-  for (const map of [rateLimitMap, aiRateLimitMap]) {
+  for (const map of [rateLimitMap, aiRateLimitMap, quotaMap]) {
     for (const [key, record] of map) {
       if (now > record.resetTime) map.delete(key);
     }
@@ -21,65 +51,108 @@ const sweepRateLimitMaps = () => {
 };
 setInterval(sweepRateLimitMaps, 60 * 1000).unref();
 
-/**
- * Express Security Middleware for Rate Limiting
- */
-export const rateLimiter = (req: Request, res: Response, next: NextFunction) => {
-  // req.ip honours Express "trust proxy" (set in server.ts); never key on a client-supplied X-Forwarded-For.
-  const clientIp = req.ip || req.socket.remoteAddress || 'unknown-ip';
+// req.ip honours Express "trust proxy" (set in server.ts); never key on a client-supplied X-Forwarded-For.
+const clientIpOf = (req: Request): string => req.ip || req.socket.remoteAddress || 'unknown-ip';
+
+const memoryHit = (map: Map<string, Bucket>, key: string, windowMs: number) => {
   const now = Date.now();
-
-  const record = rateLimitMap.get(clientIp);
-
+  const record = map.get(key);
   if (!record || now > record.resetTime) {
-    rateLimitMap.set(clientIp, { count: 1, resetTime: now + RATE_LIMIT_WINDOW_MS });
-    res.setHeader('X-RateLimit-Limit', MAX_REQUESTS_PER_WINDOW);
-    res.setHeader('X-RateLimit-Remaining', MAX_REQUESTS_PER_WINDOW - 1);
-    return next();
+    map.set(key, { count: 1, resetTime: now + windowMs });
+    return { count: 1, retryAfterSeconds: Math.ceil(windowMs / 1000) };
   }
-
-  if (record.count >= MAX_REQUESTS_PER_WINDOW) {
-    return res.status(429).json({
-      error: 'Too Many Requests',
-      message: 'Rate limit exceeded. Strict security policy enforced. Please wait a minute before retrying.',
-      retryAfterSeconds: Math.ceil((record.resetTime - now) / 1000)
-    });
-  }
-
   record.count += 1;
-  res.setHeader('X-RateLimit-Limit', MAX_REQUESTS_PER_WINDOW);
-  res.setHeader('X-RateLimit-Remaining', MAX_REQUESTS_PER_WINDOW - record.count);
+  return { count: record.count, retryAfterSeconds: Math.max(1, Math.ceil((record.resetTime - now) / 1000)) };
+};
+
+/** Fixed-window counter shared across instances via Redis, with an in-memory fallback. */
+const hit = async (map: Map<string, Bucket>, scope: string, id: string, windowMs: number) => {
+  const now = Date.now();
+  const windowSec = Math.ceil(windowMs / 1000);
+  const redisCount = await incrementCounter(`rl:${scope}:${id}:${Math.floor(now / windowMs)}`, windowSec + 5);
+  if (redisCount !== null) {
+    return { count: redisCount, retryAfterSeconds: Math.max(1, Math.ceil((windowMs - (now % windowMs)) / 1000)) };
+  }
+  return memoryHit(map, `${scope}:${id}`, windowMs);
+};
+
+/** Signed-in callers are identified by their verified Firebase uid, everyone else by IP. */
+const identifyCaller = async (req: Request): Promise<{ id: string; signedIn: boolean }> => {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(header.slice('Bearer '.length));
+      return { id: `u:${decoded.uid}`, signedIn: true };
+    } catch {
+      // invalid or expired token: treat as an anonymous caller
+    }
+  }
+  return { id: `ip:${clientIpOf(req)}`, signedIn: false };
+};
+
+/**
+ * Express Security Middleware for Rate Limiting (per IP, all /api routes)
+ */
+export const rateLimiter = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { count, retryAfterSeconds } = await hit(rateLimitMap, 'ip', clientIpOf(req), RATE_LIMIT_WINDOW_MS);
+    res.setHeader('X-RateLimit-Limit', MAX_REQUESTS_PER_WINDOW);
+    res.setHeader('X-RateLimit-Remaining', Math.max(0, MAX_REQUESTS_PER_WINDOW - count));
+    if (count > MAX_REQUESTS_PER_WINDOW) {
+      return res.status(429).json({
+        error: 'Too Many Requests',
+        message: 'Rate limit exceeded. Strict security policy enforced. Please wait a minute before retrying.',
+        retryAfterSeconds,
+      });
+    }
+  } catch (err) {
+    console.warn('[rateLimiter] failing open:', err);
+  }
   next();
 };
 
 /**
- * Express Security Middleware for AI & Text-to-Speech Rate Limiting
+ * Express Security Middleware for AI & Text-to-Speech: a per-minute burst limit plus a daily
+ * per-user quota (guests are limited per IP, signed-in users per Firebase uid).
  */
-export const aiRateLimiter = (req: Request, res: Response, next: NextFunction) => {
-  // req.ip honours Express "trust proxy" (set in server.ts); never key on a client-supplied X-Forwarded-For.
-  const clientIp = req.ip || req.socket.remoteAddress || 'unknown-ip';
-  const now = Date.now();
+export const aiRateLimiter = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const caller = await identifyCaller(req);
 
-  const record = aiRateLimitMap.get(clientIp);
-
-  if (!record || now > record.resetTime) {
-    aiRateLimitMap.set(clientIp, { count: 1, resetTime: now + AI_RATE_LIMIT_WINDOW_MS });
+    const burst = await hit(aiRateLimitMap, 'ai', caller.id, AI_RATE_LIMIT_WINDOW_MS);
     res.setHeader('X-AIRateLimit-Limit', MAX_AI_REQUESTS_PER_WINDOW);
-    res.setHeader('X-AIRateLimit-Remaining', MAX_AI_REQUESTS_PER_WINDOW - 1);
-    return next();
-  }
+    res.setHeader('X-AIRateLimit-Remaining', Math.max(0, MAX_AI_REQUESTS_PER_WINDOW - burst.count));
+    if (burst.count > MAX_AI_REQUESTS_PER_WINDOW) {
+      return res.status(429).json({
+        error: 'Too Many AI Requests',
+        message: 'Professor AI rate limit exceeded (max 20 requests/min). Please wait a moment before asking another question or playing another audio clip.',
+        retryAfterSeconds: burst.retryAfterSeconds,
+      });
+    }
 
-  if (record.count >= MAX_AI_REQUESTS_PER_WINDOW) {
-    return res.status(429).json({
-      error: 'Too Many AI Requests',
-      message: 'Professor AI rate limit exceeded (max 20 requests/min). Please wait a moment before asking another question or playing another audio clip.',
-      retryAfterSeconds: Math.ceil((record.resetTime - now) / 1000)
-    });
+    const category = quotaCategoryFor(req.path);
+    if (category) {
+      const limit = caller.signedIn ? QUOTAS[category].user : QUOTAS[category].guest;
+      const daily = await hit(quotaMap, `quota:${category}`, caller.id, DAY_MS);
+      res.setHeader('X-Quota-Scope', category);
+      res.setHeader('X-Quota-Limit', limit);
+      res.setHeader('X-Quota-Remaining', Math.max(0, limit - daily.count));
+      if (daily.count > limit) {
+        return res.status(429).json({
+          error: 'Daily Quota Reached',
+          quotaScope: category,
+          limit,
+          signedIn: caller.signedIn,
+          message: caller.signedIn
+            ? `You have used today's ${limit} ${category === 'audio' ? 'audio' : 'AI'} requests. The quota resets at midnight UTC.`
+            : `Guest limit of ${limit} ${category === 'audio' ? 'audio' : 'AI'} requests per day reached. Sign in for a higher limit, or come back after midnight UTC.`,
+          retryAfterSeconds: daily.retryAfterSeconds,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('[aiRateLimiter] failing open:', err);
   }
-
-  record.count += 1;
-  res.setHeader('X-AIRateLimit-Limit', MAX_AI_REQUESTS_PER_WINDOW);
-  res.setHeader('X-AIRateLimit-Remaining', MAX_AI_REQUESTS_PER_WINDOW - record.count);
   next();
 };
 

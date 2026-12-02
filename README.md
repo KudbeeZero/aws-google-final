@@ -34,6 +34,8 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 | `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` | PostgreSQL connection used by the app |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Used only by drizzle-kit (`npm run db:push`) |
 | `UPSTASH_BLOB_TOKEN` | Upstash Blob bucket token (server-side only; `src/lib/blob.ts`) |
+| `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
+| `TRUST_PROXY_HOPS` | Reverse-proxy hops in front of the server (Cloud Run = 1, local = 0) |
 | `PORT` | Server port (hosts set this automatically) |
 | `CORS_ORIGINS` | Extra web origins allowed to call `/api` (native shells are always allowed) |
 | `VITE_API_BASE_URL` | Backend URL for the native iOS build |
