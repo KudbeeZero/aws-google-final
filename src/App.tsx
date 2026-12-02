@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { domainsData, initialFlashcards, trickQuestions, distractorVault } from "./data";
 import { Flashcard } from "./types";
 import { TodayPathView } from "./components/TodayPathView";
@@ -80,7 +80,12 @@ import {
   loginWithAlgorandPera,
   logoutUser,
   saveProgressToCloud,
-  getProgressFromCloud,
+  loadProgressFromCloud,
+  allowProgressReset,
+  readUserProgressCache,
+  writeUserProgressCache,
+  type CloudProgress,
+  type CloudProgressLoad,
   getInterviewSessionsFromCloud,
   syncStreakToLeaderboard,
   syncFlashcardFsrsToFirestore,
@@ -302,8 +307,13 @@ export default function App() {
         // Load user's remote cloud progress from Postgres database
         setSyncing(true);
         try {
-          const data = await handleCloudOperation("getProgressFromCloud", () => getProgressFromCloud(currentUser.uid), null);
-          
+          // A failed load must not look like "no saved progress": writing back after a failure would wipe it.
+          const load = await handleCloudOperation<CloudProgressLoad>("getProgressFromCloud", () => loadProgressFromCloud(), { ok: false });
+          cloudWritesAllowedRef.current = load.ok;
+          setCloudSyncOk(load.ok);
+          // Cloud copy first; if it is unavailable (or empty) fall back to this browser's copy for this account.
+          const data: CloudProgress | null = (load.ok && load.data) || readUserProgressCache(currentUser.uid);
+
           // Get local guest state values
           const localHistory = getLocalState("studyHistory", {} as { [key: string]: "known" | "review" | null });
           const localQuiz = getLocalState("quizHistory", {} as { [key: string]: boolean });
@@ -354,8 +364,8 @@ export default function App() {
           setTrickSimulatorState(mergedTrickState);
           setVaultState(mergedVaultState);
 
-          // Save the unified dataset to Postgres Cloud immediately
-          await handleCloudOperation("saveProgressToCloud-initial", () => saveProgressToCloud(currentUser.uid, {
+          // Keep a copy in this browser for this account, so a failed or slow cloud load never shows zeros.
+          writeUserProgressCache(currentUser.uid, {
             totalStudyMinutes: mergedTotal,
             todayStudyMinutes: mergedToday,
             dailyStudyGoal: mergedGoal,
@@ -365,18 +375,33 @@ export default function App() {
             honePathwayState: mergedHoneState,
             trickSimulatorState: mergedTrickState,
             vaultState: mergedVaultState
-          }), undefined);
+          });
 
-          // Clean up the guest keys to keep browser local storage tidy
-          localStorage.removeItem("aws_guest_studyHistory_v1");
-          localStorage.removeItem("aws_guest_quizHistory_v1");
-          localStorage.removeItem("aws_guest_dailyStudyGoal_v1");
-          localStorage.removeItem("aws_guest_todayStudyMinutes_v1");
-          localStorage.removeItem("aws_guest_totalStudyMinutes_v1");
-          localStorage.removeItem("aws_guest_dailyMinutesLog_v1");
-          localStorage.removeItem("aws_guest_honePathwayState_v1");
-          localStorage.removeItem("aws_guest_trickSimulatorState_v1");
-          localStorage.removeItem("aws_guest_vaultState_v1");
+          // Save the unified dataset to Postgres Cloud immediately (only after a successful load)
+          if (load.ok) {
+            await handleCloudOperation("saveProgressToCloud-initial", () => saveProgressToCloud(currentUser.uid, {
+              totalStudyMinutes: mergedTotal,
+              todayStudyMinutes: mergedToday,
+              dailyStudyGoal: mergedGoal,
+              studyHistory: mergedHistory,
+              quizHistory: mergedQuiz,
+              dailyMinutesLog: mergedMinutesLog,
+              honePathwayState: mergedHoneState,
+              trickSimulatorState: mergedTrickState,
+              vaultState: mergedVaultState
+            }), undefined);
+
+            // Clean up the guest keys to keep browser local storage tidy (they are now in the cloud + account copy)
+            localStorage.removeItem("aws_guest_studyHistory_v1");
+            localStorage.removeItem("aws_guest_quizHistory_v1");
+            localStorage.removeItem("aws_guest_dailyStudyGoal_v1");
+            localStorage.removeItem("aws_guest_todayStudyMinutes_v1");
+            localStorage.removeItem("aws_guest_totalStudyMinutes_v1");
+            localStorage.removeItem("aws_guest_dailyMinutesLog_v1");
+            localStorage.removeItem("aws_guest_honePathwayState_v1");
+            localStorage.removeItem("aws_guest_trickSimulatorState_v1");
+            localStorage.removeItem("aws_guest_vaultState_v1");
+          }
 
           // Load interview sessions history
           const interviewSessions = await handleCloudOperation("getInterviewSessionsFromCloud", () => getInterviewSessionsFromCloud(), []);
@@ -543,6 +568,10 @@ export default function App() {
 
   // Flag to prevent overwriting cloud state with empty local state on first load
   const [hasLoadedCloudData, setHasLoadedCloudData] = useState<boolean>(false);
+  // True only after the cloud copy was loaded successfully. Until then nothing is written back to the
+  // cloud, because the in-memory state might be missing data the server still has.
+  const cloudWritesAllowedRef = useRef(false);
+  const [cloudSyncOk, setCloudSyncOk] = useState<boolean | null>(null);
 
   // Calculate and update current study streak
   useEffect(() => {
@@ -643,10 +672,60 @@ export default function App() {
     }
   }, [user, hasLoadedCloudData, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
 
-  // Auto-save changes to cloud when state changes (debounced)
+  // Keep this account's browser copy current (fallback if the cloud cannot be loaded next session).
   useEffect(() => {
     if (user && hasLoadedCloudData) {
+      writeUserProgressCache(user.uid, {
+        totalStudyMinutes,
+        todayStudyMinutes,
+        dailyStudyGoal,
+        studyHistory,
+        quizHistory,
+        dailyMinutesLog,
+        honePathwayState: honeState,
+        trickSimulatorState,
+        vaultState,
+      });
+    }
+  }, [user, hasLoadedCloudData, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
+
+  // While the cloud copy could not be loaded, retry in the background; once it loads, merge it with what
+  // the learner did meanwhile (never dropping either side) and re-enable cloud saving.
+  useEffect(() => {
+    if (!user || !hasLoadedCloudData || cloudSyncOk !== false) return;
+    let cancelled = false;
+    const retry = window.setInterval(async () => {
+      const load = await loadProgressFromCloud();
+      if (cancelled || !load.ok) return;
+      const cloud = load.data;
+      if (cloud) {
+        setStudyHistory((prev) => {
+          const merged = { ...(cloud.studyHistory || {}) } as { [key: string]: "known" | "review" | null };
+          Object.entries(prev).forEach(([k, v]) => { if (v) merged[k] = v; });
+          return merged;
+        });
+        setQuizHistory((prev) => ({ ...(cloud.quizHistory || {}), ...prev }));
+        setTotalStudyMinutes((prev) => Math.max(prev, cloud.totalStudyMinutes || 0));
+        setDailyMinutesLog((prev) => {
+          const merged = { ...(cloud.dailyMinutesLog || {}) } as { [dateKey: string]: number };
+          Object.entries(prev).forEach(([k, v]) => { merged[k] = Math.max(merged[k] || 0, v || 0); });
+          return merged;
+        });
+      }
+      cloudWritesAllowedRef.current = true;
+      setCloudSyncOk(true);
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(retry);
+    };
+  }, [user, hasLoadedCloudData, cloudSyncOk]);
+
+  // Auto-save changes to cloud when state changes (debounced)
+  useEffect(() => {
+    if (user && hasLoadedCloudData && cloudSyncOk !== false) {
       const delaySave = setTimeout(async () => {
+        if (!cloudWritesAllowedRef.current) return;
         setSyncing(true);
         await handleCloudOperation("saveProgressToCloud-autosave", () => saveProgressToCloud(user.uid, {
           totalStudyMinutes,
@@ -664,7 +743,7 @@ export default function App() {
       }, 1000); // Debounce to avoid overloading write rate
       return () => clearTimeout(delaySave);
     }
-  }, [user, hasLoadedCloudData, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
+  }, [user, hasLoadedCloudData, cloudSyncOk, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
 
   // Sync streak to the Global Leaderboard in Firestore
   useEffect(() => {
@@ -681,9 +760,11 @@ export default function App() {
 
   const handleForceSync = async () => {
     if (!user || syncing || isOffline) return;
+    // Cloud copy not loaded yet: saving now could overwrite it. The background retry will sync it.
+    if (!cloudWritesAllowedRef.current) return;
     setSyncing(true);
     try {
-      await handleCloudOperation("saveProgressToCloud-force", () => saveProgressToCloud(user.uid, {
+      await handleCloudOperation("saveProgressToCloud-force",() => saveProgressToCloud(user.uid, {
         totalStudyMinutes,
         todayStudyMinutes,
         dailyStudyGoal,
@@ -890,6 +971,7 @@ export default function App() {
   // Reset study statistics
   const handleResetStudyHistory = () => {
     if (window.confirm("Are you sure you want to reset all flashcard statistics?")) {
+      allowProgressReset();
       setStudyHistory({});
     }
   };
@@ -926,16 +1008,19 @@ export default function App() {
   // Reset quiz history
   const handleResetQuiz = () => {
     if (window.confirm("Are you sure you want to reset all your quiz answers?")) {
+      allowProgressReset();
       setQuizHistory({});
     }
   };
 
   const handleImportProgress = (study: any, quiz: any) => {
+    allowProgressReset();
     setStudyHistory(study);
     setQuizHistory(quiz);
   };
 
   const handleClearAllProgress = () => {
+    allowProgressReset();
     setStudyHistory({});
     setQuizHistory({});
     setTodayStudyMinutes(0);

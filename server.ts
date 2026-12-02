@@ -2051,36 +2051,50 @@ Produce:
   app.post("/api/progress", requireAuth, async (req: any, res) => {
     if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
     try {
-      const { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState, trickSimulatorState, vaultState } = req.body;
+      const body = req.body || {};
+      const { todayStudyMinutes, dailyStudyGoal, honePathwayState, trickSimulatorState, vaultState } = body;
+      const allowReset = body.allowReset === true;
+
+      // Protect saved progress from stale or empty clients (a second tab, or a page that failed to load
+      // the cloud copy first). Only an explicit reset may shrink history or total minutes.
+      const existing = await db.select().from(userProgress).where(eq(userProgress.userId, req.dbUser.id)).then((r) => r[0]);
+      const parseObj = (raw: string | undefined): Record<string, any> => {
+        try { const v = JSON.parse(raw || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+      };
+      const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+      const keepIfWiped = (incoming: unknown, prior: string | undefined) => {
+        const next = isObj(incoming) ? incoming : {};
+        if (!allowReset && Object.keys(next).length === 0 && Object.keys(parseObj(prior)).length > 0) return parseObj(prior);
+        return next;
+      };
+
+      const studyHistory = keepIfWiped(body.studyHistory, existing?.studyHistory);
+      const quizHistory = keepIfWiped(body.quizHistory, existing?.quizHistory);
+      const totalStudyMinutes = allowReset
+        ? Number(body.totalStudyMinutes) || 0
+        : Math.max(Number(body.totalStudyMinutes) || 0, existing?.totalStudyMinutes || 0);
+      const dailyMinutesLog: Record<string, number> = { ...(isObj(body.dailyMinutesLog) ? body.dailyMinutesLog : {}) };
+      if (!allowReset) {
+        for (const [day, mins] of Object.entries(parseObj(existing?.dailyMinutesLog))) {
+          dailyMinutesLog[day] = Math.max(Number(dailyMinutesLog[day]) || 0, Number(mins) || 0);
+        }
+      }
+
+      const row = {
+        totalStudyMinutes,
+        todayStudyMinutes: todayStudyMinutes || 0,
+        dailyStudyGoal: dailyStudyGoal || 30,
+        studyHistory: JSON.stringify(studyHistory),
+        quizHistory: JSON.stringify(quizHistory),
+        dailyMinutesLog: JSON.stringify(dailyMinutesLog),
+        honePathwayState: JSON.stringify(honePathwayState || {}),
+        trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
+        vaultState: JSON.stringify(vaultState || {}),
+        updatedAt: new Date(),
+      };
       await db.insert(userProgress)
-        .values({
-          userId: req.dbUser.id,
-          totalStudyMinutes: totalStudyMinutes || 0,
-          todayStudyMinutes: todayStudyMinutes || 0,
-          dailyStudyGoal: dailyStudyGoal || 30,
-          studyHistory: JSON.stringify(studyHistory || {}),
-          quizHistory: JSON.stringify(quizHistory || {}),
-          dailyMinutesLog: JSON.stringify(dailyMinutesLog || {}),
-          honePathwayState: JSON.stringify(honePathwayState || {}),
-          trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
-          vaultState: JSON.stringify(vaultState || {}),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: userProgress.userId,
-          set: {
-            totalStudyMinutes: totalStudyMinutes || 0,
-            todayStudyMinutes: todayStudyMinutes || 0,
-            dailyStudyGoal: dailyStudyGoal || 30,
-            studyHistory: JSON.stringify(studyHistory || {}),
-            quizHistory: JSON.stringify(quizHistory || {}),
-            dailyMinutesLog: JSON.stringify(dailyMinutesLog || {}),
-            honePathwayState: JSON.stringify(honePathwayState || {}),
-            trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
-            vaultState: JSON.stringify(vaultState || {}),
-            updatedAt: new Date(),
-          }
-        });
+        .values({ userId: req.dbUser.id, ...row })
+        .onConflictDoUpdate({ target: userProgress.userId, set: row });
       res.json({ success: true });
     } catch (err) {
       console.error("Failed to save progress in Postgres:", err);

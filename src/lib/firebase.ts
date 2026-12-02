@@ -344,7 +344,15 @@ export interface CloudProgress {
   vaultState?: any;
 }
 
+// The server refuses saves that would wipe existing history. A deliberate reset (Reset buttons) calls
+// allowProgressReset() so exactly the next save is allowed to shrink it.
+let nextSaveMayReset = false;
+export const allowProgressReset = () => {
+  nextSaveMayReset = true;
+};
+
 export const saveProgressToCloud = async (userId: string, progress: CloudProgress) => {
+  const allowReset = nextSaveMayReset;
   try {
     const token = await auth.currentUser?.getIdToken();
     if (!token) {
@@ -357,13 +365,55 @@ export const saveProgressToCloud = async (userId: string, progress: CloudProgres
         "Content-Type": "application/json",
         "Authorization": `Bearer ${token}`
       },
-      body: JSON.stringify(progress)
+      body: JSON.stringify(allowReset ? { ...progress, allowReset: true } : progress)
     });
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
+    if (allowReset) nextSaveMayReset = false;
   } catch (error) {
     console.error("Failed to save progress to cloud:", error);
+  }
+};
+
+// Per-account copy of the progress in this browser. Keyed by uid, so two accounts on one device never
+// see or merge each other's data. It is only a fallback when the cloud copy cannot be loaded.
+const userProgressCacheKey = (uid: string) => `aws_user_${uid}_progress_v1`;
+
+export const readUserProgressCache = (uid: string): CloudProgress | null => {
+  try {
+    const raw = localStorage.getItem(userProgressCacheKey(uid));
+    return raw ? (JSON.parse(raw) as CloudProgress) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeUserProgressCache = (uid: string, progress: CloudProgress): void => {
+  try {
+    localStorage.setItem(userProgressCacheKey(uid), JSON.stringify(progress));
+  } catch {
+    /* storage full or unavailable: the cloud copy is still the source of truth */
+  }
+};
+
+export type CloudProgressLoad ={ ok: true; data: CloudProgress | null } | { ok: false };
+
+/**
+ * Like getProgressFromCloud, but tells "this account has no saved progress yet" ({ ok: true, data: null })
+ * apart from "the server could not be reached" ({ ok: false }). Callers must never overwrite the cloud
+ * copy after a failed load, or a network blip would wipe the learner's real progress.
+ */
+export const loadProgressFromCloud = async (): Promise<CloudProgressLoad> => {
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return { ok: false };
+    const response = await fetch("/api/progress", { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) return { ok: false };
+    return { ok: true, data: (await response.json()) ?? null };
+  } catch (error) {
+    console.warn("Failed to load progress from cloud:", error);
+    return { ok: false };
   }
 };
 
