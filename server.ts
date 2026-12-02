@@ -999,12 +999,18 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
         return res.status(401).json({ error: "Unauthorized: sign in to appear on the leaderboard" });
       }
-      let uid: string;
+      let decoded: Awaited<ReturnType<typeof adminAuth.verifyIdToken>>;
       try {
-        uid = (await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1])).uid;
+        decoded = await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1]);
       } catch {
         return res.status(401).json({ error: "Unauthorized: invalid or expired token" });
       }
+      // Same rule as firestore.rules: anonymous accounts are free to mint in bulk, so they cannot post
+      // to the public board, and email accounts must be verified.
+      if (decoded.firebase?.sign_in_provider === "anonymous" || decoded.email_verified !== true) {
+        return res.status(403).json({ error: "Sign in with a verified account to appear on the leaderboard" });
+      }
+      const uid = decoded.uid;
 
       const { displayName, photoURL, streak } = req.body || {};
       const safePhoto =

@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "tsx server.ts",
     "dev:emulator": "node scripts/dev-emulator.mjs",
+    "firebase:login": "npx -y firebase-tools@15.35.0 login",
+    "firebase:auth": "npx -y firebase-tools@15.35.0 deploy --only auth",
+    "firebase:rules": "npx -y firebase-tools@15.35.0 deploy --only firestore:rules",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",

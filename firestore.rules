@@ -499,7 +499,7 @@ service cloud.firestore {
       data.displayName.size() >= 1 &&
       data.displayName.size() <= 80 &&
       (!('email' in data) || (data.email is string && data.email.size() == 0)) &&
-      (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+      (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512 && (data.photoURL.size() == 0 || data.photoURL.matches('^https://.*')))) &&
       data.streak is number &&
       data.streak >= 0 &&
       data.streak <= 5000 &&
@@ -588,7 +588,10 @@ service cloud.firestore {
     // User Private Workspace (Strictly Owner-Only)
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
-      allow create, update, delete: if isValidId(userId) && isOwner(userId) && isVerifiedOrAnonymous();
+      // The app never writes the root user document (all data lives in subcollections), so writes are
+      // closed: an open, unvalidated write here would accept any payload up to 1 MiB.
+      allow create, update: if false;
+      allow delete: if isValidId(userId) && isOwner(userId);
 
       match /profile/{docId} {
         allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
@@ -820,11 +823,17 @@ service cloud.firestore {
       }
     }
 
+    // Public leaderboard entries need a real (non-anonymous) account: anonymous accounts are free to
+    // mint in bulk, which would let anyone flood the public board with fake names.
+    function isPermanentAccount() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous' && request.auth.token.email_verified == true;
+    }
+
     // Global Leaderboard (Public Read, Strict Owner Write, No Email PII)
     match /leaderboard/{userId} {
       allow get, list: if true;
-      allow create: if isValidId(userId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidLeaderboardEntry(incoming(), userId);
-      allow update: if isValidId(userId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidLeaderboardEntry(incoming(), userId) &&
+      allow create: if isValidId(userId) && isOwner(userId) && isPermanentAccount() && isValidLeaderboardEntry(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isPermanentAccount() && isValidLeaderboardEntry(incoming(), userId) &&
         incoming().userId == existing().userId &&
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'streak', 'updatedAt']);
       allow delete: if isValidId(userId) && isOwner(userId);

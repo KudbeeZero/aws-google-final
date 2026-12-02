@@ -10,6 +10,7 @@ import {
   User,
   signInAnonymously,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   updateProfile
 } from "firebase/auth";
@@ -273,6 +274,9 @@ export const loginWithAlgorandPera = async (walletAddress: string) => {
 export const registerWithEmail = async (email: string, password: string) => {
   try {
     const result = await createUserWithEmailAndPassword(auth, email, password);
+    // firestore.rules only accept writes from verified emails (or anonymous guests), so a new
+    // email account needs this link before its Firestore sync works. Postgres sync works meanwhile.
+    await sendEmailVerification(result.user).catch((err) => console.warn("Verification email not sent:", err?.code || err));
     return result.user;
   } catch (error) {
     console.error("Firebase Email registration error:", error);

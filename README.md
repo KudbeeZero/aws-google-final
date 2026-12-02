@@ -57,6 +57,9 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run build` / `npm start` | Production bundle (`dist/`) and run `dist/server.cjs` |
 | `npm run smoke` | End-to-end API smoke test against a running server (`BASE_URL`, `SMOKE_AI=0` to skip billable AI calls) |
 | `npm run dev:emulator` | Run the app with the Firebase Auth Emulator: real sign-in on localhost with no Google popup ("Local test account" button). Development only |
+| `npm run firebase:login` | Log the Firebase CLI in (opens a browser; one time per machine) |
+| `npm run firebase:auth` | Deploy the `auth` block in `firebase.json` (turns on Email/Password and Anonymous sign-in) |
+| `npm run firebase:rules` | Deploy `firestore.rules` |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
 | `npm run db:push` | Push the Drizzle schema to PostgreSQL |
