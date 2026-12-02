@@ -21,6 +21,12 @@ import {
 
 const STORAGE_KEY = "cloudmaster_agent_workforce_memory_v1";
 
+// Lets sign-out push a pending (debounced) memory sync before the local copy is wiped.
+let flushPendingSync: (() => Promise<void>) | null = null;
+export const flushWorkforceMemory = async (): Promise<void> => {
+  await flushPendingSync?.();
+};
+
 const createInitialPillarScores = (): SharedAgentMemoryState["pillarScores"] => ({
   operational_excellence: { attempts: 0, correct: 0, score: 58 },
   security: { attempts: 0, correct: 0, score: 62 },
@@ -201,7 +207,11 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
         const sqlTs = sqlMem?.lastSyncedAt ? Date.parse(sqlMem.lastSyncedAt) || 0 : 0;
         const fsTs = fsMem?.updatedAt ? Date.parse(fsMem.updatedAt) || 0 : 0;
 
+        // Events recorded as a guest exist only in this browser: push them to the account after the merge.
+        const pushLocalMemory = () => window.setTimeout(() => scheduleCloudSync(memoryRef.current), 1500);
+
         if (!sqlMem && !fsMem && fsHandoffs.length === 0 && sqlHandoffs.length === 0) {
+          pushLocalMemory();
           return;
         }
 
@@ -306,6 +316,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
             lastSyncedAt: primary?.ts || prev.lastSyncedAt || new Date().toISOString(),
           };
         });
+        pushLocalMemory();
       } catch {
         setSyncStatus("offline");
       }
@@ -317,7 +328,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
     if (newHandoff) pendingHandoffRef.current = newHandoff;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
 
-    syncTimerRef.current = setTimeout(async () => {
+    const doSync = async () => {
       const user = auth.currentUser;
       if (!user) {
         setSyncStatus("offline");
@@ -381,7 +392,14 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
       } finally {
         setIsSyncingMemory(false);
       }
-    }, 1000);
+    };
+    flushPendingSync = async () => {
+      if (!syncTimerRef.current) return;
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+      await doSync();
+    };
+    syncTimerRef.current = setTimeout(doSync, 1000);
   }, []);
 
   const setActiveCertTrack = useCallback(

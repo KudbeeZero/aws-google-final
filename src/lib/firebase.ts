@@ -327,9 +327,19 @@ export const loginWithDevAccount = async () => {
   }
 };
 
+// The app registers a function that saves the latest progress, so the last seconds of study are not lost on sign-out.
+let beforeSignOut: (() => Promise<void>) | null = null;
+export const setBeforeSignOut = (fn: (() => Promise<void>) | null) => {
+  beforeSignOut = fn;
+};
+
 // Sign out helper
 export const logoutUser = async () => {
   try {
+    if (beforeSignOut) {
+      // Best effort and bounded: a slow network must never trap the learner in a signed-in session.
+      await Promise.race([beforeSignOut().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    }
     await signOut(auth);
   } catch (error) {
     console.error("Firebase Signout error:", error);

@@ -62,7 +62,7 @@ import { addXP } from "./services/gamificationService";
 import { FsrsRating, ProfessorDrillIntent } from "./types/studyLoop";
 import { GlobalAudioPlayer } from "./components/GlobalAudioPlayer";
 import { useAudioLesson } from "./contexts/AudioLessonContext";
-import { useAgentWorkforce } from "./contexts/AgentWorkforceContext";
+import { useAgentWorkforce, flushWorkforceMemory } from "./contexts/AgentWorkforceContext";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { triggerHaptic, getHapticsEnabled, setHapticsEnabled } from "./utils/haptics";
 import { SoundToggle } from "./components/SoundToggle";
@@ -99,6 +99,7 @@ import {
   isAuthEmulator,
   loginWithAlgorandPera,
   logoutUser,
+  setBeforeSignOut,
   saveProgressToCloud,
   loadProgressFromCloud,
   allowProgressReset,
@@ -359,6 +360,7 @@ export default function App() {
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setAuthLoading(true);
       if (currentUser) {
+        signedInUidRef.current = currentUser.uid;
         setUser(currentUser);
         // Load user's remote cloud progress from Postgres database
         setSyncing(true);
@@ -528,8 +530,19 @@ export default function App() {
           setHasLoadedCloudData(true);
         }
       } else {
+        const previousUid = signedInUidRef.current;
         setUser(null);
         setHasLoadedCloudData(true);
+        if (previousUid) {
+          // An actual sign-out (not a first load as a guest): nothing of the previous learner may stay on screen
+          // or in this browser. Their progress is safe in the cloud and returns when they sign in again.
+          // Clearing the stores and reloading also resets every in-memory view (dashboard, gamification, agents)
+          // to the brand-new learner onboarding, and stops the guest-save effect from copying their data into
+          // guest storage, where the next account to sign in would have merged it.
+          signedInUidRef.current = null;
+          clearLocalProgress(previousUid);
+          window.location.reload();
+        }
       }
       setAuthLoading(false);
     });
@@ -627,6 +640,19 @@ export default function App() {
   // True only after the cloud copy was loaded successfully. Until then nothing is written back to the
   // cloud, because the in-memory state might be missing data the server still has.
   const cloudWritesAllowedRef = useRef(false);
+  const signedInUidRef = useRef<string | null>(null);
+  // Latest progress, readable from the sign-out hook without re-registering it on every change.
+  const latestProgressRef = useRef<any>(null);
+  latestProgressRef.current = { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState: honeState, trickSimulatorState, vaultState };
+  useEffect(() => {
+    setBeforeSignOut(async () => {
+      const uid = signedInUidRef.current;
+      await flushWorkforceMemory().catch(() => {});
+      if (!uid || !cloudWritesAllowedRef.current || !latestProgressRef.current) return;
+      await saveProgressToCloud(uid, latestProgressRef.current);
+    });
+    return () => setBeforeSignOut(null);
+  }, []);
   const [cloudSyncOk, setCloudSyncOk] = useState<boolean | null>(null);
 
   // Calculate and update current study streak
