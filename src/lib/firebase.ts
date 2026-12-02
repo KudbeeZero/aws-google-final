@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
+import { track } from "./analytics";
 import { 
   getAuth,
   connectAuthEmulator,
@@ -185,6 +186,7 @@ export const loginWithGoogle = async () => {
   
   try {
     const result = await signInWithPopup(auth, googleProvider);
+    track("sign_in_completed", { method: "google" });
     return result.user;
   } catch (error: any) {
     console.error("Firebase Auth sign in popup error details:", error);
@@ -285,6 +287,7 @@ export const registerWithEmail = async (email: string, password: string) => {
     // firestore.rules only accept writes from verified emails (or anonymous guests), so a new
     // email account needs this link before its Firestore sync works. Postgres sync works meanwhile.
     await sendEmailVerification(result.user).catch((err) => console.warn("Verification email not sent:", err?.code || err));
+    track("sign_in_completed", { method: "email_signup" });
     return result.user;
   } catch (error) {
     console.error("Firebase Email registration error:", error);
@@ -296,6 +299,7 @@ export const registerWithEmail = async (email: string, password: string) => {
 export const loginWithEmail = async (email: string, password: string) => {
   try {
     const result = await signInWithEmailAndPassword(auth, email, password);
+    track("sign_in_completed", { method: "email" });
     return result.user;
   } catch (error) {
     console.error("Firebase Email login error:", error);
@@ -311,11 +315,14 @@ export const loginWithDevAccount = async () => {
   }
   const password = "cloudmaster-local-dev";
   try {
-    return (await signInWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password)).user;
+    const signedIn = (await signInWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password)).user;
+    track("sign_in_completed", { method: "dev" });
+    return signedIn;
   } catch (error: any) {
     if (error?.code !== "auth/user-not-found" && error?.code !== "auth/invalid-credential") throw error;
     const created = await createUserWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password);
     await updateProfile(created.user, { displayName: "Local Test Learner" });
+    track("sign_in_completed", { method: "dev" });
     return created.user;
   }
 };

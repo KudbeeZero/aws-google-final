@@ -27,7 +27,9 @@ import {
   agentHandoffLogs,
   readinessProjections16,
   sqsEventQueue,
+  appEvents,
 } from "./src/db/schema.js";
+import { sanitizeEvent, ANON_ID_PATTERN } from "./src/services/analyticsEvents.js";
 import { eq, desc, and, gte, sql } from "drizzle-orm";
 import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
@@ -2045,6 +2047,27 @@ Produce:
     } catch (err) {
       console.error("Failed to fetch progress from Postgres:", err);
       res.status(500).json({ error: "Database error" });
+    }
+  });
+
+  // API: anonymous product analytics (P5). No auth and no account id: events carry a random per-device id,
+  // only allowlisted event names and scalar props are stored, and a batch is capped.
+  app.post("/api/events", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const anonId = typeof body.anonId === "string" ? body.anonId : "";
+      if (!ANON_ID_PATTERN.test(anonId) || !Array.isArray(body.events)) return res.status(400).json({ error: "bad request" });
+      const rows = body.events
+        .slice(0, 20)
+        .map((e: any) => sanitizeEvent(e?.name, e?.props))
+        .filter(Boolean)
+        .map((e: any) => ({ anonId, name: e.name, props: JSON.stringify(e.props) }));
+      if (rows.length) await db.insert(appEvents).values(rows);
+      res.status(204).end();
+    } catch (err) {
+      // Analytics must never break the app: report success-less but quiet failure.
+      console.warn("event insert failed:", (err as Error)?.message);
+      res.status(204).end();
     }
   });
 

@@ -66,6 +66,7 @@ import { useAgentWorkforce } from "./contexts/AgentWorkforceContext";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { triggerHaptic, getHapticsEnabled, setHapticsEnabled } from "./utils/haptics";
 import { SoundToggle } from "./components/SoundToggle";
+import { track } from "./lib/analytics";
 import { getOfflineHtmlString } from "./utils/offlineTemplate";
 import type { CertTrack } from "./types/workforce";
 import {
@@ -118,6 +119,19 @@ import { onAuthStateChanged, User, getRedirectResult } from "firebase/auth";
 
 export default function App() {
   const [primaryTab, setPrimaryTab] = useState<PrimaryAppTab>("today");
+  useEffect(() => {
+    // Once per browser session (StrictMode double-mounts effects in development).
+    try {
+      if (sessionStorage.getItem("cm_app_open_tracked") === "1") return;
+      sessionStorage.setItem("cm_app_open_tracked", "1");
+    } catch {
+      // fall through: a duplicate open event is harmless
+    }
+    track("app_open");
+  }, []);
+  useEffect(() => {
+    track("tab_viewed", { tab: primaryTab });
+  }, [primaryTab]);
   const [learnSubTab, setLearnSubTab] = useState<LearnSubTab>("blueprint");
   const [practiceSubTab, setPracticeSubTab] = useState<PracticeSubTab>("smart-review");
   const [arcadeMode, setArcadeMode] = useState<"lightning-rush" | "matching" | "slots">("lightning-rush");

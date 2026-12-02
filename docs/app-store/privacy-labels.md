@@ -1,8 +1,8 @@
 # App Store privacy answers (draft)
 
 Source of truth for what the app collects: the Privacy Policy at `/privacy` (`src/services/legalPages.ts`) and
-`ios/App/App/PrivacyInfo.xcprivacy`. Keep all three in sync. Re-check this file when analytics (P5) or purchases (P4)
-ship, because both change the answers.
+`ios/App/App/PrivacyInfo.xcprivacy`. Keep all three in sync. Re-check this file when purchases (P4) or crash reporting
+ship, because they change the answers. Analytics (P5) is already reflected below.
 
 ## App Privacy ("nutrition label") in App Store Connect
 
@@ -16,7 +16,8 @@ ship, because both change the answers.
 | Contact info: Name (display name) | Yes (only if signed in) | Yes | No | App functionality |
 | Identifiers: User ID (Firebase uid) | Yes (only if signed in) | Yes | No | App functionality |
 | User content: Other user content (study history, tutor and interview text) | Yes (signed-in sync) | Yes | No | App functionality |
-| Usage data / analytics | No (until P5 ships; then add Product Interaction, not linked, Analytics) | n/a | No | n/a |
+| Usage data: Product Interaction | Yes (anonymous events; can be turned off in Preferences) | No (random device ID, never joined to the account) | No | Analytics |
+| Identifiers: Device ID (the random analytics ID, declared conservatively) | Yes | No | No | Analytics |
 | Purchases | No (until P4 ships; Apple handles payment) | n/a | No | n/a |
 | Diagnostics / crash data | No (until Crashlytics is added) | n/a | No | n/a |
 
@@ -35,7 +36,7 @@ Guests who never sign in keep study data on the device only.
 - **Export compliance:** the app uses only standard HTTPS; answer that it uses exempt encryption.
 
 ## Privacy manifest
-`ios/App/App/PrivacyInfo.xcprivacy` declares: no tracking, the four collected data types above, and the UserDefaults
+`ios/App/App/PrivacyInfo.xcprivacy` declares: no tracking, the collected data types above (account data linked; anonymous analytics not linked), and the UserDefaults
 required-reason API (CA92.1). **It must be added to the App target in Xcode** (Copy Bundle Resources); run
 Product > Archive then "Generate Privacy Report" to confirm nothing else needs declaring (Capacitor's own
 dependencies ship their own manifests).

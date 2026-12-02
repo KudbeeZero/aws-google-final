@@ -3,6 +3,7 @@ import { Loader2, ShieldAlert, Trash2 } from "lucide-react";
 import { deleteAccountEverywhere } from "../lib/firebase";
 import { clearLocalProgress } from "../services/progressReset";
 import { triggerHaptic } from "../utils/haptics";
+import { resetAnalyticsId } from "../lib/analytics";
 
 /**
  * Permanent in-app account deletion (App Store guideline 5.1.1(v)). Only shown to signed-in learners.
@@ -22,6 +23,7 @@ export const DeleteAccountCard: React.FC<{ uid: string }> = ({ uid }) => {
     try {
       await deleteAccountEverywhere();
       clearLocalProgress(uid);
+      resetAnalyticsId();
       window.location.reload();
     } catch (err: any) {
       setError(err?.message || "Could not delete the account. Nothing was lost; please try again.");

@@ -8,6 +8,7 @@ import { SPRING_REWARD, SPRING_SOFT } from "../lib/motion";
 import { playCue } from "../utils/sfx";
 import { GoalConfettiBurst } from "./GoalConfettiBurst";
 import { enterFocusMode } from "../lib/focusMode";
+import { track } from "../lib/analytics";
 
 export const FIRST_WIN_KEY = "cm_first_win_v1";
 
@@ -57,6 +58,7 @@ export const FirstWinCard: React.FC<FirstWinCardProps> = ({ questions, onAnswer,
     setPicked(key);
     const ok = key === question.correctAnswer;
     onAnswer(question.id, ok);
+    track("first_win_answered", { correct: ok });
     if (ok) addXP(10, "First win");
     playCue(ok ? "correct" : "wrong");
   };

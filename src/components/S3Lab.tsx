@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { track } from "../lib/analytics";
 import { AlertTriangle, CheckCircle2, Circle, Database, Lightbulb, Loader2, Lock, Play, ShieldCheck, Sparkles, XCircle } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { triggerHaptic } from "../utils/haptics";
@@ -70,6 +71,7 @@ export const S3Lab: React.FC<S3LabProps> = ({ user, onLaunchProfessorDrill }) =>
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) throw new Error("Sign in to use the sandbox lab.");
+      track("lab_run", { kind: "s3" });
       const res = await fetch("/api/labs/s3", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

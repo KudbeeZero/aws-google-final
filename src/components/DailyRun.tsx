@@ -19,6 +19,7 @@ import { SoundToggle } from "./SoundToggle";
 import { SPRING_REWARD, SPRING_SNAPPY, SPRING_SOFT } from "../lib/motion";
 import { GoalConfettiBurst } from "./GoalConfettiBurst";
 import { enterFocusMode } from "../lib/focusMode";
+import { track } from "../lib/analytics";
 
 interface DailyRunProps {
   flashcards: Flashcard[];
@@ -89,6 +90,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     setLeveledTo(null);
     setFloatXp(null);
     setPhase("play");
+    track("daily_run_started");
     playCue("tap");
   };
 
@@ -149,6 +151,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     if (phase !== "done" || finishedRef.current) return;
     finishedRef.current = true;
     const rec = recordDailyRun(correctCount, total);
+    track("daily_run_completed", { correct: correctCount, total, stars: starsFor(correctCount, total), maxCombo });
     setRuns(rec.runsToday);
     onAddStudyMinutes(Math.max(1, Math.round((Date.now() - startRef.current) / 60000)));
     playCue("finish");

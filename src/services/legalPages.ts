@@ -59,6 +59,7 @@ function privacy(c: LegalConfig): string {
   <li><strong>Study data:</strong> flashcard and quiz history, study minutes and goals, readiness and confidence snapshots, review schedules, and tutor and mock-interview history. Guests keep this on their own device only; signed-in learners also sync it to our database (PostgreSQL) and Google Cloud Firestore.</li>
   <li><strong>Leaderboard:</strong> if you appear on the leaderboard, your display name, photo and study streak are visible to other learners. Email addresses are never shown.</li>
   <li><strong>Technical data:</strong> your IP address and account ID are used for rate limiting and fair-use quotas, held briefly in Upstash Redis.</li>
+  <li><strong>Anonymous usage statistics:</strong> counts of events such as opening the app, viewing a screen, answering the first question or finishing a Daily Run, stored with a random device ID. The ID is not derived from and not linked to your account, email or answers, and no questions, answers or other free text are included. You can turn this off in Preferences (Share anonymous usage statistics); turning it off stops collection and resets the ID, and your browser's Do Not Track setting is honoured.</li>
   <li><strong>Optional wallet address:</strong> if you link an Algorand wallet, the public address is stored on your device and used for bounty claim receipts. Nothing is sent on-chain.</li>
 </ul>
 
@@ -69,7 +70,7 @@ function privacy(c: LegalConfig): string {
   <li>To run sandbox labs: a template or policy you submit is written to a temporary, network-isolated container (Upstash Box) that is deleted after the run.</li>
   <li>To prevent abuse and keep costs bounded (rate limits and daily quotas).</li>
 </ul>
-<p>We do not currently run analytics or advertising trackers, and we do not track you across other companies' apps or websites.</p>
+<p>We use no advertising trackers and we do not track you across other companies' apps or websites.</p>
 
 <h2>Who processes data for us</h2>
 <ul>

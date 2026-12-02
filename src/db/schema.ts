@@ -148,3 +148,13 @@ export const sqsEventQueue = pgTable("sqs_event_queue", {
   processedAt: timestamp("processed_at"),
 });
 
+
+// Anonymous product analytics (P5). `anonId` is a random per-device id; it is never derived from, or joined
+// to, the account (uid/email), so these rows are not linked to a person.
+export const appEvents = pgTable("app_events", {
+  id: serial("id").primaryKey(),
+  anonId: text("anon_id").notNull(),
+  name: text("name").notNull(),
+  props: text("props").default("{}").notNull(), // small JSON of allowlisted scalar props
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
