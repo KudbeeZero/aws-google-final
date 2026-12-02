@@ -13,11 +13,13 @@ interface ExamPassingConfidenceModalProps {
   dailyStudyGoal?: number;
   onUpdateDailyGoal?: (mins: number) => void;
   targetExamDate?: string;
+  loading?: boolean;
 }
 
 export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProps> = ({
   report,
   isOpen,
+  loading,
   onClose,
   onNavigateToTab,
   onLaunchProfessorDrill,
@@ -61,6 +63,7 @@ export const ExamPassingConfidenceModal: React.FC<ExamPassingConfidenceModalProp
               dailyStudyGoal={dailyStudyGoal}
               onUpdateDailyGoal={onUpdateDailyGoal}
               targetExamDate={targetExamDate}
+              loading={loading}
             />
           </motion.div>
         </div>

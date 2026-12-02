@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from "react";
+import { SLOT_GAMES_ENABLED } from "../lib/flags";
 import { motion } from "motion/react";
 import { 
   Award, CheckCircle, Flame, ShieldAlert, Sparkles, BookOpen, Layers, Trophy, 
@@ -48,6 +49,10 @@ interface DashboardViewProps {
   studyHistory: { [key: string]: "known" | "review" | null };
   quizHistory: { [key: string]: boolean };
   totalQuizCount: number;
+  /** The readiness engine's headline percentage (readinessService). When given it replaces the local flashcard + quiz formula so the whole app shows one number. */
+  engineReadiness?: number;
+  /** True while the pass forecast is still locked: the percentage is then an early read, not a forecast. */
+  calibrating?: boolean;
   onNavigateToTab: (tab: string) => void;
   onSelectDomainForFlashcards: (domainId: string) => void;
   dailyStudyGoal: number;
@@ -75,6 +80,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   studyHistory,
   quizHistory,
   totalQuizCount,
+  engineReadiness,
+  calibrating,
   onNavigateToTab,
   onSelectDomainForFlashcards,
   dailyStudyGoal,
@@ -142,7 +149,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Exam Readiness Score calculation (50% flashcard mastery, 50% quiz accuracy)
   const flashcardWeight = (knownCards / (totalCards || 1)) * 50;
   const quizWeight = attemptedQuizzes > 0 ? (correctQuizzes / (totalQuizCount || 1)) * 50 : 0;
-  const readinessScore = Math.min(100, Math.round(flashcardWeight + quizWeight));
+  const localReadiness = Math.min(100, Math.round(flashcardWeight + quizWeight));
+  // One readiness number app-wide: prefer the engine's (it is evidence-scaled and matches the header pill and the Hub).
+  const readinessScore = typeof engineReadiness === "number" ? engineReadiness : localReadiness;
 
   // Determine readiness evaluation text
   let readinessLabel = "Inception";
@@ -873,7 +882,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <div className="min-w-0">
               <div className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white truncate">
-                {readinessScore}% Ready
+                {readinessScore}% {calibrating ? "early read" : "Ready"}
               </div>
               <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
                 {readinessLabel}
@@ -1523,7 +1532,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {readinessScore}%
                   </span>
                   <span className="text-[11px] font-medium text-slate-400 mt-0.5">
-                    Ready
+                    {calibrating ? "Early read" : "Ready"}
                   </span>
                   <div 
                     className="absolute inset-0 rounded-full border-4 border-t-amber-500 border-r-amber-500 opacity-30"
@@ -1692,14 +1701,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 color: "text-[#FF9900] bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
                 badge: "Audio + Diagrams",
               },
-              {
-                id: "slots",
-                title: "New Age Slot Machine",
-                desc: "Spin AWS reels, match architecture blueprints & solve Socratic multiplier jackpots",
-                icon: Crown,
-                color: "text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
-                badge: "Neo-Casino XP",
-              },
+              ...(SLOT_GAMES_ENABLED
+                ? [
+                    {
+                      id: "slots",
+                      title: "New Age Slot Machine",
+                      desc: "Spin AWS reels, match architecture blueprints & solve Socratic multiplier jackpots",
+                      icon: Crown,
+                      color: "text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
+                      badge: "Neo-Casino XP",
+                    },
+                  ]
+                : []),
               {
                 id: "flashcards",
                 title: "Concept Flashcards",
@@ -1743,7 +1756,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {
                 id: "lightning-rush",
                 title: "Lightning Rush Trivia",
-                desc: "60-second rapid-fire speed sprint with streak multipliers & loot crates",
+                desc: "60-second rapid-fire speed sprint with streak multipliers & reward chests",
                 icon: Zap,
                 color: "text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800",
                 badge: "60s Sprint",

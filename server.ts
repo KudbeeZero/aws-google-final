@@ -9,10 +9,12 @@ import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import { requireAuth } from "./src/middleware/auth.js";
 import { adminAuth } from "./src/lib/firebase-admin.js";
+import { renderLegalPage, LegalKind } from "./src/services/legalPages.js";
 import { securityHeaders, rateLimiter, promptInjectionGuard, aiRateLimiter } from "./src/middleware/security.js";
 import { db } from "./src/db/index.js";
 import { readCachedAudio, writeCachedAudio } from "./src/services/audioStore.js";
 import { isBlobConfigured } from "./src/lib/blob.js";
+import { checkContents, checkSystemInstruction, checkPrompt, checkSchemaSize, cleanLabel, cleanText, withGuardrails, guardConfig, LIMITS } from "./src/services/aiGuard.js";
 import { searchKnowledge, formatGroundingBlock, latestUserText, isVectorConfigured, type KnowledgeHit } from "./src/services/vectorMemory.js";
 import { lintCloudFormation, lintIamPolicy, runS3Lab, labAvailability, LabError, startLabReaper } from "./src/services/boxLab.js";
 import {
@@ -26,7 +28,11 @@ import {
   agentHandoffLogs,
   readinessProjections16,
   sqsEventQueue,
+  appEvents,
 } from "./src/db/schema.js";
+import { sanitizeEvent, ANON_ID_PATTERN } from "./src/services/analyticsEvents.js";
+import { getEntitlement, setEntitlement, proGatingEnabled } from "./src/services/entitlements.js";
+import { listTop, upsertEntry, removeEntry, importLegacyIfEmpty } from "./src/services/leaderboardStore.js";
 import { eq, desc, and, gte, sql } from "drizzle-orm";
 import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
@@ -302,13 +308,14 @@ async function generateTextWithFallback(options: {
 }): Promise<{ response: any; modelUsed: string }> {
   const {
     contents,
-    config,
+    config: rawConfig,
     primaryModel = GEMINI_PRIMARY_MODEL,
     fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini",
     primaryTimeoutMs = 15000,
     fallbackTimeoutMs = 22000,
   } = options;
+  const config = guardConfig(rawConfig);
   const ai = getGeminiClient();
 
   try {
@@ -364,7 +371,7 @@ async function* streamTextWithFallback(options: {
 }): AsyncGenerator<{ text?: string; modelUsed: string }> {
   const {
     contents,
-    config,
+    config: rawConfig,
     primaryModel = GEMINI_PRIMARY_MODEL,
     fallbackModel = GEMINI_FALLBACK_MODEL,
     label = "Gemini Stream",
@@ -372,6 +379,7 @@ async function* streamTextWithFallback(options: {
     primaryFirstChunkTimeoutMs = 7000,
     fallbackTimeoutMs = 18000,
   } = options;
+  const config = guardConfig(rawConfig);
   const ai = getGeminiClient();
 
   const runStreamModel = async function* (model: string, firstTokenTimeoutMs: number) {
@@ -610,8 +618,14 @@ async function startServer() {
   // API: Socratic Professor Chat
   app.post("/api/gemini/professor-chat", aiRateLimiter, async (req, res) => {
     try {
-      const { contents, aiModelMode, systemInstruction } = req.body;
-      
+      const { aiModelMode } = req.body || {};
+      const checkedContents = checkContents(req.body?.contents);
+      if (!checkedContents.ok) return res.status(400).json({ error: checkedContents.error });
+      const checkedSystem = checkSystemInstruction(req.body?.systemInstruction);
+      if (!checkedSystem.ok) return res.status(400).json({ error: checkedSystem.error });
+      const contents = checkedContents.value;
+      const systemInstruction = withGuardrails(checkedSystem.value);
+
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
           text: "[Answer: A]\n\nSimulated Professor Cloud: It seems my server-side Gemini API key isn't configured in AI Studio Settings. Please configure it to unlock real AI responses. For now, here is a simulated concept check:\n\nA) Mock Correct Answer\nB) Distractor 1\nC) Distractor 2\nD) Distractor 3\n\n[Answer: A]"
@@ -681,7 +695,13 @@ async function startServer() {
 
   // API: Streaming Socratic Professor Chat (SSE)
   app.post("/api/gemini/professor-stream", aiRateLimiter, async (req, res) => {
-    const { contents, aiModelMode, systemInstruction } = req.body;
+    const { aiModelMode } = req.body || {};
+    const checkedContents = checkContents(req.body?.contents);
+    if (!checkedContents.ok) return res.status(400).json({ error: checkedContents.error });
+    const checkedSystem = checkSystemInstruction(req.body?.systemInstruction);
+    if (!checkedSystem.ok) return res.status(400).json({ error: checkedSystem.error });
+    const contents = checkedContents.value;
+    const systemInstruction = withGuardrails(checkedSystem.value);
 
     if (!process.env.GEMINI_API_KEY) {
       return res.status(400).json({
@@ -789,11 +809,14 @@ async function startServer() {
   // API: Technical Interview Evaluation
   app.post("/api/gemini/evaluate-interview", aiRateLimiter, async (req, res) => {
     try {
-      const { prompt, aiModelMode, systemInstruction, responseSchema } = req.body || {};
-
-      if (typeof prompt !== "string" || !prompt.trim()) {
-        return res.status(400).json({ error: "Evaluation prompt is required." });
-      }
+      const { aiModelMode, responseSchema } = req.body || {};
+      const checkedPrompt = checkPrompt(req.body?.prompt);
+      if (!checkedPrompt.ok) return res.status(400).json({ error: checkedPrompt.error });
+      const checkedSystem = checkSystemInstruction(req.body?.systemInstruction);
+      if (!checkedSystem.ok) return res.status(400).json({ error: checkedSystem.error });
+      if (!checkSchemaSize(responseSchema)) return res.status(400).json({ error: "Response schema is too large." });
+      const prompt = checkedPrompt.value;
+      const systemInstruction = withGuardrails(checkedSystem.value);
 
       if (!process.env.GEMINI_API_KEY) {
         return res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
@@ -875,7 +898,11 @@ async function startServer() {
   // API: Gemini Agent Insight Generation
   app.post("/api/gemini/agent-insight", aiRateLimiter, async (req, res) => {
     try {
-      const { agentName, agentRole, query, contextCategory } = req.body;
+      // Labels are interpolated into the system prompt, so they are cleaned and short; the query is bounded plain text.
+      const agentName = cleanLabel(req.body?.agentName, "AWS Agent");
+      const agentRole = cleanLabel(req.body?.agentRole, "AWS Cloud Practitioner Mastery");
+      const contextCategory = cleanLabel(req.body?.contextCategory, "Cloud Architecture");
+      const query = cleanText(req.body?.query, LIMITS.queryChars);
 
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
@@ -917,7 +944,7 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
         label: `Agent Insight (${agentName || "Agent"})`,
         contents: query || "Provide an essential AWS Cloud Practitioner CLF-C02 exam tip.",
         config: {
-          systemInstruction: systemPrompt,
+          systemInstruction: withGuardrails(systemPrompt),
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
@@ -971,25 +998,12 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
   app.post("/api/labs/s3", requireAuth, aiRateLimiter, labRoute((b) => runS3Lab(b.challengeId, b.commands)));
 
   // API: Global Leaderboard (GET & POST)
-  const leaderboardCacheFile = path.join(process.cwd(), ".cache", "leaderboard.json");
-  let inMemoryLeaderboard: any[] = [];
-  try {
-    if (fs.existsSync(leaderboardCacheFile)) {
-      // Drop any emails persisted by older versions that accepted unauthenticated writes.
-      inMemoryLeaderboard = JSON.parse(fs.readFileSync(leaderboardCacheFile, "utf8")).map((item: any) => ({ ...item, email: "" }));
-    }
-  } catch (e) {
-    inMemoryLeaderboard = [];
-  }
+  // Leaderboard lives in PostgreSQL (src/services/leaderboardStore.ts), with an in-memory fallback.
+  importLegacyIfEmpty().then((n) => n && console.log(`[leaderboard] imported ${n} entries from .cache/leaderboard.json`)).catch(() => {});
 
-  app.get("/api/leaderboard", (req, res) => {
-    // Filter out mock IDs if any remained
-    const cleanList = inMemoryLeaderboard
-      .filter((item) => item.userId && !item.userId.startsWith("c-"))
-      .sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0))
-      .slice(0, 25)
-      .map(({ email: _email, ...publicEntry }) => publicEntry); // never expose emails on a public board
-    res.json(cleanList);
+  app.get("/api/leaderboard", async (_req, res) => {
+    const list = await listTop(25);
+    res.json(list.filter((item) => item.userId && !item.userId.startsWith("c-"))); // never includes emails
   });
 
   app.post("/api/leaderboard", async (req, res) => {
@@ -999,43 +1013,31 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
         return res.status(401).json({ error: "Unauthorized: sign in to appear on the leaderboard" });
       }
-      let uid: string;
+      let decoded: Awaited<ReturnType<typeof adminAuth.verifyIdToken>>;
       try {
-        uid = (await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1])).uid;
+        decoded = await adminAuth.verifyIdToken(authHeader.split("Bearer ")[1]);
       } catch {
         return res.status(401).json({ error: "Unauthorized: invalid or expired token" });
       }
+      // Same rule as firestore.rules: anonymous accounts are free to mint in bulk, so they cannot post
+      // to the public board, and email accounts must be verified.
+      if (decoded.firebase?.sign_in_provider === "anonymous" || decoded.email_verified !== true) {
+        return res.status(403).json({ error: "Sign in with a verified account to appear on the leaderboard" });
+      }
+      const uid = decoded.uid;
 
       const { displayName, photoURL, streak } = req.body || {};
       const safePhoto =
         typeof photoURL === "string" && /^https:\/\//i.test(photoURL) ? photoURL.slice(0, 512) : "";
-      const existingIndex = inMemoryLeaderboard.findIndex((item) => item.userId === uid);
       const entry = {
         userId: uid,
         displayName: String(displayName || "Cloud Learner").trim().slice(0, 80) || "Cloud Learner",
-        email: "",
         photoURL: safePhoto,
         streak: Math.max(0, Math.min(5000, Math.round(Number(streak) || 0))),
         updatedAt: new Date().toISOString()
       };
 
-      if (existingIndex >= 0) {
-        inMemoryLeaderboard[existingIndex] = entry;
-      } else {
-        inMemoryLeaderboard.push(entry);
-        // Bound memory and disk: keep the top 5,000 streaks.
-        if (inMemoryLeaderboard.length > 5000) {
-          inMemoryLeaderboard.sort((a, b) => (Number(b.streak) || 0) - (Number(a.streak) || 0));
-          inMemoryLeaderboard.length = 5000;
-        }
-      }
-
-      // Persist to disk
-      const cacheDir = path.join(process.cwd(), ".cache");
-      if (!fs.existsSync(cacheDir)) {
-        fs.mkdirSync(cacheDir, { recursive: true });
-      }
-      fs.writeFileSync(leaderboardCacheFile, JSON.stringify(inMemoryLeaderboard), "utf8");
+      await upsertEntry(entry);
 
       res.json({ success: true, entry });
     } catch (err: any) {
@@ -2041,40 +2043,156 @@ Produce:
     }
   });
 
+  // ---- Subscriptions (P4) ----
+  // GET /api/entitlements: what the signed-in learner has. The client only displays this; limits are
+  // enforced server-side (src/middleware/security.ts and the lab routes).
+  app.get("/api/entitlements", requireAuth, async (req: any, res) => {
+    const ent = await getEntitlement(req.user.uid);
+    res.json({ ...ent, gating: proGatingEnabled() });
+  });
+
+  // Dev-only: flip the local test account between plans to exercise gating. Works only with the Auth
+  // Emulator (never in production, where FIREBASE_AUTH_EMULATOR_HOST is ignored).
+  app.post("/api/dev/entitlement", requireAuth, async (req: any, res) => {
+    if (process.env.NODE_ENV === "production" || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+      return res.status(404).json({ error: "Not found" });
+    }
+    const plan = req.body?.plan === "pro" ? "pro" : "free";
+    const until = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const ok = await setEntitlement(req.user.uid, plan, until, plan === "pro" ? "dev" : "none");
+    res.json({ ok, plan });
+  });
+
+  // RevenueCat webhook (configure in the RevenueCat dashboard with the same Authorization header value in
+  // REVENUECAT_WEBHOOK_SECRET). app_user_id must be the Firebase uid. Pro stays active until the period ends,
+  // so a cancellation does not revoke it early; EXPIRATION does.
+  app.post("/api/webhooks/revenuecat", async (req, res) => {
+    const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
+    const given = String(req.headers.authorization || "");
+    const okAuth =
+      !!secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+    if (!okAuth) return res.status(401).json({ error: "unauthorized" });
+    try {
+      const ev = req.body?.event || {};
+      const uid = typeof ev.app_user_id === "string" ? ev.app_user_id : "";
+      if (!uid) return res.status(400).json({ error: "missing app_user_id" });
+      const active = ["INITIAL_PURCHASE", "RENEWAL", "PRODUCT_CHANGE", "UNCANCELLATION", "NON_RENEWING_PURCHASE"].includes(ev.type);
+      const ended = ev.type === "EXPIRATION";
+      const expiresAt = Number(ev.expiration_at_ms);
+      if (active && Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+        await setEntitlement(uid, "pro", new Date(expiresAt), "revenuecat");
+      } else if (ended) {
+        await setEntitlement(uid, "free", null, "revenuecat");
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("revenuecat webhook failed:", err);
+      res.status(500).json({ error: "webhook failed" });
+    }
+  });
+
+  // API: anonymous product analytics (P5). No auth and no account id: events carry a random per-device id,
+  // only allowlisted event names and scalar props are stored, and a batch is capped.
+  app.post("/api/events", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const anonId = typeof body.anonId === "string" ? body.anonId : "";
+      if (!ANON_ID_PATTERN.test(anonId) || !Array.isArray(body.events)) return res.status(400).json({ error: "bad request" });
+      const rows = body.events
+        .slice(0, 20)
+        .map((e: any) => sanitizeEvent(e?.name, e?.props))
+        .filter(Boolean)
+        .map((e: any) => ({ anonId, name: e.name, props: JSON.stringify(e.props) }));
+      if (rows.length) await db.insert(appEvents).values(rows);
+      res.status(204).end();
+    } catch (err) {
+      // Analytics must never break the app: report success-less but quiet failure.
+      console.warn("event insert failed:", (err as Error)?.message);
+      res.status(204).end();
+    }
+  });
+
+  // API: Delete the signed-in learner's account (App Store guideline 5.1.1(v)).
+  // Removes every row we hold for the user, drops them from the leaderboard, then deletes the Firebase
+  // Auth user. Firestore documents are deleted by the client first (the server has no Firestore access).
+  app.delete("/api/account", requireAuth, async (req: any, res) => {
+    const uid: string = req.user.uid;
+    try {
+      let rowsDeleted = false;
+      if (!req.dbUser?.isFallback) {
+        const userId: number = req.dbUser.id;
+        await db.transaction(async (tx) => {
+          await tx.delete(userProgress).where(eq(userProgress.userId, userId));
+          await tx.delete(roadmapItems).where(eq(roadmapItems.userId, userId));
+          await tx.delete(chatHistory).where(eq(chatHistory.userId, userId));
+          await tx.delete(interviewSessions).where(eq(interviewSessions.userId, userId));
+          await tx.delete(agentSharedMemory).where(eq(agentSharedMemory.userId, userId));
+          await tx.delete(agentHandoffLogs).where(eq(agentHandoffLogs.userId, userId));
+          await tx.delete(readinessProjections16).where(eq(readinessProjections16.userId, userId));
+          await tx.delete(sqsEventQueue).where(eq(sqsEventQueue.userId, userId));
+          await tx.delete(users).where(eq(users.id, userId));
+        });
+        rowsDeleted = true;
+      }
+
+      await removeEntry(uid);
+
+      await adminAuth.deleteUser(uid);
+      res.json({ success: true, rowsDeleted });
+    } catch (err) {
+      console.error("Account deletion failed:", err);
+      res.status(500).json({ error: "Could not delete the account. Nothing was lost; please try again." });
+    }
+  });
+
   // API: Save study progress
   app.post("/api/progress", requireAuth, async (req: any, res) => {
     if (req.dbUser?.isFallback) return res.json({ success: true, fallback: true });
     try {
-      const { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState, trickSimulatorState, vaultState } = req.body;
+      const body = req.body || {};
+      const { todayStudyMinutes, dailyStudyGoal, honePathwayState, trickSimulatorState, vaultState } = body;
+      const allowReset = body.allowReset === true;
+
+      // Protect saved progress from stale or empty clients (a second tab, or a page that failed to load
+      // the cloud copy first). Only an explicit reset may shrink history or total minutes.
+      const existing = await db.select().from(userProgress).where(eq(userProgress.userId, req.dbUser.id)).then((r) => r[0]);
+      const parseObj = (raw: string | undefined): Record<string, any> => {
+        try { const v = JSON.parse(raw || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+      };
+      const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+      const keepIfWiped = (incoming: unknown, prior: string | undefined) => {
+        const next = isObj(incoming) ? incoming : {};
+        if (!allowReset && Object.keys(next).length === 0 && Object.keys(parseObj(prior)).length > 0) return parseObj(prior);
+        return next;
+      };
+
+      const studyHistory = keepIfWiped(body.studyHistory, existing?.studyHistory);
+      const quizHistory = keepIfWiped(body.quizHistory, existing?.quizHistory);
+      const totalStudyMinutes = allowReset
+        ? Number(body.totalStudyMinutes) || 0
+        : Math.max(Number(body.totalStudyMinutes) || 0, existing?.totalStudyMinutes || 0);
+      const dailyMinutesLog: Record<string, number> = { ...(isObj(body.dailyMinutesLog) ? body.dailyMinutesLog : {}) };
+      if (!allowReset) {
+        for (const [day, mins] of Object.entries(parseObj(existing?.dailyMinutesLog))) {
+          dailyMinutesLog[day] = Math.max(Number(dailyMinutesLog[day]) || 0, Number(mins) || 0);
+        }
+      }
+
+      const row = {
+        totalStudyMinutes,
+        todayStudyMinutes: todayStudyMinutes || 0,
+        dailyStudyGoal: dailyStudyGoal || 30,
+        studyHistory: JSON.stringify(studyHistory),
+        quizHistory: JSON.stringify(quizHistory),
+        dailyMinutesLog: JSON.stringify(dailyMinutesLog),
+        honePathwayState: JSON.stringify(honePathwayState || {}),
+        trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
+        vaultState: JSON.stringify(vaultState || {}),
+        updatedAt: new Date(),
+      };
       await db.insert(userProgress)
-        .values({
-          userId: req.dbUser.id,
-          totalStudyMinutes: totalStudyMinutes || 0,
-          todayStudyMinutes: todayStudyMinutes || 0,
-          dailyStudyGoal: dailyStudyGoal || 30,
-          studyHistory: JSON.stringify(studyHistory || {}),
-          quizHistory: JSON.stringify(quizHistory || {}),
-          dailyMinutesLog: JSON.stringify(dailyMinutesLog || {}),
-          honePathwayState: JSON.stringify(honePathwayState || {}),
-          trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
-          vaultState: JSON.stringify(vaultState || {}),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: userProgress.userId,
-          set: {
-            totalStudyMinutes: totalStudyMinutes || 0,
-            todayStudyMinutes: todayStudyMinutes || 0,
-            dailyStudyGoal: dailyStudyGoal || 30,
-            studyHistory: JSON.stringify(studyHistory || {}),
-            quizHistory: JSON.stringify(quizHistory || {}),
-            dailyMinutesLog: JSON.stringify(dailyMinutesLog || {}),
-            honePathwayState: JSON.stringify(honePathwayState || {}),
-            trickSimulatorState: JSON.stringify(trickSimulatorState || {}),
-            vaultState: JSON.stringify(vaultState || {}),
-            updatedAt: new Date(),
-          }
-        });
+        .values({ userId: req.dbUser.id, ...row })
+        .onConflictDoUpdate({ target: userProgress.userId, set: row });
       res.json({ success: true });
     } catch (err) {
       console.error("Failed to save progress in Postgres:", err);
@@ -2888,52 +3006,42 @@ Respond as a coordinated council where the lead specialist answers directly, cit
     }
   });
 
+  // GET /api/projections/global-benchmarks: REAL cohort statistics only. The cohort is the latest saved projection of
+  // each distinct learner on the track. Below MIN_COHORT learners nothing is invented: the response says "not ready"
+  // and the app shows how many learners are still needed (a made-up "1,240 learners" average used to be returned).
+  const MIN_COHORT = 30;
   app.get("/api/projections/global-benchmarks", async (req, res) => {
     const certTrack = VALID_CERT_TRACKS.has(String(req.query.certTrack)) ? String(req.query.certTrack) : "CLF-C02";
     const userScaled = Math.max(100, Math.min(1000, parseInt(String(req.query.scaledScore || "650"), 10) || 650));
 
-    const baselineAvg = certTrack === "SAA-C03" ? 688 : 714;
-    const baselineTopQ = certTrack === "SAA-C03" ? 812 : 835;
-
     try {
       const rows = await db
         .select({
+          userId: readinessProjections16.userId,
           scaledScore: readinessProjections16.scaledScore,
           dimensionsJson: readinessProjections16.dimensionsJson,
         })
         .from(readinessProjections16)
         .where(eq(readinessProjections16.certTrack, certTrack))
         .orderBy(desc(readinessProjections16.createdAt))
-        .limit(500);
+        .limit(5000);
 
-      if (rows.length < 3) {
-        const estPercentile = Math.max(5, Math.min(99, Math.round(((userScaled - 400) / 520) * 100)));
-        return res.json({
-          certTrack,
-          sampleSize: Math.max(1240, rows.length),
-          avgScaledScore: baselineAvg,
-          topQuartileScaledScore: baselineTopQ,
-          userPercentile: estPercentile,
-          pillarAverages: {
-            operational_excellence: 71,
-            security: 74,
-            reliability: 72,
-            performance_efficiency: 69,
-            cost_optimization: 73,
-            sustainability: 64,
-          },
-          source: "cloudsql",
-        });
+      // Latest projection per learner (rows are newest first).
+      const seen = new Set<number>();
+      const latest = rows.filter((r) => (seen.has(r.userId) ? false : (seen.add(r.userId), true)));
+
+      if (latest.length < MIN_COHORT) {
+        return res.json({ certTrack, ready: false, sampleSize: latest.length, minCohort: MIN_COHORT, source: "cloudsql" });
       }
 
-      const scores = rows.map((r) => r.scaledScore).sort((a, b) => a - b);
+      const scores = latest.map((r) => r.scaledScore).sort((a, b) => a - b);
       const avgScaledScore = Math.round(scores.reduce((s, v) => s + v, 0) / scores.length);
-      const topQuartileScaledScore = scores[Math.floor(scores.length * 0.75)] || baselineTopQ;
+      const topQuartileScaledScore = scores[Math.floor(scores.length * 0.75)];
       const belowCount = scores.filter((s) => s <= userScaled).length;
       const userPercentile = Math.max(1, Math.min(99, Math.round((belowCount / scores.length) * 100)));
 
       const pillarSums: Record<string, { sum: number; count: number }> = {};
-      for (const r of rows) {
+      for (const r of latest) {
         try {
           const dims = JSON.parse(r.dimensionsJson || "[]");
           if (Array.isArray(dims)) {
@@ -2947,24 +3055,16 @@ Respond as a coordinated council where the lead specialist answers directly, cit
           }
         } catch {}
       }
-
-      const pillarAverages: Record<string, number> = {
-        operational_excellence: 71,
-        security: 74,
-        reliability: 72,
-        performance_efficiency: 69,
-        cost_optimization: 73,
-        sustainability: 64,
-      };
-      for (const key of Object.keys(pillarAverages)) {
-        if (pillarSums[key]?.count) {
-          pillarAverages[key] = Math.round(pillarSums[key].sum / pillarSums[key].count);
-        }
+      const pillarAverages: Record<string, number> = {};
+      for (const [key, v] of Object.entries(pillarSums)) {
+        if (v.count >= MIN_COHORT) pillarAverages[key] = Math.round(v.sum / v.count);
       }
 
       return res.json({
         certTrack,
-        sampleSize: rows.length,
+        ready: true,
+        sampleSize: latest.length,
+        minCohort: MIN_COHORT,
         avgScaledScore,
         topQuartileScaledScore,
         userPercentile,
@@ -2972,23 +3072,8 @@ Respond as a coordinated council where the lead specialist answers directly, cit
         source: "cloudsql",
       });
     } catch {
-      const estPercentile = Math.max(5, Math.min(99, Math.round(((userScaled - 400) / 520) * 100)));
-      return res.json({
-        certTrack,
-        sampleSize: 1240,
-        avgScaledScore: baselineAvg,
-        topQuartileScaledScore: baselineTopQ,
-        userPercentile: estPercentile,
-        pillarAverages: {
-          operational_excellence: 71,
-          security: 74,
-          reliability: 72,
-          performance_efficiency: 69,
-          cost_optimization: 73,
-          sustainability: 64,
-        },
-        source: "baseline",
-      });
+      // Database unavailable: say so rather than showing invented numbers.
+      return res.json({ certTrack, ready: false, sampleSize: 0, minCohort: MIN_COHORT, source: "unavailable" });
     }
   });
 
@@ -3868,6 +3953,22 @@ Your mission:
       success: false
     });
   });
+
+  // Legal pages (App Store Connect needs public privacy and support URLs). Text lives in src/services/legalPages.ts.
+  const legalConfig = {
+    supportEmail: (process.env.SUPPORT_EMAIL || "").trim(),
+    entity: (process.env.LEGAL_ENTITY_NAME || "CloudMaster").trim(),
+  };
+  if (process.env.NODE_ENV === "production" && !legalConfig.supportEmail) {
+    console.warn("[legal] SUPPORT_EMAIL is not set: /privacy, /terms and /support show a placeholder. Set it before submitting to the App Store.");
+  }
+  for (const kind of ["privacy", "terms", "support"] as LegalKind[]) {
+    app.get("/" + kind, (_req, res) => {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.send(renderLegalPage(kind, legalConfig));
+    });
+  }
 
   const httpServer = http.createServer(app);
 

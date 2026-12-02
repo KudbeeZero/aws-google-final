@@ -76,7 +76,7 @@ export const READINESS_MILESTONES: ReadinessMilestone[] = [
     iconEmoji: "🥈",
     iconType: "layers",
     description: "Halfway to certification mastery! Proficient in VPC network isolation, EC2 scaling tiers, RDS databases, and IAM zero-trust policies.",
-    perksText: "+500 Cloud XP • Solutions Architect Title • Silver Badge Credential • Rare Mystery Loot Crate",
+    perksText: "+500 Cloud XP • Solutions Architect Title • Silver Badge Credential • Rare Reward Chest",
     xpBonus: 500,
     crateRarity: "rare",
     accentColor: "#94A3B8",
@@ -95,7 +95,7 @@ export const READINESS_MILESTONES: ReadinessMilestone[] = [
     iconEmoji: "🥇",
     iconType: "shield",
     description: "High-confidence exam readiness! Demonstrating expertise across Well-Architected Framework pillars, cost governance, and tricky trap avoidance.",
-    perksText: "+750 Cloud XP • Lead Specialist Title • Gold Badge Credential • Epic Mystery Loot Crate",
+    perksText: "+750 Cloud XP • Lead Specialist Title • Gold Badge Credential • Epic Reward Chest",
     xpBonus: 750,
     crateRarity: "epic",
     accentColor: "#F59E0B",
@@ -114,7 +114,7 @@ export const READINESS_MILESTONES: ReadinessMilestone[] = [
     iconEmoji: "👑",
     iconType: "crown",
     description: "100% Complete Exam Readiness! Total mastery over all CLF-C02 exam domains, distractor traps, and architectural scenarios. Certified ready to ace the real exam!",
-    perksText: "+1,500 Cloud XP • Cloud Guru Legend Title • Holographic Diamond Medal • Mythic Loot Crate",
+    perksText: "+1,500 Cloud XP • Cloud Guru Legend Title • Holographic Diamond Medal • Mythic Reward Chest",
     xpBonus: 1500,
     crateRarity: "mythic",
     accentColor: "#EC4899",
@@ -202,7 +202,7 @@ export const ReadinessMilestones: React.FC<ReadinessMilestonesProps> = ({
         addXP(milestone.xpBonus, `Achieved ${milestone.title} Milestone (${milestone.threshold}% Readiness)`);
         awardLootCrate(
           milestone.crateRarity,
-          `${milestone.title} Milestone Crate`,
+          `${milestone.title} Milestone Chest`,
           `Unlocked for reaching ${milestone.threshold}% Exam Readiness.`
         );
 
@@ -249,7 +249,7 @@ export const ReadinessMilestones: React.FC<ReadinessMilestonesProps> = ({
             <span>CLF-C02 Milestone Badges & Level-Up Path</span>
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-2xl leading-relaxed">
-            Progress through exam readiness milestones to unlock official credentials, bonus Cloud XP, and rare mystery loot crates.
+            Progress through exam readiness milestones to unlock official credentials, bonus Cloud XP, and rare reward chests.
           </p>
         </div>
 

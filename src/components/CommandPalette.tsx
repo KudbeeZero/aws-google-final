@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { SLOT_GAMES_ENABLED } from "../lib/flags";
 import {
   Search,
   X,
@@ -75,8 +76,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       { id: 'tab-visual', title: 'Visual Architecture Studio', subtitle: 'Interactive 3-Tier VPC, Serverless & CDN topologies', category: 'Workspace', icon: <Compass className="w-4 h-4 text-indigo-500" />, action: () => onNavigateToTab('visual-architecture') },
       { id: 'tab-vault', title: 'The Distractor Vault', subtitle: 'Side-by-side comparisons of commonly confused AWS services', category: 'Workspace', icon: <HelpCircle className="w-4 h-4 text-sky-500" />, action: () => onNavigateToTab('vault') },
       { id: 'tab-matching', title: 'Scenario Matcher Game', subtitle: 'Timed AWS service matching challenge', category: 'Workspace', icon: <Zap className="w-4 h-4 text-amber-500" />, action: () => onNavigateToTab('matching') },
-      { id: 'tab-lightning', title: 'Lightning Blitz & Loot', subtitle: '60-second rapid trivia sprint & daily mystery crates', category: 'Workspace', icon: <Sparkles className="w-4 h-4 text-amber-500" />, action: () => onNavigateToTab('lightning-rush') },
-      { id: 'tab-slots', title: 'Architecture Slot Machine', subtitle: 'Architectural synergy reels & Socratic bonus rounds', category: 'Workspace', icon: <Crown className="w-4 h-4 text-amber-500" />, action: () => onNavigateToTab('slots') },
+      { id: 'tab-lightning', title: 'Lightning Blitz & Rewards', subtitle: '60-second rapid trivia sprint & daily reward chests', category: 'Workspace', icon: <Sparkles className="w-4 h-4 text-amber-500" />, action: () => onNavigateToTab('lightning-rush') },
+      ...(SLOT_GAMES_ENABLED ? [{ id: 'tab-slots', title: 'Architecture Slot Machine', subtitle: 'Architectural synergy reels & Socratic bonus rounds', category: 'Workspace' as const, icon: <Crown className="w-4 h-4 text-amber-500" />, action: () => onNavigateToTab('slots') }] : []),
       { id: 'tab-interview', title: 'HONE Interview Prep', subtitle: 'Technical defense mock interviews with AI scorecards', category: 'Workspace', icon: <Briefcase className="w-4 h-4 text-emerald-500" />, action: () => onNavigateToTab('interview') },
       { id: 'tab-agents', title: 'AI Agent Swarm Platform', subtitle: 'Multi-agent cloud architect & FinOps council', category: 'Workspace', icon: <Cpu className="w-4 h-4 text-emerald-500" />, action: () => onNavigateToTab('agents') },
       { id: 'tab-backup', title: 'Save Slots & Backups', subtitle: 'Export, import, and sync study snapshots', category: 'Workspace', icon: <Database className="w-4 h-4 text-indigo-500" />, action: () => onNavigateToTab('backup') },

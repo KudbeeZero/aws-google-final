@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin.js';
 import { incrementCounter } from '../services/rateStore.js';
+import { getEntitlement, proGatingEnabled } from '../services/entitlements.js';
 
 type Bucket = { count: number; resetTime: number };
 
@@ -26,6 +27,13 @@ const QUOTAS = {
   audio: { guest: envNumber('QUOTA_AUDIO_GUEST_DAILY', 20), user: envNumber('QUOTA_AUDIO_USER_DAILY', 100) },
   // Sandbox labs spin up a cloud container per run, so they are for signed-in users only.
   labs: { guest: 0, user: envNumber('QUOTA_LABS_USER_DAILY', 15) },
+} as const;
+// With PRO_GATING=on, signed-in learners on the free plan get these smaller limits and Pro keeps the `user`
+// limits above. With gating off (default) everyone signed in keeps the `user` limits.
+const FREE_PLAN_QUOTAS = {
+  gemini: envNumber('QUOTA_GEMINI_FREE_DAILY', 100),
+  audio: envNumber('QUOTA_AUDIO_FREE_DAILY', 30),
+  labs: envNumber('QUOTA_LABS_FREE_DAILY', 3),
 } as const;
 type QuotaCategory = keyof typeof QUOTAS;
 const QUOTA_LABELS: Record<QuotaCategory, string> = { gemini: "AI", audio: "audio", labs: "sandbox lab" };
@@ -81,17 +89,18 @@ const hit = async (map: Map<string, Bucket>, scope: string, id: string, windowMs
 };
 
 /** Signed-in callers are identified by their verified Firebase uid, everyone else by IP. */
-const identifyCaller = async (req: Request): Promise<{ id: string; signedIn: boolean }> => {
+const identifyCaller = async (req: Request): Promise<{ id: string; signedIn: boolean; pro: boolean }> => {
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     try {
       const decoded = await adminAuth.verifyIdToken(header.slice('Bearer '.length));
-      return { id: `u:${decoded.uid}`, signedIn: true };
+      const pro = proGatingEnabled() ? (await getEntitlement(decoded.uid)).plan === 'pro' : true;
+      return { id: `u:${decoded.uid}`, signedIn: true, pro };
     } catch {
       // invalid or expired token: treat as an anonymous caller
     }
   }
-  return { id: `ip:${clientIpOf(req)}`, signedIn: false };
+  return { id: `ip:${clientIpOf(req)}`, signedIn: false, pro: false };
 };
 
 /**
@@ -136,7 +145,7 @@ export const aiRateLimiter = async (req: Request, res: Response, next: NextFunct
 
     const category = quotaCategoryFor(req.path);
     if (category) {
-      const limit = caller.signedIn ? QUOTAS[category].user : QUOTAS[category].guest;
+      const limit = !caller.signedIn ? QUOTAS[category].guest : caller.pro ? QUOTAS[category].user : FREE_PLAN_QUOTAS[category];
       const daily = await hit(quotaMap, `quota:${category}`, caller.id, DAY_MS);
       res.setHeader('X-Quota-Scope', category);
       res.setHeader('X-Quota-Limit', limit);
@@ -147,8 +156,9 @@ export const aiRateLimiter = async (req: Request, res: Response, next: NextFunct
           quotaScope: category,
           limit,
           signedIn: caller.signedIn,
+          proRequired: caller.signedIn && !caller.pro,
           message: caller.signedIn
-            ? `You have used today's ${limit} ${QUOTA_LABELS[category]} requests. The quota resets at midnight UTC.`
+            ? `You have used today's ${limit} ${QUOTA_LABELS[category]} requests${caller.pro ? '' : ' on the free plan. CloudMaster Pro raises this limit'}. The quota resets at midnight UTC.`
             : `Guest limit of ${limit} ${QUOTA_LABELS[category]} requests per day reached. Sign in for a higher limit, or come back after midnight UTC.`,
           retryAfterSeconds: daily.retryAfterSeconds,
         });

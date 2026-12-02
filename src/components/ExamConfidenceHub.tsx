@@ -54,6 +54,7 @@ import {
 } from "recharts";
 import {
   ExamConfidenceReport,
+  FORECAST_MIN_EVIDENCE,
   ConfidenceCheckpointItem,
   simulateWhatIfConfidence,
   loadLocalConfidenceSnapshots,
@@ -95,6 +96,8 @@ export interface ExamConfidenceHubProps {
   dailyStudyGoal?: number;
   onUpdateDailyGoal?: (mins: number) => void;
   targetExamDate?: string;
+  /** True while the learner's saved progress is still loading: show placeholders, not "0 of 15". */
+  loading?: boolean;
 }
 
 const TARGET_BUFFER_OPTIONS = [
@@ -151,6 +154,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
   dailyStudyGoal = 20,
   onUpdateDailyGoal,
   targetExamDate,
+  loading = false,
 }) => {
   const [activeTab, setActiveTab] = useState<"overview" | "pillars" | "matrix16" | "roadmap">(
     "overview"
@@ -645,13 +649,17 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
     fullName: d.name,
   }));
 
+  // Cohort numbers come only from real learners (the server returns ready:false below its minimum cohort).
+  const cohortReady = benchmarks?.ready === true;
+  const cohortNeeds = benchmarks && !benchmarks.ready ? Math.max(0, benchmarks.minCohort - benchmarks.sampleSize) : null;
   const pillarDimensions = report.dimensions16.filter((d) => d.group === "pillar");
   const radarData = pillarDimensions.map((p) => ({
     subject: p.shortName,
     candidate: p.score,
     target: p.target,
-    cohort: benchmarks?.pillarAverages?.[p.id as AwsPillarId] || 70,
+    cohort: cohortReady ? benchmarks?.pillarAverages?.[p.id as AwsPillarId] : undefined,
   }));
+  const hasCohortRadar = radarData.some((d) => typeof d.cohort === "number");
 
   const getToolIcon = (iconName: string) => {
     switch (iconName) {
@@ -750,13 +758,52 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
               </>
             )}
           </div>
-          <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-            {report.confidenceLabel} —{" "}
-            <span className="font-mono tabular-nums">{report.scaledScore}/1000</span> Projected
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
-            {report.confidenceDescription}
-          </p>
+          {loading ? (
+            <div className="space-y-3 max-w-md" aria-busy="true" aria-label="Loading your progress">
+              <div className="cm-skeleton h-7 w-72 max-w-full" />
+              <div className="cm-skeleton h-2 w-full" />
+              <div className="cm-skeleton h-4 w-full" />
+            </div>
+          ) : report.forecastReady ? (
+            <>
+              <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+                {report.confidenceLabel} —{" "}
+                <span className="font-mono tabular-nums">{report.scaledScore}/1000</span> Projected
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+                {report.confidenceDescription}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+                {FORECAST_MIN_EVIDENCE - report.evidencePoints === 1
+                  ? "One more answer unlocks your forecast"
+                  : `${Math.max(0, FORECAST_MIN_EVIDENCE - report.evidencePoints)} more answers unlock your forecast`}
+              </h2>
+              <div className="flex items-center gap-3 max-w-md">
+                <div
+                  className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={FORECAST_MIN_EVIDENCE}
+                  aria-valuenow={Math.min(FORECAST_MIN_EVIDENCE, report.evidencePoints)}
+                  aria-label="Progress toward unlocking the pass forecast"
+                >
+                  <div
+                    className="h-full rounded-full bg-[#FF9900] transition-all duration-500"
+                    style={{ width: `${Math.min(100, (report.evidencePoints / FORECAST_MIN_EVIDENCE) * 100)}%` }}
+                  />
+                </div>
+                <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                  {Math.min(report.evidencePoints, FORECAST_MIN_EVIDENCE)} of {FORECAST_MIN_EVIDENCE}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+                Flashcards, practice questions, mastered traps and passed blueprints all count. Until then a projected score would only be a guess, so your scaled score, pass odds and 16-area breakdown stay locked. Progress is saved, so this carries across sessions.
+              </p>
+            </>
+          )}
         </div>
 
         {/* Controls */}
@@ -880,8 +927,48 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
           variant === "modal" ? "overflow-y-auto flex-1 touch-scroll" : ""
         }`}
       >
+        {/* Locked state: the gauge, pass odds, cohort rank and what-if simulator are all derived from the
+            same few answers, so none of them is shown until there is enough evidence. */}
+        {activeTab === "overview" && loading && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-4" aria-busy="true" aria-label="Loading your progress">
+            <div className="cm-skeleton h-6 w-64 max-w-full mx-auto" />
+            <div className="cm-skeleton h-4 w-96 max-w-full mx-auto" />
+            <div className="cm-skeleton h-12 w-56 mx-auto rounded-2xl" />
+          </div>
+        )}
+
+        {activeTab === "overview" && !loading && !report.forecastReady && (
+          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-6 sm:p-8 text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center">
+              <Target className="w-6 h-6 text-[#FF9900]" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Your scaled score is on its way</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                Scaled score, pass probability, cohort rank and the what-if simulator unlock together once you have {FORECAST_MIN_EVIDENCE} answers on record. You are at {Math.min(report.evidencePoints, FORECAST_MIN_EVIDENCE)}.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleLaunchAction("flashcards")}
+                className="min-h-[48px] px-5 rounded-2xl bg-[#FF9900] hover:bg-amber-500 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <CreditCard className="w-4 h-4" /> Study flashcards
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLaunchAction("simulator")}
+                className="min-h-[48px] px-5 rounded-2xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ShieldAlert className="w-4 h-4" /> Try practice questions
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* TAB 1: OVERVIEW + SVG SCORE GAUGE + WHAT-IF PASS SIMULATOR + TRAJECTORY */}
-        {activeTab === "overview" && (
+        {activeTab === "overview" && !loading && report.forecastReady && (
           <div className="space-y-6">
             {/* Row 1: Calibrated SVG Pass Gauge + 4 KPI Metrics */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -1075,12 +1162,14 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                   </div>
                   <div className="mt-2">
                     <div className="text-3xl font-display font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                      {benchmarks ? `Top ${Math.max(1, 100 - benchmarks.userPercentile)}%` : "—"}
+                      {cohortReady ? `Top ${Math.max(1, 100 - (benchmarks!.userPercentile ?? 0))}%` : "—"}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
-                      {benchmarks
-                        ? `Cohort avg ${benchmarks.avgScaledScore} · ${benchmarks.sampleSize} learners`
-                        : "Syncing cohort telemetry"}
+                      {cohortReady
+                        ? `Cohort avg ${benchmarks!.avgScaledScore} · ${benchmarks!.sampleSize} learners`
+                        : cohortNeeds !== null
+                        ? `Unlocks at ${benchmarks!.minCohort} learners (${benchmarks!.sampleSize} so far)`
+                        : "Checking cohort data"}
                     </p>
                   </div>
                 </div>
@@ -1468,10 +1557,12 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                 <div className="flex items-center justify-between mb-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      6-Pillar Mastery vs. Global Cohort
+                      {hasCohortRadar ? "6-Pillar Mastery vs. Global Cohort" : "6-Pillar Mastery"}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Your score compared against global test-takers and target threshold
+                      {hasCohortRadar
+                        ? "Your score compared against other learners"
+                        : "Your score across the six Well-Architected pillars. Cohort comparison appears once enough learners have joined."}
                     </p>
                   </div>
                 </div>
@@ -1491,13 +1582,15 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                         fill="#FF9900"
                         fillOpacity={0.32}
                       />
-                      <Radar
-                        name="Global Avg"
-                        dataKey="cohort"
-                        stroke="#10b981"
-                        fill="#10b981"
-                        fillOpacity={0.14}
-                      />
+                      {hasCohortRadar && (
+                        <Radar
+                          name="Global Avg"
+                          dataKey="cohort"
+                          stroke="#10b981"
+                          fill="#10b981"
+                          fillOpacity={0.14}
+                        />
+                      )}
                       <Tooltip
                         contentStyle={{
                           borderRadius: "12px",
@@ -1578,7 +1671,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
               {pillarDimensions.map((dim) => {
                 const pillarMeta = AWS_SIX_PILLARS.find((p) => p.id === dim.id);
                 const agent = WORKFORCE_AGENTS[pillarMeta?.leadAgent || "archie"];
-                const cohortAvg = benchmarks?.pillarAverages?.[dim.id as AwsPillarId] || 70;
+                const cohortAvg = cohortReady ? benchmarks?.pillarAverages?.[dim.id as AwsPillarId] : undefined;
                 const isGap = dim.score < dim.target;
                 const isBriefingThis =
                   activeWeakBriefingId === `${report.certTrack}-${dim.id}` && weakBriefingLoading;
@@ -1619,14 +1712,16 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                         />
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        <span>Global avg: {cohortAvg}%</span>
-                        <span>
-                          {dim.score >= cohortAvg
-                            ? `+${dim.score - cohortAvg}% vs cohort`
-                            : `${dim.score - cohortAvg}% vs cohort`}
-                        </span>
-                      </div>
+                      {typeof cohortAvg === "number" && (
+                        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          <span>Global avg: {cohortAvg}%</span>
+                          <span>
+                            {dim.score >= cohortAvg
+                              ? `+${dim.score - cohortAvg}% vs cohort`
+                              : `${dim.score - cohortAvg}% vs cohort`}
+                          </span>
+                        </div>
+                      )}
 
                       <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                         {dim.insight}

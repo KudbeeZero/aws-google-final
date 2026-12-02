@@ -3,17 +3,38 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { domainsData, initialFlashcards, trickQuestions, distractorVault } from "./data";
 import { Flashcard } from "./types";
 import { TodayPathView } from "./components/TodayPathView";
-import {
-  LearnHubWorkspace,
-  PracticeHubWorkspace,
-  TutorHubWorkspace,
-  ProgressHubWorkspace,
-} from "./components/HubWorkspaces";
-import { calculateComprehensiveReadiness, ExamConfidenceReport } from "./services/readinessService";
+import { Skeleton } from "./components/Skeleton";
+
+// Code splitting (G10): only Today is in the first bundle. Everything else loads on demand,
+// and is preloaded when the browser is idle so switching tabs still feels instant.
+const loadHubs = () => import("./components/HubWorkspaces");
+const LearnHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.LearnHubWorkspace })));
+const PracticeHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.PracticeHubWorkspace })));
+const TutorHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.TutorHubWorkspace })));
+const ProgressHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.ProgressHubWorkspace })));
+const ExamPassingConfidenceModal = lazy(() =>
+  import("./components/ExamPassingConfidenceModal").then((m) => ({ default: m.ExamPassingConfidenceModal }))
+);
+const AIAudioTourStudio = lazy(() => import("./components/AIAudioTourStudio").then((m) => ({ default: m.AIAudioTourStudio })));
+const FloatingSpotlightTour = lazy(() =>
+  import("./components/FloatingSpotlightTour").then((m) => ({ default: m.FloatingSpotlightTour }))
+);
+const MobileAgentBubbles = lazy(() => import("./components/MobileAgentBubbles").then((m) => ({ default: m.MobileAgentBubbles })));
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+
+const TabSkeleton = () => (
+  <div className="space-y-4 py-2" aria-busy="true" aria-label="Loading">
+    <Skeleton className="h-28 w-full rounded-3xl" />
+    <Skeleton className="h-64 w-full rounded-3xl" />
+    <Skeleton className="h-40 w-full rounded-3xl" />
+  </div>
+);
+import { calculateComprehensiveReadiness, ExamConfidenceReport, FORECAST_MIN_EVIDENCE } from "./services/readinessService";
+import { clearLocalProgress } from "./services/progressReset";
 import {
   CUSTOM_FLASHCARDS_UPDATED_EVENT,
   FSRS_UPDATED_EVENT,
@@ -39,16 +60,13 @@ import {
 } from "./services/learningPathService";
 import { addXP } from "./services/gamificationService";
 import { FsrsRating, ProfessorDrillIntent } from "./types/studyLoop";
-import { ExamPassingConfidenceModal } from "./components/ExamPassingConfidenceModal";
 import { GlobalAudioPlayer } from "./components/GlobalAudioPlayer";
-import { AIAudioTourStudio } from "./components/AIAudioTourStudio";
-import { FloatingSpotlightTour } from "./components/FloatingSpotlightTour";
-import { MobileAgentBubbles } from "./components/MobileAgentBubbles";
 import { useAudioLesson } from "./contexts/AudioLessonContext";
-import { useAgentWorkforce } from "./contexts/AgentWorkforceContext";
+import { useAgentWorkforce, flushWorkforceMemory } from "./contexts/AgentWorkforceContext";
 import { OfflineIndicator } from "./components/OfflineIndicator";
-import { CommandPalette } from "./components/CommandPalette";
 import { triggerHaptic, getHapticsEnabled, setHapticsEnabled } from "./utils/haptics";
+import { SoundToggle } from "./components/SoundToggle";
+import { track } from "./lib/analytics";
 import { getOfflineHtmlString } from "./utils/offlineTemplate";
 import type { CertTrack } from "./types/workforce";
 import {
@@ -63,6 +81,8 @@ import {
   Globe,
   Layers,
   LogOut,
+  Moon,
+  Sun,
   RefreshCw,
   Rocket,
   Search,
@@ -79,8 +99,15 @@ import {
   isAuthEmulator,
   loginWithAlgorandPera,
   logoutUser,
+  setBeforeSignOut,
   saveProgressToCloud,
-  getProgressFromCloud,
+  loadProgressFromCloud,
+  allowProgressReset,
+  clearUserFirestoreProgress,
+  readUserProgressCache,
+  writeUserProgressCache,
+  type CloudProgress,
+  type CloudProgressLoad,
   getInterviewSessionsFromCloud,
   syncStreakToLeaderboard,
   syncFlashcardFsrsToFirestore,
@@ -93,6 +120,19 @@ import { onAuthStateChanged, User, getRedirectResult } from "firebase/auth";
 
 export default function App() {
   const [primaryTab, setPrimaryTab] = useState<PrimaryAppTab>("today");
+  useEffect(() => {
+    // Once per browser session (StrictMode double-mounts effects in development).
+    try {
+      if (sessionStorage.getItem("cm_app_open_tracked") === "1") return;
+      sessionStorage.setItem("cm_app_open_tracked", "1");
+    } catch {
+      // fall through: a duplicate open event is harmless
+    }
+    track("app_open");
+  }, []);
+  useEffect(() => {
+    track("tab_viewed", { tab: primaryTab });
+  }, [primaryTab]);
   const [learnSubTab, setLearnSubTab] = useState<LearnSubTab>("blueprint");
   const [practiceSubTab, setPracticeSubTab] = useState<PracticeSubTab>("smart-review");
   const [arcadeMode, setArcadeMode] = useState<"lightning-rush" | "matching" | "slots">("lightning-rush");
@@ -104,6 +144,16 @@ export default function App() {
   const [showExamConfidenceModal, setShowExamConfidenceModal] = useState<boolean>(false);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => getHapticsEnabled());
+
+  // Warm the tab bundles once the first screen is interactive.
+  useEffect(() => {
+    const warm = () => {
+      loadHubs().catch(() => {});
+    };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(warm, { timeout: 4000 });
+    else window.setTimeout(warm, 2500);
+  }, []);
   const [quickStartStep, setQuickStartStep] = useState<number>(1);
   const [customFlashcards, setCustomFlashcards] = useState<Flashcard[]>(() => loadCustomFlashcards());
   const [fsrsRevision, setFsrsRevision] = useState<number>(0);
@@ -166,6 +216,18 @@ export default function App() {
       document.documentElement.classList.remove("dark");
     }
   }, [darkMode]);
+
+  // Desktop shortcut: Ctrl/Cmd+Shift+D toggles dark mode.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        setDarkMode((d) => !d);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // (Streamlined 5-tab navigation removes the old mobile drawer overlay)
 
@@ -298,12 +360,18 @@ export default function App() {
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setAuthLoading(true);
       if (currentUser) {
+        signedInUidRef.current = currentUser.uid;
         setUser(currentUser);
         // Load user's remote cloud progress from Postgres database
         setSyncing(true);
         try {
-          const data = await handleCloudOperation("getProgressFromCloud", () => getProgressFromCloud(currentUser.uid), null);
-          
+          // A failed load must not look like "no saved progress": writing back after a failure would wipe it.
+          const load = await handleCloudOperation<CloudProgressLoad>("getProgressFromCloud", () => loadProgressFromCloud(), { ok: false });
+          cloudWritesAllowedRef.current = load.ok;
+          setCloudSyncOk(load.ok);
+          // Cloud copy first; if it is unavailable (or empty) fall back to this browser's copy for this account.
+          const data: CloudProgress | null = (load.ok && load.data) || readUserProgressCache(currentUser.uid);
+
           // Get local guest state values
           const localHistory = getLocalState("studyHistory", {} as { [key: string]: "known" | "review" | null });
           const localQuiz = getLocalState("quizHistory", {} as { [key: string]: boolean });
@@ -354,8 +422,8 @@ export default function App() {
           setTrickSimulatorState(mergedTrickState);
           setVaultState(mergedVaultState);
 
-          // Save the unified dataset to Postgres Cloud immediately
-          await handleCloudOperation("saveProgressToCloud-initial", () => saveProgressToCloud(currentUser.uid, {
+          // Keep a copy in this browser for this account, so a failed or slow cloud load never shows zeros.
+          writeUserProgressCache(currentUser.uid, {
             totalStudyMinutes: mergedTotal,
             todayStudyMinutes: mergedToday,
             dailyStudyGoal: mergedGoal,
@@ -365,18 +433,33 @@ export default function App() {
             honePathwayState: mergedHoneState,
             trickSimulatorState: mergedTrickState,
             vaultState: mergedVaultState
-          }), undefined);
+          });
 
-          // Clean up the guest keys to keep browser local storage tidy
-          localStorage.removeItem("aws_guest_studyHistory_v1");
-          localStorage.removeItem("aws_guest_quizHistory_v1");
-          localStorage.removeItem("aws_guest_dailyStudyGoal_v1");
-          localStorage.removeItem("aws_guest_todayStudyMinutes_v1");
-          localStorage.removeItem("aws_guest_totalStudyMinutes_v1");
-          localStorage.removeItem("aws_guest_dailyMinutesLog_v1");
-          localStorage.removeItem("aws_guest_honePathwayState_v1");
-          localStorage.removeItem("aws_guest_trickSimulatorState_v1");
-          localStorage.removeItem("aws_guest_vaultState_v1");
+          // Save the unified dataset to Postgres Cloud immediately (only after a successful load)
+          if (load.ok) {
+            await handleCloudOperation("saveProgressToCloud-initial", () => saveProgressToCloud(currentUser.uid, {
+              totalStudyMinutes: mergedTotal,
+              todayStudyMinutes: mergedToday,
+              dailyStudyGoal: mergedGoal,
+              studyHistory: mergedHistory,
+              quizHistory: mergedQuiz,
+              dailyMinutesLog: mergedMinutesLog,
+              honePathwayState: mergedHoneState,
+              trickSimulatorState: mergedTrickState,
+              vaultState: mergedVaultState
+            }), undefined);
+
+            // Clean up the guest keys to keep browser local storage tidy (they are now in the cloud + account copy)
+            localStorage.removeItem("aws_guest_studyHistory_v1");
+            localStorage.removeItem("aws_guest_quizHistory_v1");
+            localStorage.removeItem("aws_guest_dailyStudyGoal_v1");
+            localStorage.removeItem("aws_guest_todayStudyMinutes_v1");
+            localStorage.removeItem("aws_guest_totalStudyMinutes_v1");
+            localStorage.removeItem("aws_guest_dailyMinutesLog_v1");
+            localStorage.removeItem("aws_guest_honePathwayState_v1");
+            localStorage.removeItem("aws_guest_trickSimulatorState_v1");
+            localStorage.removeItem("aws_guest_vaultState_v1");
+          }
 
           // Load interview sessions history
           const interviewSessions = await handleCloudOperation("getInterviewSessionsFromCloud", () => getInterviewSessionsFromCloud(), []);
@@ -447,8 +530,19 @@ export default function App() {
           setHasLoadedCloudData(true);
         }
       } else {
+        const previousUid = signedInUidRef.current;
         setUser(null);
         setHasLoadedCloudData(true);
+        if (previousUid) {
+          // An actual sign-out (not a first load as a guest): nothing of the previous learner may stay on screen
+          // or in this browser. Their progress is safe in the cloud and returns when they sign in again.
+          // Clearing the stores and reloading also resets every in-memory view (dashboard, gamification, agents)
+          // to the brand-new learner onboarding, and stops the guest-save effect from copying their data into
+          // guest storage, where the next account to sign in would have merged it.
+          signedInUidRef.current = null;
+          clearLocalProgress(previousUid);
+          window.location.reload();
+        }
       }
       setAuthLoading(false);
     });
@@ -543,6 +637,23 @@ export default function App() {
 
   // Flag to prevent overwriting cloud state with empty local state on first load
   const [hasLoadedCloudData, setHasLoadedCloudData] = useState<boolean>(false);
+  // True only after the cloud copy was loaded successfully. Until then nothing is written back to the
+  // cloud, because the in-memory state might be missing data the server still has.
+  const cloudWritesAllowedRef = useRef(false);
+  const signedInUidRef = useRef<string | null>(null);
+  // Latest progress, readable from the sign-out hook without re-registering it on every change.
+  const latestProgressRef = useRef<any>(null);
+  latestProgressRef.current = { totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honePathwayState: honeState, trickSimulatorState, vaultState };
+  useEffect(() => {
+    setBeforeSignOut(async () => {
+      const uid = signedInUidRef.current;
+      await flushWorkforceMemory().catch(() => {});
+      if (!uid || !cloudWritesAllowedRef.current || !latestProgressRef.current) return;
+      await saveProgressToCloud(uid, latestProgressRef.current);
+    });
+    return () => setBeforeSignOut(null);
+  }, []);
+  const [cloudSyncOk, setCloudSyncOk] = useState<boolean | null>(null);
 
   // Calculate and update current study streak
   useEffect(() => {
@@ -643,10 +754,60 @@ export default function App() {
     }
   }, [user, hasLoadedCloudData, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
 
-  // Auto-save changes to cloud when state changes (debounced)
+  // Keep this account's browser copy current (fallback if the cloud cannot be loaded next session).
   useEffect(() => {
     if (user && hasLoadedCloudData) {
+      writeUserProgressCache(user.uid, {
+        totalStudyMinutes,
+        todayStudyMinutes,
+        dailyStudyGoal,
+        studyHistory,
+        quizHistory,
+        dailyMinutesLog,
+        honePathwayState: honeState,
+        trickSimulatorState,
+        vaultState,
+      });
+    }
+  }, [user, hasLoadedCloudData, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
+
+  // While the cloud copy could not be loaded, retry in the background; once it loads, merge it with what
+  // the learner did meanwhile (never dropping either side) and re-enable cloud saving.
+  useEffect(() => {
+    if (!user || !hasLoadedCloudData || cloudSyncOk !== false) return;
+    let cancelled = false;
+    const retry = window.setInterval(async () => {
+      const load = await loadProgressFromCloud();
+      if (cancelled || !load.ok) return;
+      const cloud = load.data;
+      if (cloud) {
+        setStudyHistory((prev) => {
+          const merged = { ...(cloud.studyHistory || {}) } as { [key: string]: "known" | "review" | null };
+          Object.entries(prev).forEach(([k, v]) => { if (v) merged[k] = v; });
+          return merged;
+        });
+        setQuizHistory((prev) => ({ ...(cloud.quizHistory || {}), ...prev }));
+        setTotalStudyMinutes((prev) => Math.max(prev, cloud.totalStudyMinutes || 0));
+        setDailyMinutesLog((prev) => {
+          const merged = { ...(cloud.dailyMinutesLog || {}) } as { [dateKey: string]: number };
+          Object.entries(prev).forEach(([k, v]) => { merged[k] = Math.max(merged[k] || 0, v || 0); });
+          return merged;
+        });
+      }
+      cloudWritesAllowedRef.current = true;
+      setCloudSyncOk(true);
+    }, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(retry);
+    };
+  }, [user, hasLoadedCloudData, cloudSyncOk]);
+
+  // Auto-save changes to cloud when state changes (debounced)
+  useEffect(() => {
+    if (user && hasLoadedCloudData && cloudSyncOk !== false) {
       const delaySave = setTimeout(async () => {
+        if (!cloudWritesAllowedRef.current) return;
         setSyncing(true);
         await handleCloudOperation("saveProgressToCloud-autosave", () => saveProgressToCloud(user.uid, {
           totalStudyMinutes,
@@ -664,7 +825,7 @@ export default function App() {
       }, 1000); // Debounce to avoid overloading write rate
       return () => clearTimeout(delaySave);
     }
-  }, [user, hasLoadedCloudData, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
+  }, [user, hasLoadedCloudData, cloudSyncOk, totalStudyMinutes, todayStudyMinutes, dailyStudyGoal, studyHistory, quizHistory, dailyMinutesLog, honeState, trickSimulatorState, vaultState]);
 
   // Sync streak to the Global Leaderboard in Firestore
   useEffect(() => {
@@ -681,9 +842,11 @@ export default function App() {
 
   const handleForceSync = async () => {
     if (!user || syncing || isOffline) return;
+    // Cloud copy not loaded yet: saving now could overwrite it. The background retry will sync it.
+    if (!cloudWritesAllowedRef.current) return;
     setSyncing(true);
     try {
-      await handleCloudOperation("saveProgressToCloud-force", () => saveProgressToCloud(user.uid, {
+      await handleCloudOperation("saveProgressToCloud-force",() => saveProgressToCloud(user.uid, {
         totalStudyMinutes,
         todayStudyMinutes,
         dailyStudyGoal,
@@ -890,6 +1053,7 @@ export default function App() {
   // Reset study statistics
   const handleResetStudyHistory = () => {
     if (window.confirm("Are you sure you want to reset all flashcard statistics?")) {
+      allowProgressReset();
       setStudyHistory({});
     }
   };
@@ -926,20 +1090,52 @@ export default function App() {
   // Reset quiz history
   const handleResetQuiz = () => {
     if (window.confirm("Are you sure you want to reset all your quiz answers?")) {
+      allowProgressReset();
       setQuizHistory({});
     }
   };
 
   const handleImportProgress = (study: any, quiz: any) => {
+    allowProgressReset();
     setStudyHistory(study);
     setQuizHistory(quiz);
   };
 
-  const handleClearAllProgress = () => {
-    setStudyHistory({});
-    setQuizHistory({});
-    setTodayStudyMinutes(0);
-    setTotalStudyMinutes(0);
+  // Full reset. Readiness reads many stores (vault, architecture studio, game stats, spaced repetition,
+  // AI workforce memory and their Firestore copies), so clearing only study/quiz history left a non-zero
+  // percentage behind. Clear everything, push the empty state to the cloud, then reload so every
+  // in-memory store starts clean.
+  const handleClearAllProgress = async () => {
+    if (user && !cloudWritesAllowedRef.current) {
+      window.alert("Your cloud copy cannot be reached right now, so a reset would only be partial and your progress would come back. Please try again once you are back online.");
+      return;
+    }
+    if (!window.confirm("Reset ALL progress on this account and this device? This clears flashcards, quizzes, study time, streaks, the Distractor Vault, Architecture Studio, game stats, review schedules, AI tutor memory and readiness history. It cannot be undone.")) {
+      return;
+    }
+    const uid = user?.uid ?? null;
+    try {
+      if (uid && cloudWritesAllowedRef.current) {
+        allowProgressReset();
+        await saveProgressToCloud(uid, {
+          totalStudyMinutes: 0,
+          todayStudyMinutes: 0,
+          dailyStudyGoal,
+          studyHistory: {},
+          quizHistory: {},
+          dailyMinutesLog: {},
+          honePathwayState: {},
+          trickSimulatorState: {},
+          vaultState: {},
+        });
+        await clearUserFirestoreProgress(uid);
+      }
+    } catch (err) {
+      console.warn("Cloud reset incomplete (local data is still cleared):", err);
+    } finally {
+      clearLocalProgress(uid);
+      window.location.reload();
+    }
   };
 
   // Switch to Smart Review / Flashcards for a specific domain
@@ -957,6 +1153,9 @@ export default function App() {
   const totalCards = allFlashcards.length;
   const knownCards = Object.values(studyHistory).filter((v) => v === "known").length;
   const correctQuizzes = Object.values(quizHistory).filter((v) => v === true).length;
+
+  // True until the learner's saved progress has loaded: readiness would otherwise flash 0% / "calibrating".
+  const progressLoading = authLoading || redirectLoading;
 
   const readinessReport: ExamConfidenceReport = React.useMemo(
     () =>
@@ -1080,13 +1279,33 @@ export default function App() {
             </button>
 
             <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                setDarkMode((d) => !d);
+              }}
+              className="flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer border border-slate-200/70 dark:border-slate-700/70 shrink-0"
+              title={darkMode ? "Switch to light mode (Ctrl+Shift+D)" : "Switch to dark mode (Ctrl+Shift+D)"}
+              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              aria-pressed={darkMode}
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-indigo-500" />}
+            </button>
+
+            <SoundToggle className="flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors cursor-pointer border border-slate-200/70 dark:border-slate-700/70 shrink-0" />
+
+            <button
               data-tour-target="agents"
               onClick={() => {
                 triggerHaptic("light");
                 setShowExamConfidenceModal(true);
               }}
               className="flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors cursor-pointer shrink-0 tabular-nums"
-              title="Open Exam Passing Confidence Report"
+              title={
+                readinessReport.forecastReady
+                  ? "Open Exam Passing Confidence Report"
+                  : "Open Exam Passing Confidence Report (forecast still calibrating)"
+              }
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
@@ -1098,10 +1317,26 @@ export default function App() {
                 }`}
               />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                {readinessScore}%{" "}
-                <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
-                  Ready
-                </span>
+                {progressLoading ? (
+                  <span className="cm-skeleton inline-block h-3 w-14 align-middle" aria-label="Loading readiness" />
+                ) : (
+                  readinessReport.forecastReady ? (
+                    <>
+                      {readinessScore}%{" "}
+                      <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                        Ready
+                      </span>
+                    </>
+                  ) : (
+                    // Below the evidence minimum a percentage would be a guess, so show unlock progress instead.
+                    <>
+                      {Math.min(readinessReport.evidencePoints, FORECAST_MIN_EVIDENCE)}/{FORECAST_MIN_EVIDENCE}{" "}
+                      <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                        to unlock
+                      </span>
+                    </>
+                  )
+                )}
               </span>
             </button>
 
@@ -1354,9 +1589,13 @@ export default function App() {
               onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
               onLaunchProfessorDrill={launchProfessorDrill}
               onRecordPlacementAnswer={handleRecordPlacementAnswer}
+              quizHistory={quizHistory}
+              onRecordQuizResult={handleRecordQuizResult}
+              progressLoading={progressLoading}
             />
           )}
 
+          <Suspense fallback={<TabSkeleton />}>
           {primaryTab === "learn" && (
             <LearnHubWorkspace
               subTab={learnSubTab}
@@ -1487,6 +1726,7 @@ export default function App() {
               onOpenDeployGuide={() => setShowDeployGuide(true)}
             />
           )}
+          </Suspense>
         </div>
       </main>
 
@@ -1767,10 +2007,12 @@ export default function App() {
         </div>
       )}
 
+      <Suspense fallback={null}>
       {/* Official Exam Passing Confidence Modal */}
       <ExamPassingConfidenceModal
         report={readinessReport}
         isOpen={showExamConfidenceModal}
+        loading={progressLoading}
         onClose={() => setShowExamConfidenceModal(false)}
         onNavigateToTab={handleTabChange}
         onLaunchProfessorDrill={launchProfessorDrill}
@@ -1811,6 +2053,8 @@ export default function App() {
         onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
         onLaunchProfessorDrill={launchProfessorDrill}
       />
+
+      </Suspense>
 
       {/* Offline Study Mode Indicator */}
       <OfflineIndicator />

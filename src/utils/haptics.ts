@@ -1,4 +1,6 @@
 // Apple Taptic-inspired web haptics + subtle tactile audio micro-feedback
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 
 const HAPTICS_STORAGE_KEY = 'cloudmaster_haptics_enabled_v1';
 
@@ -31,8 +33,21 @@ export function setHapticsEnabled(enabled: boolean): void {
 
 export type HapticStyle = 'light' | 'medium' | 'success' | 'error';
 
-export function triggerHaptic(style: HapticStyle = 'light'): void {
+/**
+ * `withTone: false` skips the built-in micro-tone (used by sfx.ts, which plays its own cue).
+ * In the native iOS shell this uses the Taptic Engine through Capacitor Haptics.
+ */
+export function triggerHaptic(style: HapticStyle = 'light', withTone = true): void {
   if (!getHapticsEnabled()) return;
+
+  if (Capacitor.isNativePlatform()) {
+    const run =
+      style === 'success' ? Haptics.notification({ type: NotificationType.Success })
+      : style === 'error' ? Haptics.notification({ type: NotificationType.Error })
+      : Haptics.impact({ style: style === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light });
+    run.catch(() => {});
+    return;
+  }
 
   // Respect user's reduced motion preference for tactile feedback intensity
   const prefersReduced =
@@ -52,6 +67,7 @@ export function triggerHaptic(style: HapticStyle = 'light'): void {
   }
 
   // 2. Ultra-subtle Apple-style Taptic micro-tone via Web Audio API
+  if (!withTone) return;
   try {
     const ctx = getAudioContext();
     if (!ctx) return;

@@ -1327,7 +1327,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               className="hover:text-[#FF9900] transition-colors cursor-pointer tabular-nums"
               title="Open Exam Passing Confidence Hub"
             >
-              Score {readinessReport.scaledScore}/1000
+              {readinessReport.forecastReady ? `Score ${readinessReport.scaledScore}/1000` : "Forecast calibrating"}
             </button>
           )}
           {readinessReport && readinessReport.dueFlashcardsCount > 0 && onNavigateToTab && (
@@ -1361,13 +1361,13 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
         </div>
       )}
 
-      {/* Mystery Crate Alert */}
+      {/* Reward Chest Alert */}
       {droppedCrate && (
         <div className="bg-gradient-to-r from-purple-950 via-indigo-950 to-slate-950 border-b border-purple-500/40 px-4 py-2.5 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Gift className="w-4 h-4 text-amber-400 shrink-0" />
             <span className="text-xs font-bold truncate">
-              Mystery Loot Crate: {droppedCrate.title}
+              Reward Chest: {droppedCrate.title}
             </span>
           </div>
           <button
@@ -1375,12 +1375,12 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
             onClick={() => handleOpenDroppedCrate(droppedCrate)}
             className="px-3 py-1.5 bg-[#FF9900] text-slate-950 font-black text-xs rounded-lg shrink-0 cursor-pointer"
           >
-            Open Crate
+            Open Chest
           </button>
         </div>
       )}
 
-      {/* Opened Crate Modal */}
+      {/* Opened Chest Modal */}
       {openedCrateReward && (
         <div className="absolute inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-amber-500/40 p-5 rounded-2xl max-w-sm w-full text-center space-y-4 shadow-2xl text-white relative">
@@ -1394,7 +1394,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
             <div className="w-12 h-12 bg-amber-500/20 text-[#FF9900] rounded-xl flex items-center justify-center mx-auto">
               <Trophy className="w-6 h-6" />
             </div>
-            <h3 className="text-base font-black text-[#FF9900]">Loot Unlocked</h3>
+            <h3 className="text-base font-black text-[#FF9900]">Reward Unlocked</h3>
             {openedCrateReward.rewards.map((r, i) => (
               <div key={i} className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-left space-y-1">
                 <div className="flex items-center justify-between">

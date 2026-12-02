@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -18,7 +18,7 @@ import {
   Target,
 } from "lucide-react";
 import { DomainData, Flashcard } from "../types";
-import { ExamConfidenceReport } from "../services/readinessService";
+import { ExamConfidenceReport, FORECAST_MIN_EVIDENCE } from "../services/readinessService";
 import { getFsrsSummaryMetrics } from "../services/fsrsService";
 import {
   DailyPathStep,
@@ -30,6 +30,12 @@ import { buildAdaptiveBlueprintPlaylist } from "../data/blueprintChapters";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
+import { GuestSavePrompt } from "./GuestSavePrompt";
+import { DailyRun } from "./DailyRun";
+import { FirstWinCard, readFirstWinSeen } from "./FirstWinCard";
+import { DailyRunBanner } from "./DailyRunBanner";
+const BossFight = React.lazy(() => import("./BossFight").then((m) => ({ default: m.BossFight })));
+import { trickQuestions } from "../data";
 import { DailySmartSprint } from "./DailySmartSprint";
 import { triggerHaptic } from "../utils/haptics";
 import type { CertTrack } from "../types/workforce";
@@ -62,6 +68,10 @@ interface TodayPathViewProps {
   onOpenConfidenceHub: () => void;
   onLaunchProfessorDrill: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
   onRecordPlacementAnswer?: (domainId: string, questionId: string, correct: boolean) => void;
+  quizHistory: Record<string, boolean>;
+  onRecordQuizResult: (questionId: string, isCorrect: boolean) => void;
+  /** True until saved progress has loaded; the forecast area shows placeholders instead of "Calibrating". */
+  progressLoading?: boolean;
 }
 
 export const TodayPathView: React.FC<TodayPathViewProps> = ({
@@ -83,9 +93,25 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   onOpenConfidenceHub,
   onLaunchProfessorDrill,
   onRecordPlacementAnswer,
+  quizHistory,
+  onRecordQuizResult,
+  progressLoading = false,
 }) => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false);
   const [showSprintDrawer, setShowSprintDrawer] = useState(false);
+  const [showDailyRun, setShowDailyRun] = useState(false);
+  const [showBoss, setShowBoss] = useState(false);
+  // First 60 seconds: a brand-new learner answers one real question before anything asks for sign-up.
+  const [firstWinActive, setFirstWinActive] = useState(false);
+  const brandNew =
+    !progressLoading &&
+    readinessReport.evidencePoints === 0 &&
+    !profile.placementCompleted &&
+    !profile.dismissedOnboarding &&
+    !readFirstWinSeen();
+  useEffect(() => {
+    if (brandNew) setFirstWinActive(true);
+  }, [brandNew]);
   const { memory: workforceMemory } = useAgentWorkforce();
   const { playQueue } = useAudioLesson();
 
@@ -129,8 +155,13 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   const goalPct = Math.min(100, Math.round((todayStudyMinutes / Math.max(1, dailyStudyGoal)) * 100));
   const ringRadius = 34;
   const ringCircumference = 2 * Math.PI * ringRadius;
-  const forecastDashOffset =
-    ringCircumference - (readinessReport.readinessScore / 100) * ringCircumference;
+  // Until there is enough evidence the forecast is not shown: a score from a handful of answers misleads.
+  const forecastReady = readinessReport.forecastReady;
+  const answersToUnlock = Math.max(0, FORECAST_MIN_EVIDENCE - readinessReport.evidencePoints);
+  const ringFraction = forecastReady
+    ? readinessReport.readinessScore / 100
+    : Math.min(1, readinessReport.evidencePoints / FORECAST_MIN_EVIDENCE);
+  const forecastDashOffset = ringCircumference - ringFraction * ringCircumference;
 
   const statusToneClass =
     passForecast.statusTone === "ready"
@@ -141,8 +172,17 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 1. Non-blocking 60-Second Skill Placement Onboarding */}
-      {((!profile.placementCompleted && !profile.dismissedOnboarding) || showCalibrationModal) && (
+      {firstWinActive && (
+        <FirstWinCard
+          questions={trickQuestions}
+          onAnswer={onRecordQuizResult}
+          onStartRun={() => setShowDailyRun(true)}
+          onFinish={() => setFirstWinActive(false)}
+        />
+      )}
+
+      {/* 1. Non-blocking 60-Second Skill Placement Onboarding (after the first win) */}
+      {!firstWinActive && ((!profile.placementCompleted && !profile.dismissedOnboarding) || showCalibrationModal) && (
         <PlacementOnboardingCard
           profile={profile}
           forceOpen={showCalibrationModal}
@@ -153,12 +193,54 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
         />
       )}
 
+      {/* Guest nudge: back up progress by signing in (hidden once signed in or dismissed) */}
+      {!firstWinActive && <GuestSavePrompt />}
+
+      {/* Daily Run: the one-tap core loop */}
+      <DailyRunBanner streak={streak} runOpen={showDailyRun} onStart={() => setShowDailyRun(true)} />
+      {showDailyRun && (
+        <DailyRun
+          flashcards={flashcards}
+          trapQuestions={trickQuestions}
+          studyHistory={studyHistory}
+          quizHistory={quizHistory}
+          onMarkCard={onMarkCard}
+          onRecordQuizResult={onRecordQuizResult}
+          onAddStudyMinutes={onAddStudyMinutes}
+          onClose={() => setShowDailyRun(false)}
+        />
+      )}
+
+      <button
+        onClick={() => setShowBoss(true)}
+        className="w-full min-h-[56px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-3 flex items-center justify-between gap-3 text-left cm-press cursor-pointer"
+      >
+        <span>
+          <span className="block font-display font-extrabold text-slate-900 dark:text-white">Boss Fights</span>
+          <span className="block text-xs text-slate-500 dark:text-slate-400">One boss per exam domain. Correct answers are your only weapon.</span>
+        </span>
+        <span className="text-sm font-bold text-[#FF9900] shrink-0">Fight</span>
+      </button>
+      {showBoss && (
+        <React.Suspense fallback={null}>
+          <BossFight
+            trapQuestions={trickQuestions}
+            quizHistory={quizHistory}
+            onRecordQuizResult={onRecordQuizResult}
+            onAddStudyMinutes={onAddStudyMinutes}
+            onClose={() => setShowBoss(false)}
+          />
+        </React.Suspense>
+      )}
+
       {/* 2. Pass Forecast Hero Card (Single Focal Visual Anchor) */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              <span className={`font-bold ${statusToneClass}`}>{passForecast.statusText}</span>
+              <span className={`font-bold ${forecastReady ? statusToneClass : "text-sky-600 dark:text-sky-400"}`}>
+                {progressLoading ? "● LOADING YOUR PROGRESS" : forecastReady ? passForecast.statusText : "● CALIBRATING"}
+              </span>
               <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span>{profile.certTrack} Pass Forecast</span>
               {passForecast.daysUntilExam !== null && (
@@ -171,7 +253,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 </>
               )}
               <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span>{passForecast.passProbability}% pass odds</span>
+              <span>{progressLoading ? "—" : forecastReady ? `${passForecast.passProbability}% pass odds` : `${Math.min(readinessReport.evidencePoints, FORECAST_MIN_EVIDENCE)} of ${FORECAST_MIN_EVIDENCE} answers to unlock`}</span>
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
@@ -183,7 +265,11 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
             </h1>
 
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {passForecast.headline}. Your adaptive path adjusts automatically after every flashcard, blueprint lesson, and simulator check.
+              {progressLoading
+                ? "Loading your saved progress so the forecast reflects everything you have done."
+                : forecastReady
+                ? `${passForecast.headline}. Your adaptive path adjusts automatically after every flashcard, blueprint lesson, and simulator check.`
+                : `Your pass forecast unlocks after ${answersToUnlock} more different card${answersToUnlock === 1 ? "" : "s"} or question${answersToUnlock === 1 ? "" : "s"} (repeating one you already answered does not count), so the score you see reflects real evidence. The 60-second placement check gets you most of the way there.`}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -263,16 +349,28 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 />
               </svg>
               <span className="absolute text-base font-extrabold font-mono text-slate-900 dark:text-white tabular-nums">
-                {passForecast.scaledScore}
+                {progressLoading ? (
+                  <span className="cm-skeleton inline-block h-5 w-10" aria-label="Loading" />
+                ) : forecastReady ? (
+                  passForecast.scaledScore
+                ) : (
+                  `${readinessReport.evidencePoints}/${FORECAST_MIN_EVIDENCE}`
+                )}
               </span>
             </div>
 
             <div className="space-y-1">
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                Projected Score ({passForecast.passingThreshold} pass)
+                {forecastReady ? `Projected Score (${passForecast.passingThreshold} pass)` : "Pass forecast"}
               </div>
               <div className="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
-                {passForecast.passProbability}% Pass Confidence
+                {progressLoading ? (
+                  <span className="cm-skeleton inline-block h-5 w-40" aria-label="Loading" />
+                ) : forecastReady ? (
+                  `${passForecast.passProbability}% Pass Confidence`
+                ) : (
+                  "Calibrating…"
+                )}
               </div>
               <div className="text-xs font-semibold text-[#FF9900] inline-flex items-center gap-1">
                 <span>View 16-Area Report</span>
@@ -294,7 +392,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                   {dom.label}
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
-                  {dom.score}%
+                  {forecastReady ? `${dom.score}%` : "—"}
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
@@ -306,7 +404,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                       ? "bg-[#FF9900]"
                       : "bg-rose-500"
                   }`}
-                  style={{ width: `${Math.min(100, dom.score)}%` }}
+                  style={{ width: forecastReady ? `${Math.min(100, dom.score)}%` : "0%" }}
                 />
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">

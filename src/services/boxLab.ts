@@ -4,7 +4,11 @@
 // fresh, network-isolated Box, writes the learner's input as files, runs the tool, and deletes the box.
 // Restored boxes are not auto-expiring, so they carry a label and a reaper removes any that outlive a
 // crashed request.
-import { Box } from "@upstash/box";
+import type { Box } from "@upstash/box";
+
+// @upstash/box is ESM-only. The production bundle is CommonJS (dist/server.cjs), where a static import becomes
+// require() and crashes at startup (ERR_PACKAGE_PATH_NOT_EXPORTED), so the runtime value is loaded lazily.
+const loadBox = async () => (await import("@upstash/box")).Box;
 import { findS3LabChallenge, S3_LAB_SEED_FILE } from "../data/s3Labs.js";
 import { IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "./labScripts.js";
 
@@ -103,7 +107,7 @@ async function runInLabBox(files: { path: string; content: string }[], command: 
     return await withTimeout(
       (async () => {
         // deny-all: the input is untrusted, and the sandbox needs no network once restored.
-        box = await Box.fromSnapshot(snapshotId()!, {
+        box = await (await loadBox()).fromSnapshot(snapshotId()!, {
           apiKey: apiKey(),
           name: "cm-lab",
           labels: [LAB_LABEL],
@@ -352,7 +356,8 @@ export async function reapStaleLabBoxes(maxAgeMs = 10 * 60_000): Promise<number>
   const key = apiKey();
   if (!key) return 0;
   try {
-    const boxes = await Box.list({ apiKey: key, label: LAB_LABEL });
+    const BoxClass = await loadBox();
+    const boxes = await BoxClass.list({ apiKey: key, label: LAB_LABEL });
     const now = Date.now();
     let reaped = 0;
     for (const b of boxes) {
@@ -360,7 +365,7 @@ export async function reapStaleLabBoxes(maxAgeMs = 10 * 60_000): Promise<number>
       const createdMs = b.created_at > 1e12 ? b.created_at : b.created_at * 1000;
       if (now - createdMs < maxAgeMs) continue;
       try {
-        const stale = await Box.get(b.id, { apiKey: key });
+        const stale = await BoxClass.get(b.id, { apiKey: key });
         await stale.delete();
         reaped += 1;
       } catch (err: any) {

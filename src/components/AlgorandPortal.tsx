@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { PeraWalletConnect } from "@perawallet/connect";
 import algosdk from "algosdk";
+import { AlgorandBounties } from "./AlgorandBounties";
 import { 
   Wallet, 
   Search, 
@@ -46,7 +47,7 @@ export const AlgorandPortal: React.FC<AlgorandPortalProps> = ({
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [walletAddress, setWalletAddress] = useState<string>("");
   const [manualAddress, setManualAddress] = useState("");
-  const [activeTab, setActiveTab] = useState<"explorer" | "wallet" | "cli">("explorer");
+  const [activeTab, setActiveTab] = useState<"explorer" | "wallet" | "bounties" | "cli">("explorer");
 
   // Algorand CLI & Smart Contract Sandbox states
   const [cliInput, setCliInput] = useState("");
@@ -404,6 +405,16 @@ export const AlgorandPortal: React.FC<AlgorandPortalProps> = ({
             Your Pera Wallet Console
           </button>
           <button
+            onClick={() => setActiveTab("bounties")}
+            className={`px-4 py-3 sm:py-2.5 text-xs font-bold tracking-tight border-l-2 sm:border-l-0 sm:border-b-2 transition-all text-left sm:text-center ${
+              activeTab === "bounties"
+                ? "border-yellow-500 bg-yellow-500/5 sm:bg-transparent text-slate-900 dark:text-white"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            Swarm Agent Bounties
+          </button>
+          <button
             onClick={() => setActiveTab("cli")}
             className={`px-4 py-3 sm:py-2.5 text-xs font-bold tracking-tight border-l-2 sm:border-l-0 sm:border-b-2 transition-all text-left sm:text-center flex items-center gap-1.5 ${
               activeTab === "cli"
@@ -744,6 +755,10 @@ export const AlgorandPortal: React.FC<AlgorandPortalProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {activeTab === "bounties" && (
+          <AlgorandBounties walletAddress={walletAddress} onConnectWallet={() => setActiveTab("wallet")} />
         )}
 
         {activeTab === "cli" && (

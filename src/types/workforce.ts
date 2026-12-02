@@ -131,14 +131,20 @@ export interface CMI16Dimension {
   recommendedTab: string;
 }
 
+/**
+ * Real cohort statistics. `ready` is false until at least `minCohort` distinct learners exist; in that case none of the
+ * other numbers are present (they are never invented), only `sampleSize` so the UI can say how many are still needed.
+ */
 export interface GlobalBenchmarkSnapshot {
   certTrack: CertTrack;
+  ready: boolean;
   sampleSize: number;
-  avgScaledScore: number;
-  topQuartileScaledScore: number;
-  userPercentile: number;
-  pillarAverages: Record<AwsPillarId, number>;
-  source: "cloudsql" | "baseline";
+  minCohort: number;
+  avgScaledScore?: number;
+  topQuartileScaledScore?: number;
+  userPercentile?: number;
+  pillarAverages?: Partial<Record<AwsPillarId, number>>;
+  source: "cloudsql" | "unavailable";
 }
 
 export const AWS_SIX_PILLARS: AwsPillarDefinition[] = [

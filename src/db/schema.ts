@@ -6,6 +6,10 @@ export const users = pgTable("users", {
   uid: text("uid").notNull().unique(), // Firebase Auth UID
   email: text("email").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Subscription entitlement (P4). The server is the source of truth; clients only display it.
+  plan: text("plan").default("free").notNull(), // "free" | "pro"
+  proUntil: timestamp("pro_until"), // null for free; pro is active while proUntil is in the future
+  entitlementSource: text("entitlement_source").default("none").notNull(), // "none" | "revenuecat" | "dev"
 });
 
 // Define 'user_progress' table
@@ -148,3 +152,23 @@ export const sqsEventQueue = pgTable("sqs_event_queue", {
   processedAt: timestamp("processed_at"),
 });
 
+
+// Anonymous product analytics (P5). `anonId` is a random per-device id; it is never derived from, or joined
+// to, the account (uid/email), so these rows are not linked to a person.
+export const appEvents = pgTable("app_events", {
+  id: serial("id").primaryKey(),
+  anonId: text("anon_id").notNull(),
+  name: text("name").notNull(),
+  props: text("props").default("{}").notNull(), // small JSON of allowlisted scalar props
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// Public leaderboard (replaces the ephemeral .cache/leaderboard.json, which Cloud Run wipes on restart).
+// Keyed by the Firebase uid; never stores an email.
+export const leaderboardEntries = pgTable("leaderboard_entries", {
+  uid: text("uid").primaryKey(),
+  displayName: text("display_name").notNull(),
+  photoURL: text("photo_url").default("").notNull(),
+  streak: integer("streak").default(0).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});

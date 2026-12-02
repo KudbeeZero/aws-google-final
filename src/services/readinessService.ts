@@ -70,7 +70,14 @@ export interface ExamConfidenceReport {
   lapsedFlashcardsCount: number;
   highPriorityRecommendations: string[];
   councilAudioBriefing: string;
+  /** Answered cards + quiz attempts + mastered traps + passed blueprints + verified drills. */
+  evidencePoints: number;
+  /** False while there is too little data for the scaled score and pass odds to mean anything. */
+  forecastReady: boolean;
 }
+
+/** Evidence points needed before the app shows a projected score and pass odds. */
+export const FORECAST_MIN_EVIDENCE = 15;
 
 export const DOMAIN_WEIGHTS: Record<string, number> = {
   "cloud-concepts": 0.24,
@@ -177,13 +184,6 @@ export const calculateComprehensiveReadiness = (
   try {
     const rawStreak = localStorage.getItem("aws_match_best_streak");
     if (rawStreak) bestScenarioStreak = parseInt(rawStreak, 10) || 0;
-  } catch {}
-
-  let slotHighestWin = 0;
-  let slotJackpots = 0;
-  try {
-    slotHighestWin = parseInt(localStorage.getItem("aws_slot_highest_win") || "0", 10);
-    slotJackpots = parseInt(localStorage.getItem("aws_slot_jackpots_won") || "0", 10);
   } catch {}
 
   // Map SAA domains to corresponding CLF domains for baseline flashcard/quiz carryover while weighting SAA events higher
@@ -446,7 +446,6 @@ export const calculateComprehensiveReadiness = (
   if (bestScenarioStreak >= 5) toolBonus += 2;
   if (visualArchCount >= 2) toolBonus += 2;
   if (blitzHighScore >= 1500) toolBonus += 1;
-  if (slotJackpots >= 1 || slotHighestWin >= 2000) toolBonus += 1;
 
   // Proprietary CMI-16 Index: 45% Official Weighted Domains + 30% 6 AWS Pillars + 25% 6 Exam Skills
   const cmi16Computed = Math.min(
@@ -464,9 +463,32 @@ export const calculateComprehensiveReadiness = (
     visualArchCount > 0 ||
     bestScenarioStreak > 0;
 
+  // The per-area scores also carry baseline floors (default applied score, minimum pillar and skill
+  // values). With no evidence they would show invented numbers such as "weakest domain 34%", so zero them.
+  // (dimensions16 holds the same objects, so mutating here updates it too.)
+  if (!hasEvidence) {
+    for (const d of domainDetails) {
+      d.score = 0;
+      d.status = "critical_gap";
+      d.appliedScenariosScore = 0;
+    }
+    for (const dim of [...pillarDimensions, ...domainDimensions, ...skillDimensions]) {
+      dim.score = 0;
+      dim.status = "priority_gap";
+    }
+  }
+
+  const answeredCards = Object.values(studyHistory).filter(Boolean).length;
+  const verifiedDrills = (sharedMemory?.recentEvents || []).filter((e) => e.outcome === "correct" || e.outcome === "incorrect").length;
+  const evidencePoints = answeredCards + Object.keys(quizHistory).length + distractorMasteredCount + visualArchCount * 3 + verifiedDrills;
+  const forecastReady = evidencePoints >= FORECAST_MIN_EVIDENCE;
+
   const cmi16Score = hasEvidence ? cmi16Computed : 0;
+  // Shrink the headline toward 0 until there is enough evidence: the sub-scores carry baseline floors, so one
+  // answer would otherwise read ~21% "ready". It reaches its full value at FORECAST_MIN_EVIDENCE answers.
+  const evidenceWeight = Math.min(1, evidencePoints / FORECAST_MIN_EVIDENCE);
   const readinessScore = hasEvidence
-    ? Math.min(100, Math.max(0, Math.round(weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5)))
+    ? Math.min(100, Math.max(0, Math.round((weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5) * evidenceWeight)))
     : 0;
 
   // Scaled Score (100 - 1000)
@@ -475,7 +497,8 @@ export const calculateComprehensiveReadiness = (
   // Calibrated sigmoid pass probability around official track passing threshold (700 CLF / 720 SAA)
   const deltaFromPass = scaledScore - passingThreshold;
   const rawProb = 1 / (1 + Math.exp(-deltaFromPass / 58));
-  const passProbability = Math.min(99, Math.max(5, Math.round(rawProb * 100)));
+  // No evidence means no forecast: the 5% floor would otherwise show "5% pass odds" for an empty account.
+  const passProbability = hasEvidence ? Math.min(99, Math.max(5, Math.round(rawProb * 100))) : 0;
 
   // Estimated days to safe buffer (+50 pts above threshold)
   const targetSafeScaled = passingThreshold + 55;
@@ -659,6 +682,8 @@ export const calculateComprehensiveReadiness = (
     lapsedFlashcardsCount: fsrsMetrics.lapsedCount,
     highPriorityRecommendations,
     councilAudioBriefing,
+    evidencePoints,
+    forecastReady,
   };
 };
 

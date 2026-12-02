@@ -1,0 +1,59 @@
+# Continuous checks for the backend and the container image (P7). The Cloudflare Pages build is separate.
+# This workflow has no secrets: the server runs with no database or AI keys, which exercises the same
+# fail-soft paths a misconfigured deploy would hit, so the smoke steps assert only what must always work.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run content:audit
+      - run: bun run content:audit -- --self-test
+      - run: bun run build
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the container image
+        run: docker build -t cloudmaster:ci .
+      - name: Start the container (no database, no AI keys)
+        run: |
+          docker run -d --name cm -p 3000:3000 -e PORT=3000 cloudmaster:ci
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then echo "healthy after $((i*2))s"; break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/api/health
+      - name: Public pages and API guards respond
+        run: |
+          for path in /privacy /terms /support /; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:3000$path")
+            echo "$path -> $code"; test "$code" = "200"
+          done
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE http://127.0.0.1:3000/api/account)
+          echo "DELETE /api/account without a token -> $code"; test "$code" = "401"
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:3000/api/webhooks/revenuecat)
+          echo "webhook without secret -> $code"; test "$code" = "401"
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs cm || true

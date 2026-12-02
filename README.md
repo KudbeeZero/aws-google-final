@@ -4,6 +4,29 @@ An interactive study app for the AWS Certified Cloud Practitioner (CLF-C02) exam
 
 Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents working in this repo live in [AGENTS.md](AGENTS.md).
 
+## Project status (2026-12-02)
+
+Runs fully on a developer laptop; **not yet deployed and not yet submitted to the App Store**. Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
+
+## Documentation map
+
+| File | What it is |
+| :--- | :--- |
+| [ROADMAP.md](ROADMAP.md) | Single source of truth for status, next steps and every phase (A to H) |
+| [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents |
+| [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
+| [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
+| [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md) | Runbook for deploying the backend to Cloud Run and Cloud SQL |
+| [docs/app-store/listing.md](docs/app-store/listing.md) | App Store listing copy, age-rating answers, review notes and the pre-submit checklist |
+
+## Legal pages
+
+The server serves `/privacy`, `/terms` and `/support` (draft text in `src/services/legalPages.ts`, include the AWS non-affiliation disclaimer). Set `SUPPORT_EMAIL` and `LEGAL_ENTITY_NAME` in the environment; App Store Connect needs the public URLs.
+
+## Product direction
+
+CloudMaster is aiming for a premium, game-quality feel (the "App of the Week" bar): one fast core loop, motion, sound and haptics, a real design system, and iOS platform depth, while keeping every score honest. The full plan is **Phase G in [ROADMAP.md](ROADMAP.md)**. Dark mode: sun/moon button in the header or `Ctrl/Cmd+Shift+D`.
+
 ## Stack
 
 - **Frontend:** React 19, Vite, Tailwind CSS, Recharts, motion
@@ -37,8 +60,12 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 | `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN` | Dense Upstash Vector index (built-in `text-embedding-3-small`): knowledge base that grounds the tutor; seed with `npm run kb:seed` |
 | `UPSTASH_BLOB_TOKEN` | Private Blob bucket `cloudmaster-assets`: shared TTS/podcast audio cache (`audio-cache/`), local disk is the first tier |
 | `QUOTA_LABS_USER_DAILY`, `BOX_LAB_MAX_CONCURRENT` | Optional lab quota per signed-in user (default 15/day) and concurrent sandboxes per server (default 3) |
-| `UPSTASH_BLOB_TOKEN` | Upstash Blob bucket token (server-side only; `src/lib/blob.ts`) |
 | `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
+| `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME` | Contact and operator shown on `/privacy`, `/terms`, `/support` (set before store submission) |
+| `PRO_GATING` (`on`), `QUOTA_GEMINI_FREE_DAILY`, `QUOTA_AUDIO_FREE_DAILY`, `QUOTA_LABS_FREE_DAILY` | Give free signed-in learners smaller quotas than Pro (off by default; defaults 100/30/3) |
+| `REVENUECAT_WEBHOOK_SECRET` | Authorization value for `POST /api/webhooks/revenuecat` (grants and revokes Pro) |
+| `VITE_PRO_ENABLED` | Show the Pro card, banner and paywall (build-time; off by default) |
+| `VITE_ENABLE_SLOT_GAMES` | Re-enable the casino-style slot games (build-time; keep off for store builds) |
 | `TRUST_PROXY_HOPS` | Reverse-proxy hops in front of the server (Cloud Run = 1, local = 0) |
 | `PORT` | Server port (hosts set this automatically) |
 | `CORS_ORIGINS` | Extra web origins allowed to call `/api` (native shells are always allowed) |
@@ -57,9 +84,20 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run build` / `npm start` | Production bundle (`dist/`) and run `dist/server.cjs` |
 | `npm run smoke` | End-to-end API smoke test against a running server (`BASE_URL`, `SMOKE_AI=0` to skip billable AI calls) |
 | `npm run dev:emulator` | Run the app with the Firebase Auth Emulator: real sign-in on localhost with no Google popup ("Local test account" button). Development only |
+| `npm run firebase:login` | Log the Firebase CLI in (opens a browser; one time per machine) |
+| `npm run firebase:auth` | Deploy the `auth` block in `firebase.json` (turns on Email/Password and Anonymous sign-in) |
+| `npm run firebase:rules` | Deploy `firestore.rules` |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
-| `npm run db:push` | Push the Drizzle schema to PostgreSQL |
+| `npm run store:shots` | App Store screenshots (1290 x 2796, light and dark) into git-ignored `store-assets/`; needs the dev server and `npx playwright install chromium` |
+| `npm run ai:guard-test` | Offline self-test (25 checks) of the Gemini input guardrails in `src/services/aiGuard.ts` |
+| `npm run boss:test` | Offline self-test (20 checks) of the Boss Fight rules in `src/services/bossFight.ts` |
+| `npm run daily:test` | Offline self-test of the Daily Run queue, daily themes and the calibration fix |
+| `npm run content:audit` | Validate all study content (`-- --write` regenerates `docs/content-review.md`; `-- --self-test` proves the audit catches defects) |
+| `npm run metrics [days]` | Anonymous D1/D7 retention and funnel from the `app_events` table |
+| `npm run db:generate` | Generate SQL migrations in `drizzle/` from `src/db/schema.ts` |
+| `npm run db:migrate` | Apply `drizzle/` migrations (production path; the image runs the bundled `node dist/migrate.cjs`) |
+| `npm run db:push` | Push the schema straight to PostgreSQL (local development only; never production) |
 | `npm run cap:sync` | Build the web app and sync it into the iOS project |
 | `npm run cap:assets` | Generate iOS icons and splash screens |
 
@@ -70,8 +108,8 @@ Use **`bun.lock` only**. Cloudflare Pages runs a frozen bun install, so after ch
 ## Deploy
 
 - **Web (Cloudflare Pages):** builds on every push and PR. It must pass before merging.
-- **Backend:** a `Dockerfile` (bun build, Node runtime, reads `PORT`) is provided for Cloud Run. It has not been built or deployed yet.
-- **iOS:** see Phase C of the roadmap. Needs an Apple Developer account, Sign in with Apple, account deletion and a privacy policy before App Store review.
+- **Backend:** a `Dockerfile` (bun build, Node runtime, reads `PORT`, healthcheck) and `.github/workflows/ci.yml` (lint, build, content audit, container build and smoke) are ready; the step-by-step Cloud Run + Cloud SQL runbook is [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md). Not deployed yet.
+- **iOS:** see Phase C of the roadmap. Account deletion, a privacy policy and terms exist; it still needs an Apple Developer account, Sign in with Apple and a Mac build before App Store review.
 
 ## Contributing
 

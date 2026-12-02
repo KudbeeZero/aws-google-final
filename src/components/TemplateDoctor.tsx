@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { track } from "../lib/analytics";
 import { AlertTriangle, CheckCircle2, ExternalLink, FlaskConical, KeyRound, Loader2, Lock, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { triggerHaptic } from "../utils/haptics";
@@ -144,6 +145,7 @@ export const TemplateDoctor: React.FC<TemplateDoctorProps> = ({ user, kind = "cl
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) throw new Error("Sign in to use the sandbox lab.");
+      track("lab_run", { kind: kind === "iam" ? "iam" : "cfn" });
       const res = await fetch(cfg.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

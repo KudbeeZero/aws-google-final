@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
+import { track } from "./analytics";
 import { 
   getAuth,
   connectAuthEmulator,
@@ -10,6 +11,9 @@ import {
   User,
   signInAnonymously,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
+  linkWithCredential,
+  EmailAuthProvider,
   signInWithEmailAndPassword,
   updateProfile
 } from "firebase/auth";
@@ -182,6 +186,7 @@ export const loginWithGoogle = async () => {
   
   try {
     const result = await signInWithPopup(auth, googleProvider);
+    track("sign_in_completed", { method: "google" });
     return result.user;
   } catch (error: any) {
     console.error("Firebase Auth sign in popup error details:", error);
@@ -272,7 +277,17 @@ export const loginWithAlgorandPera = async (walletAddress: string) => {
 // Email registration helper
 export const registerWithEmail = async (email: string, password: string) => {
   try {
-    const result = await createUserWithEmailAndPassword(auth, email, password);
+    // A guest (anonymous) session is upgraded in place so its uid, and the data synced under it, survive.
+    // linkWithCredential throws auth/email-already-in-use when the email already has an account; the
+    // caller shows "sign in instead" and the guest session stays untouched.
+    const guest = auth.currentUser;
+    const result = guest?.isAnonymous
+      ? await linkWithCredential(guest, EmailAuthProvider.credential(email, password))
+      : await createUserWithEmailAndPassword(auth, email, password);
+    // firestore.rules only accept writes from verified emails (or anonymous guests), so a new
+    // email account needs this link before its Firestore sync works. Postgres sync works meanwhile.
+    await sendEmailVerification(result.user).catch((err) => console.warn("Verification email not sent:", err?.code || err));
+    track("sign_in_completed", { method: "email_signup" });
     return result.user;
   } catch (error) {
     console.error("Firebase Email registration error:", error);
@@ -284,6 +299,7 @@ export const registerWithEmail = async (email: string, password: string) => {
 export const loginWithEmail = async (email: string, password: string) => {
   try {
     const result = await signInWithEmailAndPassword(auth, email, password);
+    track("sign_in_completed", { method: "email" });
     return result.user;
   } catch (error) {
     console.error("Firebase Email login error:", error);
@@ -299,18 +315,31 @@ export const loginWithDevAccount = async () => {
   }
   const password = "cloudmaster-local-dev";
   try {
-    return (await signInWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password)).user;
+    const signedIn = (await signInWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password)).user;
+    track("sign_in_completed", { method: "dev" });
+    return signedIn;
   } catch (error: any) {
     if (error?.code !== "auth/user-not-found" && error?.code !== "auth/invalid-credential") throw error;
     const created = await createUserWithEmailAndPassword(auth, DEV_ACCOUNT_EMAIL, password);
     await updateProfile(created.user, { displayName: "Local Test Learner" });
+    track("sign_in_completed", { method: "dev" });
     return created.user;
   }
+};
+
+// The app registers a function that saves the latest progress, so the last seconds of study are not lost on sign-out.
+let beforeSignOut: (() => Promise<void>) | null = null;
+export const setBeforeSignOut = (fn: (() => Promise<void>) | null) => {
+  beforeSignOut = fn;
 };
 
 // Sign out helper
 export const logoutUser = async () => {
   try {
+    if (beforeSignOut) {
+      // Best effort and bounded: a slow network must never trap the learner in a signed-in session.
+      await Promise.race([beforeSignOut().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    }
     await signOut(auth);
   } catch (error) {
     console.error("Firebase Signout error:", error);
@@ -332,7 +361,15 @@ export interface CloudProgress {
   vaultState?: any;
 }
 
+// The server refuses saves that would wipe existing history. A deliberate reset (Reset buttons) calls
+// allowProgressReset() so exactly the next save is allowed to shrink it.
+let nextSaveMayReset = false;
+export const allowProgressReset = () => {
+  nextSaveMayReset = true;
+};
+
 export const saveProgressToCloud = async (userId: string, progress: CloudProgress) => {
+  const allowReset = nextSaveMayReset;
   try {
     const token = await auth.currentUser?.getIdToken();
     if (!token) {
@@ -345,13 +382,55 @@ export const saveProgressToCloud = async (userId: string, progress: CloudProgres
         "Content-Type": "application/json",
         "Authorization": `Bearer ${token}`
       },
-      body: JSON.stringify(progress)
+      body: JSON.stringify(allowReset ? { ...progress, allowReset: true } : progress)
     });
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
+    if (allowReset) nextSaveMayReset = false;
   } catch (error) {
     console.error("Failed to save progress to cloud:", error);
+  }
+};
+
+// Per-account copy of the progress in this browser. Keyed by uid, so two accounts on one device never
+// see or merge each other's data. It is only a fallback when the cloud copy cannot be loaded.
+const userProgressCacheKey = (uid: string) => `aws_user_${uid}_progress_v1`;
+
+export const readUserProgressCache = (uid: string): CloudProgress | null => {
+  try {
+    const raw = localStorage.getItem(userProgressCacheKey(uid));
+    return raw ? (JSON.parse(raw) as CloudProgress) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeUserProgressCache = (uid: string, progress: CloudProgress): void => {
+  try {
+    localStorage.setItem(userProgressCacheKey(uid), JSON.stringify(progress));
+  } catch {
+    /* storage full or unavailable: the cloud copy is still the source of truth */
+  }
+};
+
+export type CloudProgressLoad ={ ok: true; data: CloudProgress | null } | { ok: false };
+
+/**
+ * Like getProgressFromCloud, but tells "this account has no saved progress yet" ({ ok: true, data: null })
+ * apart from "the server could not be reached" ({ ok: false }). Callers must never overwrite the cloud
+ * copy after a failed load, or a network blip would wipe the learner's real progress.
+ */
+export const loadProgressFromCloud = async (): Promise<CloudProgressLoad> => {
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return { ok: false };
+    const response = await fetch("/api/progress", { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) return { ok: false };
+    return { ok: true, data: (await response.json()) ?? null };
+  } catch (error) {
+    console.warn("Failed to load progress from cloud:", error);
+    return { ok: false };
   }
 };
 
@@ -1479,6 +1558,66 @@ export const getConfidenceConfigFromFirestore = async (
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+};
+
+/**
+ * Deletes the learner's synced progress documents in Firestore (flashcards, distractor and architecture
+ * progress, confidence snapshots and config, workforce memory, handoffs, blueprint, learning path, hone
+ * pathway). Used by "Reset All Progress"; without it these would re-hydrate into the app at next sign-in.
+ * Best effort: each delete is time-boxed and failures are swallowed by withTimeout.
+ */
+export const clearUserFirestoreProgress = async (userId: string, opts: { everything?: boolean } = {}): Promise<void> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  // `everything` is used by account deletion: it also removes profile, sessions and podcast data.
+  const subcollections = [
+    "flashcards", "distractorProgress", "architectureProgress", "confidenceSnapshots", "agentHandoffs",
+    ...(opts.everything ? ["profile", "interviewSessions", "socraticSessions", "podcastEpisodes"] : []),
+  ];
+  for (const name of subcollections) {
+    const snap = await withTimeout(getDocs(query(collection(db, "users", safeUid, name), limit(500))), 4000, null as any);
+    if (!snap || !snap.docs) continue;
+    await Promise.all(snap.docs.map((d: any) => withTimeout(deleteDoc(d.ref), 3000, null as any)));
+  }
+  const singles: Array<[string, string]> = [
+    ["workforceMemory", "state"],
+    ["honePathway", "state"],
+    ["blueprintProgress", "state"],
+    ["learningPath", "state"],
+    ["confidenceConfig", "state"],
+  ];
+  await Promise.all(singles.map(([c, d]) => withTimeout(deleteDoc(doc(db, "users", safeUid, c, d)), 3000, null as any)));
+};
+
+/**
+ * Permanently deletes the signed-in learner: Firestore documents (as the owner), then the server-side
+ * rows and the Firebase Auth user (`DELETE /api/account`), then signs out. Throws if the server step
+ * fails so the caller can tell the learner nothing was lost. App Store guideline 5.1.1(v).
+ */
+export const deleteAccountEverywhere = async (): Promise<void> => {
+  const user = auth.currentUser;
+  if (!user) throw new Error("You are not signed in.");
+  const safeUid = sanitizeSafeFirestoreId(user.uid);
+
+  // 1. Firestore (best effort: each delete has a timeout so a slow network cannot block the server step)
+  try {
+    await clearUserFirestoreProgress(user.uid, { everything: true });
+    await withTimeout(deleteDoc(doc(db, "leaderboard", safeUid)), 3000, null as any);
+    await withTimeout(deleteDoc(doc(db, "users", safeUid)), 3000, null as any);
+  } catch (err) {
+    console.warn("Firestore cleanup before account deletion was incomplete:", err);
+  }
+
+  // 2. Server rows, leaderboard copy and the Auth user. A fresh token avoids a stale-token failure.
+  const token = await user.getIdToken(true);
+  const res = await fetch("/api/account", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error || `Account deletion failed (HTTP ${res.status}).`);
+  }
+
+  // 3. Local session
+  await signOut(auth).catch(() => {});
 };
 
 export interface LeaderboardEntry {
