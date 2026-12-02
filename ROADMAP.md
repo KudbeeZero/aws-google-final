@@ -184,13 +184,13 @@ Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
 
 ## 🧭 Next Steps, in Order (updated 2026-12-02)
 
-Open draft PRs (never merged without approval): [#1](https://github.com/KudbeeZero/aws-google-final/pull/1) `feat/local-migration-ios-shell` into `main`, and [#2](https://github.com/KudbeeZero/aws-google-final/pull/2) `feat/swarm-hub-redesign` stacked on #1. `main` has not moved; both Cloudflare Pages checks pass.
+PRs [#1](https://github.com/KudbeeZero/aws-google-final/pull/1) (local migration, iOS shell, labs, Redis limits, Blob, Vector, Box) and [#2](https://github.com/KudbeeZero/aws-google-final/pull/2) (Swarm Hub redesign) were merged into `main` on 2026-12-02 with the user's approval. Work in progress lives on branch `chore/firebase-auth-and-rules` (Firebase auth/rules config, Firestore rules audit fixes, guest-to-email linking, progress persistence A23); it is pushed but has no PR yet. Agents never merge without explicit approval.
 
 | Order | Step | Roadmap items | Needs user? | Status |
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | **Security hardening (continue):** rate-limit bypass, leaderboard writes, Redis-backed limits and per-user quotas done; next prompt-injection handling and rotating the exposed keys | B3, A7 | Key rotation only | 🟡 In progress |
 | 2 | **Vector memory:** E1 to E3 done (dense index, 164-doc knowledge base, grounded tutor with [KB] citations). Next: E5 dedupe, E4 per-learner memory with E7 privacy | Phase E | None | 🟡 In progress |
-| 3 | **Prove it locally:** add `localhost` to Firebase Authorized Domains; sign-in test of Hub cloud sync; dedicated Postgres user; Inception and Grok fallback chain | A8, A9, D1 | Firebase console | ⏳ Pending |
+| 3 | **Prove it locally:** done: `localhost` authorized, Email/Password and Anonymous enabled, Google sign-in verified on localhost, Auth Emulator for tests, progress persistence (A23). Remaining: deploy the hardened `firestore.rules` (`npm run firebase:rules`, needs the user's go-ahead), signed-in browser test of Hub cloud sync, dedicated Postgres user, Inception and Grok fallback chain | A8, A9, D1 | Rules deploy approval | 🟡 Mostly done |
 | 4 | **Deploy backend:** GCP project with Cloud Run and Cloud SQL; move `.cache` data to the database or Cloud Storage; SSL and migrations; deploy `firestore.rules` | B4, B5, B6 | GCP project | ⏳ Pending |
 | 5 | **Apple blockers:** Developer Program enrollment and bundle ID; Sign in with Apple; account deletion; privacy policy; decide D12 (slot machine and loot crates vs a 17+ age rating); native features; icon, splash, screenshots | C2 to C7, D12 | Enrollment, D12 decision | ⏳ Pending |
 | 6 | **Ship:** cloud Mac build and signing, TestFlight, App Store submission | C8 | Apple account | ⏳ Pending |
