@@ -7,6 +7,7 @@
 export const PROGRESS_LOCAL_KEYS = [
   "aws_distractor_progress_v1",
   "cm_daily_run_v1",
+  "cm_boss_v1",
   "cm_first_win_v1",
   "aws_algorand_bounty_claims_v1",
   "aws_distractor_minted_pairs_v1",

@@ -34,6 +34,7 @@ import { GuestSavePrompt } from "./GuestSavePrompt";
 import { DailyRun } from "./DailyRun";
 import { FirstWinCard, readFirstWinSeen } from "./FirstWinCard";
 import { DailyRunBanner } from "./DailyRunBanner";
+const BossFight = React.lazy(() => import("./BossFight").then((m) => ({ default: m.BossFight })));
 import { trickQuestions } from "../data";
 import { DailySmartSprint } from "./DailySmartSprint";
 import { triggerHaptic } from "../utils/haptics";
@@ -99,6 +100,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   const [showCalibrationModal, setShowCalibrationModal] = useState(false);
   const [showSprintDrawer, setShowSprintDrawer] = useState(false);
   const [showDailyRun, setShowDailyRun] = useState(false);
+  const [showBoss, setShowBoss] = useState(false);
   // First 60 seconds: a brand-new learner answers one real question before anything asks for sign-up.
   const [firstWinActive, setFirstWinActive] = useState(false);
   const brandNew =
@@ -207,6 +209,28 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
           onAddStudyMinutes={onAddStudyMinutes}
           onClose={() => setShowDailyRun(false)}
         />
+      )}
+
+      <button
+        onClick={() => setShowBoss(true)}
+        className="w-full min-h-[56px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-3 flex items-center justify-between gap-3 text-left cm-press cursor-pointer"
+      >
+        <span>
+          <span className="block font-display font-extrabold text-slate-900 dark:text-white">Boss Fights</span>
+          <span className="block text-xs text-slate-500 dark:text-slate-400">One boss per exam domain. Correct answers are your only weapon.</span>
+        </span>
+        <span className="text-sm font-bold text-[#FF9900] shrink-0">Fight</span>
+      </button>
+      {showBoss && (
+        <React.Suspense fallback={null}>
+          <BossFight
+            trapQuestions={trickQuestions}
+            quizHistory={quizHistory}
+            onRecordQuizResult={onRecordQuizResult}
+            onAddStudyMinutes={onAddStudyMinutes}
+            onClose={() => setShowBoss(false)}
+          />
+        </React.Suspense>
       )}
 
       {/* 2. Pass Forecast Hero Card (Single Focal Visual Anchor) */}

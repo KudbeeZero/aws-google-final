@@ -91,6 +91,8 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
 | `npm run store:shots` | App Store screenshots (1290 x 2796, light and dark) into git-ignored `store-assets/`; needs the dev server and `npx playwright install chromium` |
 | `npm run ai:guard-test` | Offline self-test (25 checks) of the Gemini input guardrails in `src/services/aiGuard.ts` |
+| `npm run boss:test` | Offline self-test (20 checks) of the Boss Fight rules in `src/services/bossFight.ts` |
+| `npm run daily:test` | Offline self-test of the Daily Run queue, daily themes and the calibration fix |
 | `npm run content:audit` | Validate all study content (`-- --write` regenerates `docs/content-review.md`; `-- --self-test` proves the audit catches defects) |
 | `npm run metrics [days]` | Anonymous D1/D7 retention and funnel from the `app_events` table |
 | `npm run db:generate` | Generate SQL migrations in `drizzle/` from `src/db/schema.ts` |

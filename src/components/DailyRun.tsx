@@ -9,10 +9,16 @@ import {
   RunItem,
   buildRunQueue,
   comboMultiplier,
+  THEME_BONUS_MIN_CORRECT,
+  THEME_BONUS_XP,
+  isCalibrating,
+  readDailyRun,
   recordDailyRun,
   starsFor,
+  themeFor,
   xpForAnswer,
 } from "../services/dailyRun";
+import { FORECAST_MIN_EVIDENCE } from "../services/readinessService";
 import { addXP, calculateLevel, getGamificationProfile, getXPForNextLevel } from "../services/gamificationService";
 import { playCue } from "../utils/sfx";
 import { SoundToggle } from "./SoundToggle";
@@ -49,8 +55,15 @@ export const DailyRun: React.FC<DailyRunProps> = ({
   const [phase, setPhase] = useState<Phase>("intro");
   const [runKey, setRunKey] = useState(0);
   // The queue is built once per run from the state at the start, so answers do not reshuffle it mid-run.
+  const theme = useMemo(() => themeFor(), []);
+  const bonusAvailable = !readDailyRun().themeBonusPaid;
+  const [themeBonus, setThemeBonus] = useState(false);
   const queue = useMemo<RunItem[]>(
-    () => buildRunQueue(flashcards, studyHistory, quizHistory, trapQuestions, Date.now() + runKey),
+    () =>
+      buildRunQueue(flashcards, studyHistory, quizHistory, trapQuestions, Date.now() + runKey, RUN_SIZE, {
+        calibrating: isCalibrating(studyHistory, quizHistory),
+        theme,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [runKey]
   );
@@ -84,6 +97,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     setMaxCombo(0);
     setCorrectCount(0);
     setXpEarned(0);
+    setThemeBonus(false);
     setPickedKey(null);
     setRevealed(false);
     setCardGraded(null);
@@ -150,7 +164,14 @@ export const DailyRun: React.FC<DailyRunProps> = ({
   useEffect(() => {
     if (phase !== "done" || finishedRef.current) return;
     finishedRef.current = true;
-    const rec = recordDailyRun(correctCount, total);
+    const payBonus = !readDailyRun().themeBonusPaid && correctCount >= THEME_BONUS_MIN_CORRECT;
+    if (payBonus) {
+      const res = addXP(THEME_BONUS_XP, "Daily Theme");
+      setProfileXp(res.newXP);
+      setXpEarned((x) => x + THEME_BONUS_XP);
+      setThemeBonus(true);
+    }
+    const rec = recordDailyRun(correctCount, total, payBonus);
     track("daily_run_completed", { correct: correctCount, total, stars: starsFor(correctCount, total), maxCombo });
     setRuns(rec.runsToday);
     onAddStudyMinutes(Math.max(1, Math.round((Date.now() - startRef.current) / 60000)));
@@ -277,11 +298,17 @@ export const DailyRun: React.FC<DailyRunProps> = ({
                   <Zap className="w-10 h-10" />
                 </div>
                 <div className="space-y-2 max-w-md">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#FF9900]">Today: {theme.title}</div>
                   <h2 className="font-display text-3xl font-extrabold text-slate-900 dark:text-white">Daily Run</h2>
                   <p className="text-slate-600 dark:text-slate-300">
-                    {total} quick questions, about 5 minutes. Chain correct answers to build a combo and multiply your XP.
-                    Questions you missed before come first.
+                    {theme.blurb} {total} questions, about 5 minutes. Chain correct answers to build a combo and multiply your XP.
+                    {isCalibrating(studyHistory, quizHistory) ? " New questions come first until your pass forecast unlocks." : " Questions you missed before come first."}
                   </p>
+                  {bonusAvailable && (
+                    <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                      Score {THEME_BONUS_MIN_CORRECT}+ today for a +{THEME_BONUS_XP} XP bonus (once per day).
+                    </p>
+                  )}
                 </div>
                 <ul className="text-sm text-slate-500 dark:text-slate-400 space-y-1">
                   <li>3 in a row: ×1.5 · 5 in a row: ×2 · 8 in a row: ×3</li>
@@ -446,6 +473,16 @@ export const DailyRun: React.FC<DailyRunProps> = ({
                     </div>
                   ))}
                 </div>
+                {themeBonus && (
+                  <div className="cm-pop inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-bold">
+                    {theme.title} bonus: +{THEME_BONUS_XP} XP
+                  </div>
+                )}
+                {Object.keys(quizHistory).length + Object.values(studyHistory).filter(Boolean).length < FORECAST_MIN_EVIDENCE && (
+                  <p className="text-sm font-semibold text-sky-600 dark:text-sky-300">
+                    {Object.keys(quizHistory).length + Object.values(studyHistory).filter(Boolean).length} of {FORECAST_MIN_EVIDENCE} different answers toward your pass forecast. Repeats do not count.
+                  </p>
+                )}
                 {leveledTo && (
                   <div className="cm-pop inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF9900]/15 text-[#FF9900] font-bold">
                     <Sparkles className="w-4 h-4" /> Level up! You reached level {leveledTo}

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, Flame, Zap } from "lucide-react";
 import { getGamificationProfile, getXPForNextLevel, subscribeGamification } from "../services/gamificationService";
-import { readDailyRun } from "../services/dailyRun";
+import { readDailyRun, themeFor, tomorrowsTheme } from "../services/dailyRun";
 import { SPRING_SOFT } from "../lib/motion";
 import { triggerHaptic } from "../utils/haptics";
 
@@ -27,6 +27,8 @@ export const DailyRunBanner: React.FC<DailyRunBannerProps> = ({ streak, onStart,
   const bar = getXPForNextLevel(xp);
   const level = Math.floor(xp / 500) + 1;
   const done = record.runsToday > 0;
+  const theme = themeFor();
+  const tomorrow = tomorrowsTheme();
 
   return (
     <section
@@ -50,9 +52,11 @@ export const DailyRunBanner: React.FC<DailyRunBannerProps> = ({ streak, onStart,
             )}
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
-            {done ? "Beat your best run" : "Your Daily Run is ready"}
+            {done ? "Beat your best run" : `Today: ${theme.title}`}
           </h2>
-          <p className="text-sm text-slate-300">10 questions · about 5 minutes · build a combo for bonus XP.</p>
+          <p className="text-sm text-slate-300">
+            {theme.blurb} 10 questions · about 5 minutes. <span className="text-slate-400">Tomorrow: {tomorrow.title}.</span>
+          </p>
           <div className="max-w-sm">
             <div className="h-2 rounded-full bg-white/10 overflow-hidden">
               <motion.div
