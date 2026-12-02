@@ -527,7 +527,13 @@ export const FlashcardDeck: React.FC<FlashcardDeckProps> = ({
               <>
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span className="text-slate-600 dark:text-slate-300 font-mono tabular-nums">
-                  Projected {readinessReport.certTrack}: <strong className="text-slate-900 dark:text-white">{readinessReport.scaledScore}/1000</strong>
+                  {readinessReport.forecastReady ? (
+                    <>
+                      Projected {readinessReport.certTrack}: <strong className="text-slate-900 dark:text-white">{readinessReport.scaledScore}/1000</strong>
+                    </>
+                  ) : (
+                    <>Forecast: <strong className="text-slate-900 dark:text-white">calibrating</strong></>
+                  )}
                 </span>
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span className="text-slate-500 dark:text-slate-400">

@@ -14,6 +14,7 @@ import {
   ProgressHubWorkspace,
 } from "./components/HubWorkspaces";
 import { calculateComprehensiveReadiness, ExamConfidenceReport } from "./services/readinessService";
+import { clearLocalProgress } from "./services/progressReset";
 import {
   CUSTOM_FLASHCARDS_UPDATED_EVENT,
   FSRS_UPDATED_EVENT,
@@ -82,6 +83,7 @@ import {
   saveProgressToCloud,
   loadProgressFromCloud,
   allowProgressReset,
+  clearUserFirestoreProgress,
   readUserProgressCache,
   writeUserProgressCache,
   type CloudProgress,
@@ -1019,12 +1021,41 @@ export default function App() {
     setQuizHistory(quiz);
   };
 
-  const handleClearAllProgress = () => {
-    allowProgressReset();
-    setStudyHistory({});
-    setQuizHistory({});
-    setTodayStudyMinutes(0);
-    setTotalStudyMinutes(0);
+  // Full reset. Readiness reads many stores (vault, architecture studio, game stats, spaced repetition,
+  // AI workforce memory and their Firestore copies), so clearing only study/quiz history left a non-zero
+  // percentage behind. Clear everything, push the empty state to the cloud, then reload so every
+  // in-memory store starts clean.
+  const handleClearAllProgress = async () => {
+    if (user && !cloudWritesAllowedRef.current) {
+      window.alert("Your cloud copy cannot be reached right now, so a reset would only be partial and your progress would come back. Please try again once you are back online.");
+      return;
+    }
+    if (!window.confirm("Reset ALL progress on this account and this device? This clears flashcards, quizzes, study time, streaks, the Distractor Vault, Architecture Studio, game stats, review schedules, AI tutor memory and readiness history. It cannot be undone.")) {
+      return;
+    }
+    const uid = user?.uid ?? null;
+    try {
+      if (uid && cloudWritesAllowedRef.current) {
+        allowProgressReset();
+        await saveProgressToCloud(uid, {
+          totalStudyMinutes: 0,
+          todayStudyMinutes: 0,
+          dailyStudyGoal,
+          studyHistory: {},
+          quizHistory: {},
+          dailyMinutesLog: {},
+          honePathwayState: {},
+          trickSimulatorState: {},
+          vaultState: {},
+        });
+        await clearUserFirestoreProgress(uid);
+      }
+    } catch (err) {
+      console.warn("Cloud reset incomplete (local data is still cleared):", err);
+    } finally {
+      clearLocalProgress(uid);
+      window.location.reload();
+    }
   };
 
   // Switch to Smart Review / Flashcards for a specific domain
@@ -1183,10 +1214,16 @@ export default function App() {
                 }`}
               />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                {readinessScore}%{" "}
-                <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
-                  Ready
-                </span>
+                {readinessReport.forecastReady ? (
+                  <>
+                    {readinessScore}%{" "}
+                    <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                      Ready
+                    </span>
+                  </>
+                ) : (
+                  <span className="font-medium text-slate-500 dark:text-slate-400">Calibrating</span>
+                )}
               </span>
             </button>
 

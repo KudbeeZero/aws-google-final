@@ -70,7 +70,14 @@ export interface ExamConfidenceReport {
   lapsedFlashcardsCount: number;
   highPriorityRecommendations: string[];
   councilAudioBriefing: string;
+  /** Answered cards + quiz attempts + mastered traps + passed blueprints + verified drills. */
+  evidencePoints: number;
+  /** False while there is too little data for the scaled score and pass odds to mean anything. */
+  forecastReady: boolean;
 }
+
+/** Evidence points needed before the app shows a projected score and pass odds. */
+export const FORECAST_MIN_EVIDENCE = 15;
 
 export const DOMAIN_WEIGHTS: Record<string, number> = {
   "cloud-concepts": 0.24,
@@ -464,6 +471,26 @@ export const calculateComprehensiveReadiness = (
     visualArchCount > 0 ||
     bestScenarioStreak > 0;
 
+  // The per-area scores also carry baseline floors (default applied score, minimum pillar and skill
+  // values). With no evidence they would show invented numbers such as "weakest domain 34%", so zero them.
+  // (dimensions16 holds the same objects, so mutating here updates it too.)
+  if (!hasEvidence) {
+    for (const d of domainDetails) {
+      d.score = 0;
+      d.status = "critical_gap";
+      d.appliedScenariosScore = 0;
+    }
+    for (const dim of [...pillarDimensions, ...domainDimensions, ...skillDimensions]) {
+      dim.score = 0;
+      dim.status = "priority_gap";
+    }
+  }
+
+  const answeredCards = Object.values(studyHistory).filter(Boolean).length;
+  const verifiedDrills = (sharedMemory?.recentEvents || []).filter((e) => e.outcome === "correct" || e.outcome === "incorrect").length;
+  const evidencePoints = answeredCards + Object.keys(quizHistory).length + distractorMasteredCount + visualArchCount * 3 + verifiedDrills;
+  const forecastReady = evidencePoints >= FORECAST_MIN_EVIDENCE;
+
   const cmi16Score = hasEvidence ? cmi16Computed : 0;
   const readinessScore = hasEvidence
     ? Math.min(100, Math.max(0, Math.round(weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5)))
@@ -475,7 +502,8 @@ export const calculateComprehensiveReadiness = (
   // Calibrated sigmoid pass probability around official track passing threshold (700 CLF / 720 SAA)
   const deltaFromPass = scaledScore - passingThreshold;
   const rawProb = 1 / (1 + Math.exp(-deltaFromPass / 58));
-  const passProbability = Math.min(99, Math.max(5, Math.round(rawProb * 100)));
+  // No evidence means no forecast: the 5% floor would otherwise show "5% pass odds" for an empty account.
+  const passProbability = hasEvidence ? Math.min(99, Math.max(5, Math.round(rawProb * 100))) : 0;
 
   // Estimated days to safe buffer (+50 pts above threshold)
   const targetSafeScaled = passingThreshold + 55;
@@ -659,6 +687,8 @@ export const calculateComprehensiveReadiness = (
     lapsedFlashcardsCount: fsrsMetrics.lapsedCount,
     highPriorityRecommendations,
     councilAudioBriefing,
+    evidencePoints,
+    forecastReady,
   };
 };
 

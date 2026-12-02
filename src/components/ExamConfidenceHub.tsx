@@ -54,6 +54,7 @@ import {
 } from "recharts";
 import {
   ExamConfidenceReport,
+  FORECAST_MIN_EVIDENCE,
   ConfidenceCheckpointItem,
   simulateWhatIfConfidence,
   loadLocalConfidenceSnapshots,
@@ -750,13 +751,27 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
               </>
             )}
           </div>
-          <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-            {report.confidenceLabel} —{" "}
-            <span className="font-mono tabular-nums">{report.scaledScore}/1000</span> Projected
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
-            {report.confidenceDescription}
-          </p>
+          {report.forecastReady ? (
+            <>
+              <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+                {report.confidenceLabel} —{" "}
+                <span className="font-mono tabular-nums">{report.scaledScore}/1000</span> Projected
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+                {report.confidenceDescription}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+                Calibrating your forecast —{" "}
+                <span className="font-mono tabular-nums">{report.evidencePoints}/{FORECAST_MIN_EVIDENCE}</span> answers
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+                A projected score from a handful of answers would be a guess. Answer {Math.max(0, FORECAST_MIN_EVIDENCE - report.evidencePoints)} more flashcards or practice questions (or take the 60-second placement on the Today tab) and your scaled score, pass odds and 16-area breakdown switch on. Your progress is saved, so this carries across sessions.
+              </p>
+            </>
+          )}
         </div>
 
         {/* Controls */}

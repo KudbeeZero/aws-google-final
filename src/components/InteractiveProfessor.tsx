@@ -1327,7 +1327,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               className="hover:text-[#FF9900] transition-colors cursor-pointer tabular-nums"
               title="Open Exam Passing Confidence Hub"
             >
-              Score {readinessReport.scaledScore}/1000
+              {readinessReport.forecastReady ? `Score ${readinessReport.scaledScore}/1000` : "Forecast calibrating"}
             </button>
           )}
           {readinessReport && readinessReport.dueFlashcardsCount > 0 && onNavigateToTab && (

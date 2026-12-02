@@ -18,7 +18,7 @@ import {
   Target,
 } from "lucide-react";
 import { DomainData, Flashcard } from "../types";
-import { ExamConfidenceReport } from "../services/readinessService";
+import { ExamConfidenceReport, FORECAST_MIN_EVIDENCE } from "../services/readinessService";
 import { getFsrsSummaryMetrics } from "../services/fsrsService";
 import {
   DailyPathStep,
@@ -30,6 +30,7 @@ import { buildAdaptiveBlueprintPlaylist } from "../data/blueprintChapters";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
+import { GuestSavePrompt } from "./GuestSavePrompt";
 import { DailySmartSprint } from "./DailySmartSprint";
 import { triggerHaptic } from "../utils/haptics";
 import type { CertTrack } from "../types/workforce";
@@ -129,8 +130,13 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   const goalPct = Math.min(100, Math.round((todayStudyMinutes / Math.max(1, dailyStudyGoal)) * 100));
   const ringRadius = 34;
   const ringCircumference = 2 * Math.PI * ringRadius;
-  const forecastDashOffset =
-    ringCircumference - (readinessReport.readinessScore / 100) * ringCircumference;
+  // Until there is enough evidence the forecast is not shown: a score from a handful of answers misleads.
+  const forecastReady = readinessReport.forecastReady;
+  const answersToUnlock = Math.max(0, FORECAST_MIN_EVIDENCE - readinessReport.evidencePoints);
+  const ringFraction = forecastReady
+    ? readinessReport.readinessScore / 100
+    : Math.min(1, readinessReport.evidencePoints / FORECAST_MIN_EVIDENCE);
+  const forecastDashOffset = ringCircumference - ringFraction * ringCircumference;
 
   const statusToneClass =
     passForecast.statusTone === "ready"
@@ -153,12 +159,17 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
         />
       )}
 
+      {/* Guest nudge: back up progress by signing in (hidden once signed in or dismissed) */}
+      <GuestSavePrompt />
+
       {/* 2. Pass Forecast Hero Card (Single Focal Visual Anchor) */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              <span className={`font-bold ${statusToneClass}`}>{passForecast.statusText}</span>
+              <span className={`font-bold ${forecastReady ? statusToneClass : "text-sky-600 dark:text-sky-400"}`}>
+                {forecastReady ? passForecast.statusText : "● CALIBRATING"}
+              </span>
               <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span>{profile.certTrack} Pass Forecast</span>
               {passForecast.daysUntilExam !== null && (
@@ -171,7 +182,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 </>
               )}
               <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span>{passForecast.passProbability}% pass odds</span>
+              <span>{forecastReady ? `${passForecast.passProbability}% pass odds` : "forecast unlocks soon"}</span>
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
@@ -183,7 +194,9 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
             </h1>
 
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {passForecast.headline}. Your adaptive path adjusts automatically after every flashcard, blueprint lesson, and simulator check.
+              {forecastReady
+                ? `${passForecast.headline}. Your adaptive path adjusts automatically after every flashcard, blueprint lesson, and simulator check.`
+                : `Your pass forecast unlocks after ${answersToUnlock} more answered card${answersToUnlock === 1 ? "" : "s"} or question${answersToUnlock === 1 ? "" : "s"}, so the score you see reflects real evidence. The 60-second placement check gets you most of the way there.`}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -263,16 +276,16 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 />
               </svg>
               <span className="absolute text-base font-extrabold font-mono text-slate-900 dark:text-white tabular-nums">
-                {passForecast.scaledScore}
+                {forecastReady ? passForecast.scaledScore : `${readinessReport.evidencePoints}/${FORECAST_MIN_EVIDENCE}`}
               </span>
             </div>
 
             <div className="space-y-1">
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                Projected Score ({passForecast.passingThreshold} pass)
+                {forecastReady ? `Projected Score (${passForecast.passingThreshold} pass)` : "Pass forecast"}
               </div>
               <div className="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
-                {passForecast.passProbability}% Pass Confidence
+                {forecastReady ? `${passForecast.passProbability}% Pass Confidence` : "Calibrating…"}
               </div>
               <div className="text-xs font-semibold text-[#FF9900] inline-flex items-center gap-1">
                 <span>View 16-Area Report</span>
@@ -294,7 +307,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                   {dom.label}
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
-                  {dom.score}%
+                  {forecastReady ? `${dom.score}%` : "—"}
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
@@ -306,7 +319,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                       ? "bg-[#FF9900]"
                       : "bg-rose-500"
                   }`}
-                  style={{ width: `${Math.min(100, dom.score)}%` }}
+                  style={{ width: forecastReady ? `${Math.min(100, dom.score)}%` : "0%" }}
                 />
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">

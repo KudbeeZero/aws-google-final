@@ -1543,6 +1543,31 @@ export const getConfidenceConfigFromFirestore = async (
   }
 };
 
+/**
+ * Deletes the learner's synced progress documents in Firestore (flashcards, distractor and architecture
+ * progress, confidence snapshots and config, workforce memory, handoffs, blueprint, learning path, hone
+ * pathway). Used by "Reset All Progress"; without it these would re-hydrate into the app at next sign-in.
+ * Best effort: each delete is time-boxed and failures are swallowed by withTimeout.
+ */
+export const clearUserFirestoreProgress = async (userId: string): Promise<void> => {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) return;
+  const safeUid = sanitizeSafeFirestoreId(userId);
+  const subcollections = ["flashcards", "distractorProgress", "architectureProgress", "confidenceSnapshots", "agentHandoffs"];
+  for (const name of subcollections) {
+    const snap = await withTimeout(getDocs(query(collection(db, "users", safeUid, name), limit(500))), 4000, null as any);
+    if (!snap || !snap.docs) continue;
+    await Promise.all(snap.docs.map((d: any) => withTimeout(deleteDoc(d.ref), 3000, null as any)));
+  }
+  const singles: Array<[string, string]> = [
+    ["workforceMemory", "state"],
+    ["honePathway", "state"],
+    ["blueprintProgress", "state"],
+    ["learningPath", "state"],
+    ["confidenceConfig", "state"],
+  ];
+  await Promise.all(singles.map(([c, d]) => withTimeout(deleteDoc(doc(db, "users", safeUid, c, d)), 3000, null as any)));
+};
+
 export interface LeaderboardEntry {
   userId: string;
   displayName: string;
