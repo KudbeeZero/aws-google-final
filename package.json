@@ -19,6 +19,7 @@
     "box:snapshot": "node scripts/build-lab-snapshot.mjs",
     "kb:seed": "tsx scripts/seed-knowledge.ts",
     "metrics": "tsx scripts/metrics.ts",
+    "content:audit": "tsx scripts/content-audit.ts",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs"
