@@ -12,3 +12,4 @@ coverage/
 .kilo/
 .vscode/
 store-assets/
+tests/smoke/screenshots/
