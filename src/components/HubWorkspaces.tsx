@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, lazy, Suspense } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -54,11 +54,15 @@ import { ScenarioMatcher } from "./ScenarioMatcher";
 import { NewAgeSlotMachine } from "./NewAgeSlotMachine";
 import { TechnicalInterviewSimulator } from "./TechnicalInterviewSimulator";
 import { InteractiveProfessor } from "./InteractiveProfessor";
-import { AgentSwarmHub } from "./AgentSwarmHub";
 import { DashboardView } from "./DashboardView";
 import { ExamConfidenceHub } from "./ExamConfidenceHub";
 import { StorageHub } from "./StorageHub";
-import { AlgorandPortal } from "./AlgorandPortal";
+import { Skeleton } from "./Skeleton";
+
+// Heavy, rarely-first views load on demand (the Algorand SDK alone is several hundred KB).
+const AgentSwarmHub = lazy(() => import("./AgentSwarmHub").then((m) => ({ default: m.AgentSwarmHub })));
+const AlgorandPortal = lazy(() => import("./AlgorandPortal").then((m) => ({ default: m.AlgorandPortal })));
+const LazyFallback = () => <Skeleton className="h-72 w-full rounded-3xl" />;
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { triggerHaptic } from "../utils/haptics";
@@ -491,7 +495,9 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
       </div>
 
       {subTab === "swarm" ? (
-        <AgentSwarmHub user={user} aiModelMode={aiModelMode} />
+        <Suspense fallback={<LazyFallback />}>
+          <AgentSwarmHub user={user} aiModelMode={aiModelMode} />
+        </Suspense>
       ) : (
         <InteractiveProfessor
           user={user}
@@ -660,6 +666,7 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
           dailyStudyGoal={dailyStudyGoal}
           onUpdateDailyGoal={onUpdateDailyGoal}
           targetExamDate={learningProfile.targetExamDate}
+          loading={authLoading}
         />
       )}
 
@@ -702,12 +709,14 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
       )}
 
       {subTab === "algorand" && (
-        <AlgorandPortal
-          user={user}
-          onAlgorandLogin={onAlgorandLogin}
-          onAlgorandLogout={onAlgorandLogout}
-          currentStreak={streak}
-        />
+        <Suspense fallback={<LazyFallback />}>
+          <AlgorandPortal
+            user={user}
+            onAlgorandLogin={onAlgorandLogin}
+            onAlgorandLogout={onAlgorandLogout}
+            currentStreak={streak}
+          />
+        </Suspense>
       )}
 
       {subTab === "preferences" && (

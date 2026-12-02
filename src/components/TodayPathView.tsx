@@ -68,6 +68,8 @@ interface TodayPathViewProps {
   onRecordPlacementAnswer?: (domainId: string, questionId: string, correct: boolean) => void;
   quizHistory: Record<string, boolean>;
   onRecordQuizResult: (questionId: string, isCorrect: boolean) => void;
+  /** True until saved progress has loaded; the forecast area shows placeholders instead of "Calibrating". */
+  progressLoading?: boolean;
 }
 
 export const TodayPathView: React.FC<TodayPathViewProps> = ({
@@ -91,6 +93,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   onRecordPlacementAnswer,
   quizHistory,
   onRecordQuizResult,
+  progressLoading = false,
 }) => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false);
   const [showSprintDrawer, setShowSprintDrawer] = useState(false);
@@ -191,7 +194,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
           <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               <span className={`font-bold ${forecastReady ? statusToneClass : "text-sky-600 dark:text-sky-400"}`}>
-                {forecastReady ? passForecast.statusText : "● CALIBRATING"}
+                {progressLoading ? "● LOADING YOUR PROGRESS" : forecastReady ? passForecast.statusText : "● CALIBRATING"}
               </span>
               <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span>{profile.certTrack} Pass Forecast</span>
@@ -205,7 +208,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 </>
               )}
               <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span>{forecastReady ? `${passForecast.passProbability}% pass odds` : "forecast unlocks soon"}</span>
+              <span>{progressLoading ? "—" : forecastReady ? `${passForecast.passProbability}% pass odds` : "forecast unlocks soon"}</span>
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
@@ -217,7 +220,9 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
             </h1>
 
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {forecastReady
+              {progressLoading
+                ? "Loading your saved progress so the forecast reflects everything you have done."
+                : forecastReady
                 ? `${passForecast.headline}. Your adaptive path adjusts automatically after every flashcard, blueprint lesson, and simulator check.`
                 : `Your pass forecast unlocks after ${answersToUnlock} more answered card${answersToUnlock === 1 ? "" : "s"} or question${answersToUnlock === 1 ? "" : "s"}, so the score you see reflects real evidence. The 60-second placement check gets you most of the way there.`}
             </p>
@@ -299,7 +304,13 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 />
               </svg>
               <span className="absolute text-base font-extrabold font-mono text-slate-900 dark:text-white tabular-nums">
-                {forecastReady ? passForecast.scaledScore : `${readinessReport.evidencePoints}/${FORECAST_MIN_EVIDENCE}`}
+                {progressLoading ? (
+                  <span className="cm-skeleton inline-block h-5 w-10" aria-label="Loading" />
+                ) : forecastReady ? (
+                  passForecast.scaledScore
+                ) : (
+                  `${readinessReport.evidencePoints}/${FORECAST_MIN_EVIDENCE}`
+                )}
               </span>
             </div>
 
@@ -308,7 +319,13 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
                 {forecastReady ? `Projected Score (${passForecast.passingThreshold} pass)` : "Pass forecast"}
               </div>
               <div className="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
-                {forecastReady ? `${passForecast.passProbability}% Pass Confidence` : "Calibrating…"}
+                {progressLoading ? (
+                  <span className="cm-skeleton inline-block h-5 w-40" aria-label="Loading" />
+                ) : forecastReady ? (
+                  `${passForecast.passProbability}% Pass Confidence`
+                ) : (
+                  "Calibrating…"
+                )}
               </div>
               <div className="text-xs font-semibold text-[#FF9900] inline-flex items-center gap-1">
                 <span>View 16-Area Report</span>

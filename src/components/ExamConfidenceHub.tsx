@@ -96,6 +96,8 @@ export interface ExamConfidenceHubProps {
   dailyStudyGoal?: number;
   onUpdateDailyGoal?: (mins: number) => void;
   targetExamDate?: string;
+  /** True while the learner's saved progress is still loading: show placeholders, not "0 of 15". */
+  loading?: boolean;
 }
 
 const TARGET_BUFFER_OPTIONS = [
@@ -152,6 +154,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
   dailyStudyGoal = 20,
   onUpdateDailyGoal,
   targetExamDate,
+  loading = false,
 }) => {
   const [activeTab, setActiveTab] = useState<"overview" | "pillars" | "matrix16" | "roadmap">(
     "overview"
@@ -751,7 +754,13 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
               </>
             )}
           </div>
-          {report.forecastReady ? (
+          {loading ? (
+            <div className="space-y-3 max-w-md" aria-busy="true" aria-label="Loading your progress">
+              <div className="cm-skeleton h-7 w-72 max-w-full" />
+              <div className="cm-skeleton h-2 w-full" />
+              <div className="cm-skeleton h-4 w-full" />
+            </div>
+          ) : report.forecastReady ? (
             <>
               <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance">
                 {report.confidenceLabel} —{" "}
@@ -916,7 +925,15 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
       >
         {/* Locked state: the gauge, pass odds, cohort rank and what-if simulator are all derived from the
             same few answers, so none of them is shown until there is enough evidence. */}
-        {activeTab === "overview" && !report.forecastReady && (
+        {activeTab === "overview" && loading && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-4" aria-busy="true" aria-label="Loading your progress">
+            <div className="cm-skeleton h-6 w-64 max-w-full mx-auto" />
+            <div className="cm-skeleton h-4 w-96 max-w-full mx-auto" />
+            <div className="cm-skeleton h-12 w-56 mx-auto rounded-2xl" />
+          </div>
+        )}
+
+        {activeTab === "overview" && !loading && !report.forecastReady && (
           <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-6 sm:p-8 text-center space-y-4">
             <div className="mx-auto w-12 h-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center">
               <Target className="w-6 h-6 text-[#FF9900]" />
@@ -947,7 +964,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
         )}
 
         {/* TAB 1: OVERVIEW + SVG SCORE GAUGE + WHAT-IF PASS SIMULATOR + TRAJECTORY */}
-        {activeTab === "overview" && report.forecastReady && (
+        {activeTab === "overview" && !loading && report.forecastReady && (
           <div className="space-y-6">
             {/* Row 1: Calibrated SVG Pass Gauge + 4 KPI Metrics */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">

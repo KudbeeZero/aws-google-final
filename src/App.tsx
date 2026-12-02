@@ -3,16 +3,36 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { domainsData, initialFlashcards, trickQuestions, distractorVault } from "./data";
 import { Flashcard } from "./types";
 import { TodayPathView } from "./components/TodayPathView";
-import {
-  LearnHubWorkspace,
-  PracticeHubWorkspace,
-  TutorHubWorkspace,
-  ProgressHubWorkspace,
-} from "./components/HubWorkspaces";
+import { Skeleton } from "./components/Skeleton";
+
+// Code splitting (G10): only Today is in the first bundle. Everything else loads on demand,
+// and is preloaded when the browser is idle so switching tabs still feels instant.
+const loadHubs = () => import("./components/HubWorkspaces");
+const LearnHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.LearnHubWorkspace })));
+const PracticeHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.PracticeHubWorkspace })));
+const TutorHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.TutorHubWorkspace })));
+const ProgressHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.ProgressHubWorkspace })));
+const ExamPassingConfidenceModal = lazy(() =>
+  import("./components/ExamPassingConfidenceModal").then((m) => ({ default: m.ExamPassingConfidenceModal }))
+);
+const AIAudioTourStudio = lazy(() => import("./components/AIAudioTourStudio").then((m) => ({ default: m.AIAudioTourStudio })));
+const FloatingSpotlightTour = lazy(() =>
+  import("./components/FloatingSpotlightTour").then((m) => ({ default: m.FloatingSpotlightTour }))
+);
+const MobileAgentBubbles = lazy(() => import("./components/MobileAgentBubbles").then((m) => ({ default: m.MobileAgentBubbles })));
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+
+const TabSkeleton = () => (
+  <div className="space-y-4 py-2" aria-busy="true" aria-label="Loading">
+    <Skeleton className="h-28 w-full rounded-3xl" />
+    <Skeleton className="h-64 w-full rounded-3xl" />
+    <Skeleton className="h-40 w-full rounded-3xl" />
+  </div>
+);
 import { calculateComprehensiveReadiness, ExamConfidenceReport } from "./services/readinessService";
 import { clearLocalProgress } from "./services/progressReset";
 import {
@@ -40,15 +60,10 @@ import {
 } from "./services/learningPathService";
 import { addXP } from "./services/gamificationService";
 import { FsrsRating, ProfessorDrillIntent } from "./types/studyLoop";
-import { ExamPassingConfidenceModal } from "./components/ExamPassingConfidenceModal";
 import { GlobalAudioPlayer } from "./components/GlobalAudioPlayer";
-import { AIAudioTourStudio } from "./components/AIAudioTourStudio";
-import { FloatingSpotlightTour } from "./components/FloatingSpotlightTour";
-import { MobileAgentBubbles } from "./components/MobileAgentBubbles";
 import { useAudioLesson } from "./contexts/AudioLessonContext";
 import { useAgentWorkforce } from "./contexts/AgentWorkforceContext";
 import { OfflineIndicator } from "./components/OfflineIndicator";
-import { CommandPalette } from "./components/CommandPalette";
 import { triggerHaptic, getHapticsEnabled, setHapticsEnabled } from "./utils/haptics";
 import { SoundToggle } from "./components/SoundToggle";
 import { getOfflineHtmlString } from "./utils/offlineTemplate";
@@ -114,6 +129,16 @@ export default function App() {
   const [showExamConfidenceModal, setShowExamConfidenceModal] = useState<boolean>(false);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => getHapticsEnabled());
+
+  // Warm the tab bundles once the first screen is interactive.
+  useEffect(() => {
+    const warm = () => {
+      loadHubs().catch(() => {});
+    };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(warm, { timeout: 4000 });
+    else window.setTimeout(warm, 2500);
+  }, []);
   const [quickStartStep, setQuickStartStep] = useState<number>(1);
   const [customFlashcards, setCustomFlashcards] = useState<Flashcard[]>(() => loadCustomFlashcards());
   const [fsrsRevision, setFsrsRevision] = useState<number>(0);
@@ -1089,6 +1114,9 @@ export default function App() {
   const knownCards = Object.values(studyHistory).filter((v) => v === "known").length;
   const correctQuizzes = Object.values(quizHistory).filter((v) => v === true).length;
 
+  // True until the learner's saved progress has loaded: readiness would otherwise flash 0% / "calibrating".
+  const progressLoading = authLoading || redirectLoading;
+
   const readinessReport: ExamConfidenceReport = React.useMemo(
     () =>
       calculateComprehensiveReadiness(
@@ -1249,10 +1277,16 @@ export default function App() {
                 }`}
               />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                {readinessScore}%{" "}
-                <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
-                  Ready
-                </span>
+                {progressLoading ? (
+                  <span className="cm-skeleton inline-block h-3 w-14 align-middle" aria-label="Loading readiness" />
+                ) : (
+                  <>
+                    {readinessScore}%{" "}
+                    <span className="hidden sm:inline font-medium text-slate-500 dark:text-slate-400">
+                      Ready
+                    </span>
+                  </>
+                )}
               </span>
             </button>
 
@@ -1507,9 +1541,11 @@ export default function App() {
               onRecordPlacementAnswer={handleRecordPlacementAnswer}
               quizHistory={quizHistory}
               onRecordQuizResult={handleRecordQuizResult}
+              progressLoading={progressLoading}
             />
           )}
 
+          <Suspense fallback={<TabSkeleton />}>
           {primaryTab === "learn" && (
             <LearnHubWorkspace
               subTab={learnSubTab}
@@ -1640,6 +1676,7 @@ export default function App() {
               onOpenDeployGuide={() => setShowDeployGuide(true)}
             />
           )}
+          </Suspense>
         </div>
       </main>
 
@@ -1920,10 +1957,12 @@ export default function App() {
         </div>
       )}
 
+      <Suspense fallback={null}>
       {/* Official Exam Passing Confidence Modal */}
       <ExamPassingConfidenceModal
         report={readinessReport}
         isOpen={showExamConfidenceModal}
+        loading={progressLoading}
         onClose={() => setShowExamConfidenceModal(false)}
         onNavigateToTab={handleTabChange}
         onLaunchProfessorDrill={launchProfessorDrill}
@@ -1964,6 +2003,8 @@ export default function App() {
         onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
         onLaunchProfessorDrill={launchProfessorDrill}
       />
+
+      </Suspense>
 
       {/* Offline Study Mode Indicator */}
       <OfflineIndicator />
