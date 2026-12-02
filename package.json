@@ -27,10 +27,11 @@
     "boss:test": "tsx scripts/boss-test.ts",
     "daily:test": "tsx scripts/daily-run-test.ts",
     "cards:test": "tsx scripts/custom-cards-test.ts",
+    "test": "vitest run",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs",
-    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run content:audit && npm run build"
+    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run test && npm run content:audit && npm run build"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",
@@ -67,7 +68,6 @@
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",
-    "playwright": "^1.65.2",
     "@capacitor/cli": "^9.0.0",
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-socket": "^0.3.1",
@@ -78,10 +78,12 @@
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "eslint": "^10.16.0",
+    "playwright": "^1.65.2",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.3",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
   }
 }
