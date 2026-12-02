@@ -492,8 +492,11 @@ export const calculateComprehensiveReadiness = (
   const forecastReady = evidencePoints >= FORECAST_MIN_EVIDENCE;
 
   const cmi16Score = hasEvidence ? cmi16Computed : 0;
+  // Shrink the headline toward 0 until there is enough evidence: the sub-scores carry baseline floors, so one
+  // answer would otherwise read ~21% "ready". It reaches its full value at FORECAST_MIN_EVIDENCE answers.
+  const evidenceWeight = Math.min(1, evidencePoints / FORECAST_MIN_EVIDENCE);
   const readinessScore = hasEvidence
-    ? Math.min(100, Math.max(0, Math.round(weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5)))
+    ? Math.min(100, Math.max(0, Math.round((weightedDomainSum * 0.6 + cmi16Score * 0.4 + toolBonus * 0.5) * evidenceWeight)))
     : 0;
 
   // Scaled Score (100 - 1000)

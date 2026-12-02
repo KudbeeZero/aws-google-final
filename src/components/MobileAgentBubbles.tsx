@@ -1,3 +1,4 @@
+import { useFocusMode } from "../lib/focusMode";
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -55,6 +56,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
   const [lastCouncilQuery, setLastCouncilQuery] = useState("");
   const [lastAnswer, setLastAnswer] = useState<string | null>(null);
 
+  const focusMode = useFocusMode();
   const isMuted = memory.bubblePreferences.muted;
   const isSnoozed = Boolean(memory.bubblePreferences.snoozeUntil && Date.now() < memory.bubblePreferences.snoozeUntil);
   const activeHandoffCount = memory.handoffs.filter((h) => !h.resolved).length;
@@ -99,7 +101,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
     <>
       {/* Smart Contextual Virtual Pop-Up Bubble (Thumb-Zone Floating Card, Non-Intrusive) */}
       <AnimatePresence>
-        {activeBubble && !isMeshSheetOpen && !tourState.spotlightVisible && (
+        {activeBubble && !focusMode && !isMeshSheetOpen && !tourState.spotlightVisible && (
           <motion.div
             initial={{ opacity: 0, y: 18, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

@@ -18,6 +18,7 @@ import { playCue } from "../utils/sfx";
 import { SoundToggle } from "./SoundToggle";
 import { SPRING_REWARD, SPRING_SNAPPY, SPRING_SOFT } from "../lib/motion";
 import { GoalConfettiBurst } from "./GoalConfettiBurst";
+import { enterFocusMode } from "../lib/focusMode";
 
 interface DailyRunProps {
   flashcards: Flashcard[];
@@ -43,6 +44,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
   onClose,
 }) => {
   const reduce = useReducedMotion();
+  useEffect(() => enterFocusMode(), []);
   const [phase, setPhase] = useState<Phase>("intro");
   const [runKey, setRunKey] = useState(0);
   // The queue is built once per run from the state at the start, so answers do not reshuffle it mid-run.

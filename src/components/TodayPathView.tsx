@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -32,6 +32,7 @@ import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
 import { GuestSavePrompt } from "./GuestSavePrompt";
 import { DailyRun } from "./DailyRun";
+import { FirstWinCard, readFirstWinSeen } from "./FirstWinCard";
 import { DailyRunBanner } from "./DailyRunBanner";
 import { trickQuestions } from "../data";
 import { DailySmartSprint } from "./DailySmartSprint";
@@ -98,6 +99,17 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   const [showCalibrationModal, setShowCalibrationModal] = useState(false);
   const [showSprintDrawer, setShowSprintDrawer] = useState(false);
   const [showDailyRun, setShowDailyRun] = useState(false);
+  // First 60 seconds: a brand-new learner answers one real question before anything asks for sign-up.
+  const [firstWinActive, setFirstWinActive] = useState(false);
+  const brandNew =
+    !progressLoading &&
+    readinessReport.evidencePoints === 0 &&
+    !profile.placementCompleted &&
+    !profile.dismissedOnboarding &&
+    !readFirstWinSeen();
+  useEffect(() => {
+    if (brandNew) setFirstWinActive(true);
+  }, [brandNew]);
   const { memory: workforceMemory } = useAgentWorkforce();
   const { playQueue } = useAudioLesson();
 
@@ -158,8 +170,17 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 1. Non-blocking 60-Second Skill Placement Onboarding */}
-      {((!profile.placementCompleted && !profile.dismissedOnboarding) || showCalibrationModal) && (
+      {firstWinActive && (
+        <FirstWinCard
+          questions={trickQuestions}
+          onAnswer={onRecordQuizResult}
+          onStartRun={() => setShowDailyRun(true)}
+          onFinish={() => setFirstWinActive(false)}
+        />
+      )}
+
+      {/* 1. Non-blocking 60-Second Skill Placement Onboarding (after the first win) */}
+      {!firstWinActive && ((!profile.placementCompleted && !profile.dismissedOnboarding) || showCalibrationModal) && (
         <PlacementOnboardingCard
           profile={profile}
           forceOpen={showCalibrationModal}
@@ -171,7 +192,7 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
       )}
 
       {/* Guest nudge: back up progress by signing in (hidden once signed in or dismissed) */}
-      <GuestSavePrompt />
+      {!firstWinActive && <GuestSavePrompt />}
 
       {/* Daily Run: the one-tap core loop */}
       <DailyRunBanner streak={streak} runOpen={showDailyRun} onStart={() => setShowDailyRun(true)} />
