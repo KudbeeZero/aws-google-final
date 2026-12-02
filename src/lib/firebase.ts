@@ -1504,11 +1504,15 @@ export const syncStreakToLeaderboard = async (
 
   // 1. Sync to backend Express API
   try {
-    await fetch("/api/leaderboard", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    // The server only accepts a verified signed-in user writing their own entry.
+    const idToken = auth.currentUser && auth.currentUser.uid === userId ? await auth.currentUser.getIdToken().catch(() => null) : null;
+    if (idToken) {
+      await fetch("/api/leaderboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify(payload)
+      });
+    }
   } catch (apiErr) {
     console.warn("Express leaderboard sync failed (non-fatal):", apiErr);
   }
