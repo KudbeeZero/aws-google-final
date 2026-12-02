@@ -582,3 +582,26 @@ export const replenishLifelines = (
     : metrics.streakShieldCount;
 };
 
+
+/**
+ * Completes a swarm bounty once. The caller must have a linked wallet (enforced in the UI);
+ * returns ok:false when the bounty is unknown or already completed, so it can not be farmed.
+ */
+export const completeSwarmBounty = (
+  bountyId: string
+): { ok: boolean; bounty?: SwarmBounty; crate?: LootCrate; rewards?: LootItem[] } => {
+  const profile = getGamificationProfile();
+  const bounty = profile.swarmBounties.find((b) => b.id === bountyId);
+  if (!bounty || bounty.isCompleted) return { ok: false };
+  bounty.isCompleted = true;
+  bounty.completedAt = new Date().toISOString();
+  saveGamificationProfile(profile);
+  addXP(bounty.xpReward, `${bounty.agentName} Bounty Completed`);
+  const crate = awardLootCrate(
+    bounty.crateRarity,
+    `${bounty.agentName}'s ${bounty.title}`,
+    `Earned by solving ${bounty.agentName}'s Swarm Bounty.`
+  );
+  const opened = openLootCrate(crate.id);
+  return { ok: true, bounty, crate, rewards: opened.rewards };
+};

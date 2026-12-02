@@ -20,6 +20,7 @@ You are working on **CloudMaster**, a study app for the **AWS Certified Cloud Pr
 *   **`main`** contains everything merged so far (PRs #1 and #2). **Open work:** branch `chore/firebase-auth-and-rules` (Firebase config, Firestore rules audit fixes, guest-to-email account linking, progress persistence). It is pushed with no PR yet.
 *   **Done and verified:** local run, rate limits and daily quotas on Upstash Redis, leaderboard auth, Sandbox Labs on Upstash Box (S3 lab, IAM linter, Template Doctor), TTS/podcast audio cache on Upstash Blob, Vector knowledge base grounding the tutor (`npm run kb:seed`), Firebase sign-in on localhost (Google, email, anonymous) plus the Auth Emulator, progress that survives sessions and cloud outages.
 *   **Product direction:** after the roadmap steps above, the quality bar is "App Store App of the Week": a premium arcade-like feel. The plan is **Phase G in [ROADMAP.md](ROADMAP.md)** (G1 design system and motion, G2 Daily Run core loop, G3 sound and haptics, then bosses, leagues, iOS depth, store nomination). Build G items one per PR, desktop-first, verified in light and dark at 1440 px and iPhone 15.
+*   **Phase G progress:** G2 Daily Run v1 shipped, G1 started (tokens, motion, skeleton). Next: G3 sound and haptics, then adopt the tokens in existing screens.
 *   **Not done / not verified:** `firestore.rules` fixes are **not deployed** and untested in the Firestore emulator (needs Java); iOS app never built in Xcode; Docker image never built; dark mode and real-device checks; prompt-injection hardening; exposed keys not yet rotated; Apple Developer account not enrolled; D12 (slot machine and loot crates vs a 17+ age rating) undecided.
 
 ### Your first five minutes
@@ -186,6 +187,9 @@ The active items on our roadmap are:
 
 *   **Task 46: Honest Forecast, Full Reset, Guest Onboarding, Desktop Dark Mode, Phase G Plan (Completed)**
     *   **Focus:** the scaled score and pass odds stay hidden ("Calibrating") until 15 evidence points (`FORECAST_MIN_EVIDENCE`); Reset All Progress clears every readiness store locally and in Firestore (`progressReset.ts`); `GuestSavePrompt` on Today; the Hub Pass Gauge tab is locked while calibrating; sun/moon dark-mode button and `Ctrl/Cmd+Shift+D`. Added Phase G (pro arcade polish) to the roadmap.
+
+*   **Task 47: Daily Run, Design Tokens, Wallet-Linked Swarm Bounties (Completed)**
+    *   **Focus:** `DailyRun.tsx` + `services/dailyRun.ts` (pure logic) + `DailyRunBanner.tsx` on Today; tokens/motion in `index.css` and `src/lib/motion.ts`. Swarm Agent Bounties now live in `AlgorandBounties.tsx` (Web3 Credentials tab), wallet-gated, with off-chain claim receipts in `aws_algorand_bounty_claims_v1`; `completeSwarmBounty` in `gamificationService.ts` marks a bounty done once. Keys `cm_daily_run_v1` and the claims key are in `progressReset.ts`.
 
 *   **Task 44: Rate Limits, Quotas, Blob, and Upstash Box Template Doctor (Completed, draft PR)**
     *   **Focus:** Rate limits and daily per-user quotas now count in Upstash Redis (`src/services/rateStore.ts`, fail-open to memory). Added the Upstash Blob client (`src/lib/blob.ts`, bucket `cloudmaster-assets`). Integrated Upstash Box: `src/services/boxLab.ts` plus `POST /api/labs/template-doctor` and the Learn tab "Template Doctor" (`TemplateDoctor.tsx`) run `cfn-lint` on a learner's CloudFormation template inside a throwaway, network-isolated Box restored from a snapshot.

@@ -1502,6 +1502,8 @@ export default function App() {
               onOpenConfidenceHub={() => setShowExamConfidenceModal(true)}
               onLaunchProfessorDrill={launchProfessorDrill}
               onRecordPlacementAnswer={handleRecordPlacementAnswer}
+              quizHistory={quizHistory}
+              onRecordQuizResult={handleRecordQuizResult}
             />
           )}
 

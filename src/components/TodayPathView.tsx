@@ -31,6 +31,9 @@ import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
 import { GuestSavePrompt } from "./GuestSavePrompt";
+import { DailyRun } from "./DailyRun";
+import { DailyRunBanner } from "./DailyRunBanner";
+import { trickQuestions } from "../data";
 import { DailySmartSprint } from "./DailySmartSprint";
 import { triggerHaptic } from "../utils/haptics";
 import type { CertTrack } from "../types/workforce";
@@ -63,6 +66,8 @@ interface TodayPathViewProps {
   onOpenConfidenceHub: () => void;
   onLaunchProfessorDrill: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
   onRecordPlacementAnswer?: (domainId: string, questionId: string, correct: boolean) => void;
+  quizHistory: Record<string, boolean>;
+  onRecordQuizResult: (questionId: string, isCorrect: boolean) => void;
 }
 
 export const TodayPathView: React.FC<TodayPathViewProps> = ({
@@ -84,9 +89,12 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   onOpenConfidenceHub,
   onLaunchProfessorDrill,
   onRecordPlacementAnswer,
+  quizHistory,
+  onRecordQuizResult,
 }) => {
   const [showCalibrationModal, setShowCalibrationModal] = useState(false);
   const [showSprintDrawer, setShowSprintDrawer] = useState(false);
+  const [showDailyRun, setShowDailyRun] = useState(false);
   const { memory: workforceMemory } = useAgentWorkforce();
   const { playQueue } = useAudioLesson();
 
@@ -161,6 +169,21 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
 
       {/* Guest nudge: back up progress by signing in (hidden once signed in or dismissed) */}
       <GuestSavePrompt />
+
+      {/* Daily Run: the one-tap core loop */}
+      <DailyRunBanner streak={streak} runOpen={showDailyRun} onStart={() => setShowDailyRun(true)} />
+      {showDailyRun && (
+        <DailyRun
+          flashcards={flashcards}
+          trapQuestions={trickQuestions}
+          studyHistory={studyHistory}
+          quizHistory={quizHistory}
+          onMarkCard={onMarkCard}
+          onRecordQuizResult={onRecordQuizResult}
+          onAddStudyMinutes={onAddStudyMinutes}
+          onClose={() => setShowDailyRun(false)}
+        />
+      )}
 
       {/* 2. Pass Forecast Hero Card (Single Focal Visual Anchor) */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-6">

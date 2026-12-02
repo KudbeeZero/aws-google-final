@@ -426,8 +426,6 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
   // Copilot Studio Workflow Canvas States
   const [hubViewMode, setHubViewMode] = useState<"knowledge" | "copilot-workflows" | "gap-filler" | "analytics" | "loot-bounties">("knowledge");
   const [gamification, setGamification] = useState(getGamificationProfile());
-  const [activeBountyRunningId, setActiveBountyRunningId] = useState<string | null>(null);
-  const [bountyFeedback, setBountyFeedback] = useState<{ [bountyId: string]: string }>({});
   const [openedCrateModal, setOpenedCrateModal] = useState<{ crate: LootCrate; rewards: LootItem[] } | null>(null);
 
   // Subscribe to gamification profile updates
@@ -2210,146 +2208,15 @@ export const AgentSwarmHub: React.FC<AgentSwarmHubProps> = ({ user, aiModelMode 
             </div>
           )}
 
-          {/* AGENT BOUNTIES LIST */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-amber-500" />
-                  Active Swarm Agent Bounties
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Deploy agents to evaluate your knowledge against production AWS requirements and unlock mystery rewards.
-                </p>
-              </div>
-              <span className="text-xs font-mono text-slate-400">
-                {gamification.swarmBounties.filter(b => b.isCompleted).length} / {gamification.swarmBounties.length} Completed
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {gamification.swarmBounties.map((bounty) => {
-                const isRunning = activeBountyRunningId === bounty.id;
-                const rarityStyle = RARITY_COLORS[bounty.crateRarity] || RARITY_COLORS.common;
-                const feedback = bountyFeedback[bounty.id];
-
-                return (
-                  <div
-                    key={bounty.id}
-                    className={`p-5 rounded-xl border transition-all ${
-                      bounty.isCompleted
-                        ? "bg-slate-900/60 border-emerald-500/40 text-slate-300"
-                        : "bg-slate-900 border-slate-800 hover:border-slate-700 text-white"
-                    } space-y-4 flex flex-col justify-between`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-2xl">{bounty.agentEmoji}</span>
-                          <div>
-                            <div className="text-[10px] font-mono text-slate-400 uppercase">{bounty.agentName} Bounty</div>
-                            <h4 className="font-black text-sm text-white leading-tight">{bounty.title}</h4>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col items-end gap-1">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                            +{bounty.xpReward} XP
-                          </span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${rarityStyle.text} bg-black/40 border ${rarityStyle.border}`}>
-                            {bounty.crateRarity} Crate
-                          </span>
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-slate-400 leading-relaxed bg-slate-950 p-3 rounded border border-slate-800">
-                        {bounty.task}
-                      </p>
-
-                      {feedback && (
-                        <div className="bg-emerald-950/40 border border-emerald-500/40 p-3 rounded text-xs text-emerald-300 font-mono space-y-1">
-                          <div className="font-bold flex items-center gap-1 text-emerald-400">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {bounty.agentName} Evaluation:
-                          </div>
-                          <div>{feedback}</div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-800">
-                      {bounty.isCompleted ? (
-                        <div className="flex items-center justify-between text-xs text-emerald-400 font-mono py-1">
-                          <span className="flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Bounty Solved & XP Banked
-                          </span>
-                          <span className="text-[11px] text-slate-500">Ready in Vault</span>
-                        </div>
-                      ) : (
-                        <button
-                          disabled={isRunning}
-                          onClick={async () => {
-                            setActiveBountyRunningId(bounty.id);
-                            // Call Gemini API or simulation
-                            try {
-                              const res = await fetch("/api/gemini/agent-insight", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  agentId: bounty.agentId,
-                                  topic: bounty.title,
-                                  context: bounty.task
-                                })
-                              });
-                              let expertAdvice = "";
-                              if (res.ok) {
-                                const data = await res.json();
-                                expertAdvice = data.insight || "Architecture verified compliant with AWS Well-Architected Framework.";
-                              } else {
-                                expertAdvice = `Verified: ${bounty.agentName} confirms full compliance with AWS Cloud Practitioner best practices.`;
-                              }
-                              setBountyFeedback(prev => ({ ...prev, [bounty.id]: expertAdvice }));
-                            } catch {
-                              setBountyFeedback(prev => ({
-                                ...prev,
-                                [bounty.id]: `Autonomous Audit Complete: 100% adherence to ${bounty.title}.`
-                              }));
-                            } finally {
-                              // Award XP and Loot Crate
-                              addXP(bounty.xpReward, `${bounty.agentName} Bounty Completed`);
-                              const newCrate = awardLootCrate(
-                                bounty.crateRarity,
-                                `${bounty.agentName}'s ${bounty.title}`,
-                                `Earned by solving ${bounty.agentName}'s Swarm Bounty.`
-                              );
-                              setActiveBountyRunningId(null);
-                              addActivity(bounty.agentName, "Bounty Completed", `Awarded +${bounty.xpReward} XP & ${bounty.crateRarity} Loot Crate!`);
-                              
-                              // Trigger crate modal
-                              const result = openLootCrate(newCrate.id);
-                              setOpenedCrateModal({ crate: newCrate, rewards: result.rewards });
-                            }
-                          }}
-                          className="w-full py-2.5 bg-gradient-to-r from-purple-600 to-[#FF9900] hover:from-purple-500 hover:to-amber-500 text-slate-950 font-black text-xs rounded-sm shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all min-h-[44px]"
-                        >
-                          {isRunning ? (
-                            <>
-                              <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                              Running {bounty.agentName} Evaluation...
-                            </>
-                          ) : (
-                            <>
-                              <Play className="w-4 h-4 fill-slate-950" />
-                              Accept & Run Autonomous Agent Bounty
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+          {/* Agent bounties now live in the Algorand wallet area (Learn > Web3 Credentials > Swarm Agent Bounties) */}
+          <div className="rounded-xl border border-yellow-500/40 bg-yellow-500/5 p-5 flex items-start gap-3">
+            <Trophy className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div className="text-sm text-slate-700 dark:text-slate-200">
+              <div className="font-bold">Swarm Agent Bounties moved to your Algorand wallet</div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Open Learn, then Web3 Credentials, then Swarm Agent Bounties. Link a wallet there to accept bounties and keep claim
+                receipts. Crates you already earned stay in the vault below.
+              </p>
             </div>
           </div>
 

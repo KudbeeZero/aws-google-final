@@ -291,3 +291,110 @@ a:active,
     font-size: max(16px, 1em);
   }
 }
+
+/* ------------------------------------------------------------------
+   G1 Design system: tokens, motion, skeletons (Phase G)
+   Tokens are CSS variables so light and dark share one definition.
+   ------------------------------------------------------------------ */
+:root {
+  --cm-accent: #FF9900;
+  --cm-accent-ink: #0f172a;
+  --cm-success: #10B981;
+  --cm-danger: #F43F5E;
+  --cm-info: #38BDF8;
+  --cm-surface: #ffffff;
+  --cm-surface-2: #f8fafc;
+  --cm-border: rgb(226 232 240 / 0.8);
+  --cm-text: #0f172a;
+  --cm-text-muted: #64748b;
+  --cm-radius-card: 1.5rem;
+  --cm-radius-control: 1rem;
+  --cm-elev-1: 0 1px 2px rgb(15 23 42 / 0.06);
+  --cm-elev-2: 0 8px 24px -8px rgb(15 23 42 / 0.18);
+  --cm-elev-3: 0 24px 60px -16px rgb(15 23 42 / 0.35);
+  --cm-glow-accent: 0 0 0 1px rgb(255 153 0 / 0.5), 0 8px 28px -6px rgb(255 153 0 / 0.45);
+  /* Motion: ease-out-expo for enter, a springy overshoot for rewards */
+  --cm-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --cm-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --cm-dur-fast: 120ms;
+  --cm-dur-base: 220ms;
+  --cm-dur-slow: 420ms;
+}
+
+.dark {
+  --cm-surface: #0f172a;
+  --cm-surface-2: #020617;
+  --cm-border: rgb(30 41 59 / 1);
+  --cm-text: #f1f5f9;
+  --cm-text-muted: #94a3b8;
+  --cm-elev-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --cm-elev-2: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  --cm-elev-3: 0 24px 60px -16px rgb(0 0 0 / 0.75);
+}
+
+@theme inline {
+  --color-cm-accent: var(--cm-accent);
+  --color-cm-success: var(--cm-success);
+  --color-cm-danger: var(--cm-danger);
+  --color-cm-surface: var(--cm-surface);
+  --color-cm-surface-2: var(--cm-surface-2);
+  --color-cm-text: var(--cm-text);
+  --color-cm-muted: var(--cm-text-muted);
+}
+
+.cm-card {
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-radius-card);
+  box-shadow: var(--cm-elev-1);
+}
+
+.cm-elev-2 { box-shadow: var(--cm-elev-2); }
+.cm-elev-3 { box-shadow: var(--cm-elev-3); }
+.cm-glow { box-shadow: var(--cm-glow-accent); }
+
+/* Pressable: a springy tactile press for primary controls (transform only, GPU friendly) */
+.cm-press {
+  transition: transform var(--cm-dur-fast) var(--cm-ease-out), box-shadow var(--cm-dur-base) var(--cm-ease-out);
+}
+.cm-press:hover { transform: translateY(-1px); }
+.cm-press:active { transform: scale(0.96); }
+
+/* Skeleton loaders replace spinners for content that is about to appear */
+@keyframes cmShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.cm-skeleton {
+  border-radius: 0.75rem;
+  background: linear-gradient(90deg, rgb(148 163 184 / 0.14) 25%, rgb(148 163 184 / 0.28) 37%, rgb(148 163 184 / 0.14) 63%);
+  background-size: 200% 100%;
+  animation: cmShimmer 1.4s linear infinite;
+}
+
+/* Reward animations (Daily Run) */
+@keyframes cmPop {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes cmShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+@keyframes cmFlame {
+  0%, 100% { transform: scale(1) rotate(-2deg); }
+  50% { transform: scale(1.12) rotate(2deg); }
+}
+.cm-pop { animation: cmPop var(--cm-dur-slow) var(--cm-ease-spring) both; }
+.cm-shake { animation: cmShake 0.38s var(--cm-ease-out) both; }
+.cm-flame { animation: cmFlame 0.9s ease-in-out infinite; transform-origin: 50% 80%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-skeleton { animation: none; }
+  .cm-press:hover, .cm-press:active { transform: none; }
+  .cm-flame, .cm-pop, .cm-shake { animation: none; }
+}

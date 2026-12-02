@@ -6,6 +6,8 @@
 /** Exact localStorage keys that hold learning evidence or derived progress. */
 export const PROGRESS_LOCAL_KEYS = [
   "aws_distractor_progress_v1",
+  "cm_daily_run_v1",
+  "aws_algorand_bounty_claims_v1",
   "aws_distractor_minted_pairs_v1",
   "aws_arch_sandbox_progress_v1",
   "aws_match_best_streak",
