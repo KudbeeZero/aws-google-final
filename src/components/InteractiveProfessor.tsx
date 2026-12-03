@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import Markdown from "react-markdown";
+import { ProfessorReply } from "./ProfessorReply";
+import { enterFocusMode } from "../lib/focusMode";
+import { extractAnswer, quizFrom, readProfessorAnswer } from "../lib/professorAnswer";
 const ProfessorSandbox = React.lazy(() => import("./ProfessorSandbox"));
 const ProfessorMissions = React.lazy(() => import("./ProfessorMissions"));
 import {
@@ -45,6 +47,7 @@ import {
   RefreshCw,
   WifiOff,
   AlertTriangle,
+  MoreHorizontal,
 } from "lucide-react";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
@@ -188,7 +191,8 @@ const MODE_SYSTEM_INSTRUCTIONS: Record<TeachingMode, string> = {
 Rules:
 1. Begin with a memorable real-world analogy, then connect it cleanly to AWS architectural trade-offs (Security, Cost, Reliability).
 2. Highlight one specific CLF-C02 exam keyword trap to avoid.
-3. End with an active concept check formatted strictly as:
+3. Use these markdown headings: "### Analogy", "### Trade-off", "### Exam trap", "### Concept check".
+4. End with the concept check question, then each option on its own line, formatted strictly as:
 A) Option A
 B) Option B
 C) Option C
@@ -315,6 +319,9 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     return localStorage.getItem("aws_professor_autospeak") === "true";
   });
   const [showAudioStudio, setShowAudioStudio] = useState(false);
+  const [showChatMenu, setShowChatMenu] = useState(false);
+  // The floating agent button and pop-ups sat on top of the message box.
+  useEffect(() => enterFocusMode(), []);
   const [showStarterDrawer, setShowStarterDrawer] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -691,21 +698,9 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     if (pane) pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
   }, [messages.length, isLoading]);
 
-  const parseProfessorMessage = (text: string) => {
-    const answerMatch = text.match(/\[Answer:\s*([A-D])\]/i);
-    const answer = answerMatch ? answerMatch[1].toUpperCase() : undefined;
-    const cleanedText = text.replace(/\[Answer:\s*([A-D])\]/gi, "").trim();
-
-    const lines = cleanedText.split("\n");
-    const options: { key: string; text: string }[] = [];
-    lines.forEach((line) => {
-      const match = line.match(/^\s*(?:-\s*)?([A-D])\s*[\s\-\).:\]]+(.+)$/i);
-      if (match) {
-        options.push({ key: match[1].toUpperCase(), text: match[2].trim() });
-      }
-    });
-
-    return { cleanedText, answer, options };
+  const parseProfessorMessage = (raw: string) => {
+    const { text: cleanedText, answer } = extractAnswer(raw);
+    return { cleanedText, answer, options: quizFrom(cleanedText, answer) };
   };
 
   const handleResetChat = async () => {
@@ -945,7 +940,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
         timestamp: new Date().toISOString(),
         mode: effectiveMode,
         isStreaming: false,
-        hasQuiz: parsed.options.length > 0 && !!parsed.answer,
+        hasQuiz: parsed.options.length > 0,
         ...(parsed.options.length > 0 ? { quizOptions: parsed.options } : {}),
         ...(parsed.answer ? { quizAnswer: parsed.answer } : {}),
       };
@@ -1088,16 +1083,18 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   };
 
   const isZeroState = messages.length <= 1;
+  // Once a conversation starts, phones keep these bars inside the chat menu so the reply has the screen.
+  const chatToolsHidden = isZeroState || showChatMenu ? "flex" : "hidden sm:flex";
   const lastModelMsg = [...messages].reverse().find((m) => m.role === "model" && !m.isStreaming);
   const showFollowUpChips = !isLoading && !isZeroState && !!lastModelMsg;
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-165px)] min-h-[540px] max-h-[880px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden relative">
+    <div className="flex flex-col h-[calc(100dvh-145px)] min-h-[420px] sm:h-[calc(100dvh-165px)] sm:min-h-[540px] max-h-[880px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden relative">
       {/* TOP BAR */}
       <header className="bg-slate-950 px-3.5 sm:px-5 py-3 border-b border-slate-800 shrink-0 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
           {/* Brand Identity */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex flex-1 items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-[#FF9900] flex items-center justify-center shrink-0 shadow-sm">
               <GraduationCap className="w-5 h-5 text-slate-950" />
             </div>
@@ -1150,12 +1147,26 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setShowChatMenu((v) => !v)}
+            aria-expanded={showChatMenu}
+            aria-label="Chat options"
+            className="sm:hidden min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center bg-slate-900 text-slate-200 border border-slate-800 shrink-0 cursor-pointer"
+          >
+            {showChatMenu ? <X className="w-4 h-4" /> : <MoreHorizontal className="w-4 h-4" />}
+          </button>
+
           {/* Right Controls */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            role="group"
+            aria-label="Chat controls"
+            className={`${showChatMenu ? "grid" : "hidden"} order-last w-full grid-cols-2 gap-1.5 sm:order-none sm:w-auto sm:flex sm:items-center sm:shrink-0`}
+          >
             <button
               type="button"
               onClick={toggleAutoSpeak}
-              className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+              className={`min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
                 autoSpeak
                   ? "bg-[#FF9900] text-slate-950 border-[#FF9900]"
                   : "bg-slate-900 text-slate-300 border-slate-800 hover:text-white"
@@ -1163,13 +1174,16 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               title="Automatically narrate Professor responses"
             >
               <Headphones className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{autoSpeak ? "Auto-Speak On" : "Auto-Speak"}</span>
+              <span>{autoSpeak ? "Auto-Speak On" : "Auto-Speak"}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setShowAudioStudio((v) => !v)}
-              className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer border ${
+              onClick={() => {
+                setShowAudioStudio((v) => !v);
+                setShowChatMenu(false);
+              }}
+              className={`min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer border ${
                 showAudioStudio
                   ? "bg-slate-800 text-[#FF9900] border-amber-500/40"
                   : "bg-slate-900 text-slate-300 border-slate-800 hover:text-white"
@@ -1177,22 +1191,23 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               title="Voice & Speed Settings"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Voice</span>
+              <span className="sm:hidden md:inline">Voice settings</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportChat}
-              className="min-h-[36px] p-2 rounded-lg bg-slate-900 text-slate-300 hover:text-white border border-slate-800 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 bg-slate-900 text-slate-300 hover:text-white border border-slate-800 cursor-pointer"
               title="Export study notes"
             >
               <Download className="w-3.5 h-3.5" />
+              <span className="sm:sr-only">Save notes</span>
             </button>
 
             <button
               type="button"
               onClick={handleResetChat}
-              className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer border transition-colors ${
+              className={`min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 confirmReset
                   ? "bg-rose-600 text-white border-rose-500"
                   : "bg-slate-900 text-slate-300 border-slate-800 hover:text-white"
@@ -1200,13 +1215,13 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               title={confirmReset ? "Tap again to clear chat" : "New session"}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              {confirmReset && <span>Confirm</span>}
+              <span className={confirmReset ? "" : "sm:sr-only"}>{confirmReset ? "Tap again to clear" : "New chat"}</span>
             </button>
           </div>
         </div>
 
-        {/* Segmented Horizontal Mode Picker */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {/* Mode picker: five equal columns on phones, one row from sm up */}
+        <nav aria-label="Teaching style" className="grid grid-cols-5 gap-1 sm:flex sm:items-center sm:gap-1.5">
           {(Object.keys(MODE_META) as TeachingMode[]).map((modeKey) => {
             const meta = MODE_META[modeKey];
             const active = activeMode === modeKey;
@@ -1215,7 +1230,9 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                 key={modeKey}
                 type="button"
                 onClick={() => setActiveMode(modeKey)}
-                className={`shrink-0 min-h-[34px] px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                aria-pressed={active}
+                title={meta.description}
+                className={`min-h-[44px] sm:min-h-[34px] px-0.5 sm:px-3 py-1 rounded-lg text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer ${
                   active
                     ? "bg-[#FF9900] text-slate-950 shadow-xs"
                     : "bg-slate-900 text-slate-400 hover:text-white border border-slate-800/80"
@@ -1227,7 +1244,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               </button>
             );
           })}
-        </div>
+        </nav>
       </header>
 
       {/* COLLAPSIBLE VOICE STUDIO DRAWER (Accessible on Mobile & Desktop) */}
@@ -1286,7 +1303,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
 
       {/* PROFESSOR CLOUD SANDBOX: the tutor runs a real lab for the learner (server-side, isolated) */}
       {sandboxAvailable && !showSandbox && !showMissions && (
-        <div className="border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-1.5 shrink-0 flex flex-wrap gap-2">
+        <div className={`${chatToolsHidden} border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-1.5 shrink-0 flex-wrap gap-2`}>
           <button
             type="button"
             onClick={() => setShowSandbox(true)}
@@ -1325,7 +1342,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
 
       {/* CROSS-AWARE AGENT WORKFORCE CONTEXT: shared memory the tutor is using right now */}
       {crossAware.hasSignal && (
-        <div className="bg-amber-50/70 dark:bg-amber-500/5 border-b border-amber-200/70 dark:border-amber-500/20 px-3.5 sm:px-5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs shrink-0">
+        <div className={`${chatToolsHidden} bg-amber-50/70 dark:bg-amber-500/5 border-b border-amber-200/70 dark:border-amber-500/20 px-3.5 sm:px-5 py-2 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs shrink-0`}>
           <span className="font-semibold text-amber-800 dark:text-amber-400 whitespace-nowrap">Cross-aware tutor</span>
           {crossAware.weakConcepts.slice(0, 2).map((c) => (
             <button
@@ -1353,7 +1370,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
       )}
 
       {/* COMPACT ADAPTIVE TELEMETRY + CMI-16 CLOUD READINESS CONTEXT BAR */}
-      <div className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+      <div className={`${chatToolsHidden} bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-2 flex-wrap items-center justify-between gap-2 text-[11px] shrink-0`}>
         <button
           type="button"
           onClick={() =>
@@ -1376,7 +1393,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
           <ArrowUpRight className="w-3 h-3 text-slate-400 shrink-0" />
         </button>
 
-        <div className="flex items-center gap-2.5 shrink-0 font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
           {readinessReport && (
             <button
               type="button"
@@ -1574,19 +1591,23 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
 
       {/* CONVERSATION STREAM */}
       <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 space-y-5 bg-slate-50/70 dark:bg-slate-950 touch-scroll">
-        {messages.map((msg) => (
+        {messages.map((msg) => {
+          // Read from the saved text, so older chats get the same layout and buttons.
+          const quizOptions = msg.role === "model" && !msg.isStreaming ? quizFrom(msg.text, msg.quizAnswer) : [];
+          const reply = msg.role === "model" ? readProfessorAnswer(msg.text, quizOptions.length > 0) : null;
+          return (
           <div
             key={msg.id}
             className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[92%] sm:max-w-[82%] flex gap-2.5 ${
-                msg.role === "user" ? "flex-row-reverse" : "flex-row"
+              className={`sm:max-w-[82%] flex gap-2.5 min-w-0 ${
+                msg.role === "user" ? "flex-row-reverse max-w-[88%]" : "flex-row w-full"
               }`}
             >
-              {/* Compact Avatar */}
+              {/* Compact Avatar (hidden on phones, where the text needs the width) */}
               <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                className={`hidden sm:flex w-7 h-7 rounded-lg items-center justify-center shrink-0 mt-0.5 ${
                   msg.role === "user"
                     ? "bg-slate-900 dark:bg-slate-800 text-white"
                     : "bg-[#FF9900]/15 text-[#FF9900] border border-[#FF9900]/30"
@@ -1601,10 +1622,10 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
 
               <div className="space-y-2.5 min-w-0 flex-1">
                 <div
-                  className={`px-4 py-3 rounded-2xl text-[13px] leading-relaxed overflow-x-auto ${
+                  className={`px-3.5 sm:px-4 py-3 rounded-2xl text-sm sm:text-[13px] leading-relaxed break-words ${
                     msg.role === "user"
                       ? "bg-slate-900 dark:bg-slate-800 text-white rounded-tr-xs"
-                      : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-xs shadow-2xs prose prose-sm prose-slate dark:prose-invert max-w-none"
+                      : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-xs shadow-2xs"
                   }`}
                 >
                   {msg.role === "user" ? (
@@ -1615,23 +1636,18 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                       <span>Professor Cloud is thinking...</span>
                     </div>
                   ) : (
-                    <div className="markdown-body">
-                      <Markdown>{msg.text}</Markdown>
-                      {msg.isStreaming && (
-                        <span className="inline-block w-1.5 h-3.5 ml-1 bg-[#FF9900] animate-pulse align-middle rounded-xs" />
-                      )}
-                    </div>
+                    <ProfessorReply answer={reply!} streaming={msg.isStreaming} />
                   )}
                 </div>
 
                 {/* Audio + Copy Action Bar */}
                 {msg.role === "model" && !msg.isStreaming && msg.text && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handlePlaySpeech(msg.id, msg.text)}
                       disabled={loadingMessageId === msg.id}
-                      className={`text-[11px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                      className={`min-h-[40px] sm:min-h-0 text-[11px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer border transition-colors ${
                         playingMessageId === msg.id
                           ? "bg-[#FF9900] text-slate-950 border-[#FF9900]"
                           : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-[#FF9900]/50"
@@ -1650,7 +1666,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCopyMessage(msg.id, msg.text)}
-                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                      className="min-h-[40px] sm:min-h-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
                     >
                       {copiedMsgId === msg.id ? (
                         <>
@@ -1668,7 +1684,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                     <button
                       type="button"
                       onClick={() => handleMintFlashcardFromMessage(msg.id, msg.text)}
-                      className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1 cursor-pointer transition-colors ${
+                      className={`min-h-[40px] sm:min-h-0 text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1 cursor-pointer transition-colors ${
                         mintedMsgIds[msg.id]
                           ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
                           : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-[#FF9900]/60"
@@ -1691,7 +1707,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                 )}
 
                 {/* INTERACTIVE CHECKPOINT QUIZ */}
-                {msg.role === "model" && !msg.isStreaming && msg.hasQuiz && msg.quizOptions && msg.quizOptions.length > 0 && (
+                {quizOptions.length > 0 && (
                   <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl space-y-3.5 shadow-xs">
                     <div className="flex items-center justify-between gap-3 text-xs font-bold uppercase tracking-wider">
                       <span className="flex items-center gap-2 text-amber-700 dark:text-[#FF9900]">
@@ -1706,7 +1722,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 gap-2">
-                      {msg.quizOptions.map((opt, optIdx) => {
+                      {quizOptions.map((opt, optIdx) => {
                         const isSelected = msg.userSelectedAnswer === opt.key;
                         const isAnswerCorrect = opt.key === msg.quizAnswer;
                         const showResult = !!msg.userSelectedAnswer;
@@ -1787,7 +1803,8 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
 
         {/* ZERO-STATE STUDY STARTERS & SWARM GALLERY */}
         {(isZeroState || showStarterDrawer) && (
@@ -1893,13 +1910,13 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
       {/* SMART COMPOSER + FOLLOW-UP BAR */}
       <div className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-3 space-y-2.5 shrink-0">
         {showFollowUpChips && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div role="group" aria-label="Follow-up ideas" className="grid grid-cols-4 gap-1.5 sm:flex sm:items-center">
             <button
               type="button"
               onClick={() => setShowStarterDrawer((v) => !v)}
-              className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 justify-center leading-tight px-1 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1 cursor-pointer"
             >
-              <Sparkles className="w-3 h-3 text-[#FF9900]" />
+              <Sparkles className="hidden sm:block w-3 h-3 text-[#FF9900]" />
               <span>Topics</span>
               {showStarterDrawer ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
             </button>
@@ -1913,7 +1930,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                 key={chip.label}
                 type="button"
                 onClick={() => handleSendMessage(chip.prompt)}
-                className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-[#FF9900] transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 leading-tight px-1 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-[#FF9900] transition-colors cursor-pointer"
               >
                 {chip.label}
               </button>
@@ -1955,7 +1972,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
                 ? "Listening... speak your AWS question"
                 : `Ask Professor Cloud (${MODE_META[activeMode].shortLabel})...`
             }
-            className="flex-1 min-h-[44px] px-3.5 py-2 border border-slate-200 dark:border-slate-700 text-sm sm:text-xs rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF9900] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:opacity-60 font-medium"
+            className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 border border-slate-200 dark:border-slate-700 text-sm sm:text-xs rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF9900] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:opacity-60 font-medium"
           />
 
           {isLoading ? (
