@@ -1206,7 +1206,7 @@ export default function App() {
               alt="CloudMaster"
               className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-xs shrink-0 object-cover"
             />
-            <span className="font-display font-bold tracking-tight text-sm sm:text-base text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+            <span className="hidden min-[360px]:inline font-display font-bold tracking-tight text-sm sm:text-base text-slate-900 dark:text-white whitespace-nowrap shrink-0">
               CloudMaster
             </span>
           </button>

@@ -338,6 +338,8 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
   const [showTranscript, setShowTranscript] = useState<boolean>(true);
   const [manualScrollPaused, setManualScrollPaused] = useState<boolean>(false);
   const [showQuestsDrawer, setShowQuestsDrawer] = useState<boolean>(false);
+  // Phones only: the playlist and quests start folded so the chapter menu is near the top.
+  const [showExtras, setShowExtras] = useState<boolean>(false);
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
   const activeSegRef = useRef<HTMLButtonElement | null>(null);
   const programmaticScrollRef = useRef<boolean>(false);
@@ -790,33 +792,33 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       )}
 
       {/* Top Studio Header Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
               <Building2 className="w-3.5 h-3.5" />
               <span>Featured Audio + Visual Lesson</span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
               <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                 12m 45s Curriculum · 10 Synced Chapters
               </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               AWS CLF-C02 Blueprint: The Digital Skyscraper
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+            <p className="hidden sm:block text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
               Master Cloud Foundations, Serverless Compute, S3 Lifecycle, VPC Private Endpoints, and Governance through interactive SVG blueprints synced in real time with studio audio narration.
             </p>
           </div>
 
           {/* Primary Audio Actions */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               onClick={() => {
                 triggerHaptic("medium");
                 playQueue(chapterAudioItems, 0);
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FF9900] hover:bg-amber-600 text-slate-950 text-xs font-extrabold flex items-center gap-2 transition-all shadow-sm cursor-pointer whitespace-nowrap"
+              className="col-span-2 justify-center min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FF9900] hover:bg-amber-600 text-slate-950 text-xs font-extrabold flex items-center gap-2 transition-all shadow-sm cursor-pointer whitespace-nowrap"
             >
               <Headphones className="w-4 h-4" />
               <span>Play All 10 Chapters</span>
@@ -825,7 +827,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
             <button
               onClick={handlePlayWeakDomainBriefing}
               disabled={briefingLoading}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 border border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+              className="justify-center min-h-[44px] px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 border border-slate-700 transition-colors cursor-pointer leading-tight sm:whitespace-nowrap"
             >
               {briefingLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin text-[#FF9900]" />
@@ -845,7 +847,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                 precacheLessons(chapterAudioItems, "AWS CLF-C02 Blueprint (10 Ch)");
               }}
               disabled={precacheProgress?.active}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-2 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+              className="justify-center min-h-[44px] px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-2 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer leading-tight sm:whitespace-nowrap"
             >
               <DownloadCloud className="w-4 h-4 text-sky-500" />
               <span>
@@ -858,7 +860,24 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
         </div>
 
         {/* Adaptive Weak-Spot Playlist & Daily Blueprint Quests Strip */}
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            setShowExtras((v) => !v);
+          }}
+          aria-expanded={showExtras}
+          aria-controls="blueprint-extras"
+          className="sm:hidden w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Target className="w-4 h-4 text-[#FF9900] shrink-0" /> Playlist and quests
+          </span>
+          <span className="text-amber-600 dark:text-amber-400">
+            {showExtras ? "Hide" : eligibleQuestsCount > 0 ? `${eligibleQuestsCount} ready to claim` : "Show"}
+          </span>
+        </button>
+        <div id="blueprint-extras" className={`${showExtras ? "grid" : "hidden"} sm:grid pt-4 border-t border-slate-100 dark:border-slate-800 grid-cols-1 xl:grid-cols-12 gap-4 items-stretch`}>
           {/* Adaptive Playlist */}
           <div className="xl:col-span-7 p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1127,7 +1146,7 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
       </div>
 
       {/* 10-Chapter Navigation Stepper Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <nav aria-label="Blueprint chapters" className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
         {BLUEPRINT_CHAPTERS.map((ch, idx) => {
           const IconComp = getChapterIcon(idx);
           const isActive = idx === activeIndex;
@@ -1144,7 +1163,8 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                 setActiveIndex(idx);
                 setExternalDiagramCueIndex(null);
               }}
-              className={`min-h-[72px] p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+              aria-current={isActive ? "step" : undefined}
+              className={`min-h-[56px] sm:min-h-[72px] px-3 py-2 sm:p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 isActive
                   ? "bg-slate-900 dark:bg-slate-800 border-amber-500 text-white shadow-md"
                   : done
@@ -1179,13 +1199,13 @@ export const BlueprintLessonView: React.FC<BlueprintLessonViewProps> = ({
                   )}
                 </div>
               </div>
-              <div className="text-xs font-bold leading-tight mt-1.5 truncate">
+              <div className="text-xs font-bold leading-tight mt-1 sm:mt-1.5 truncate">
                 {ch.shortTitle}
               </div>
             </button>
           );
         })}
-      </div>
+      </nav>
 
       {/* Main Active Chapter Two-Zone Sandbox Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

@@ -35,5 +35,5 @@ Owner's yes: "you can merge what is needed", after live proof (three throwaway b
 
 ## Open drafts
 
-None.
+- `fix/blueprint-phone-header` → main: Blueprint page header and menus on phones. Front end only.
 
