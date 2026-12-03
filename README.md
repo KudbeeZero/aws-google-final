@@ -59,6 +59,7 @@ CloudMaster is aiming for a premium, game-quality feel (the "App of the Week" ba
 | `UPSTASH_BOX_API_KEY`, `BOX_LAB_SNAPSHOT_ID` | Upstash Box sandbox labs (S3 Lab, IAM Linter, Template Doctor); build the snapshot with `npm run box:snapshot` |
 | `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN` | Dense Upstash Vector index (built-in `text-embedding-3-small`): knowledge base that grounds the tutor; seed with `npm run kb:seed` |
 | `UPSTASH_BLOB_TOKEN` | Private Blob bucket `cloudmaster-assets`: shared TTS/podcast audio cache (`audio-cache/`), local disk is the first tier |
+| `AGENT_BOX_ID` | Optional. Professor Cloud's long-lived lab box (`npm run box:agent`); without it, Professor runs use throwaway boxes |
 | `QUOTA_LABS_USER_DAILY`, `BOX_LAB_MAX_CONCURRENT` | Optional lab quota per signed-in user (default 15/day) and concurrent sandboxes per server (default 3) |
 | `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
 | `ADMIN_UIDS` | Firebase uids allowed to read `/api/system-status/details` (empty = nobody) |
@@ -88,6 +89,7 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run firebase:login` | Log the Firebase CLI in (opens a browser; one time per machine) |
 | `npm run firebase:auth` | Deploy the `auth` block in `firebase.json` (turns on Email/Password and Anonymous sign-in) |
 | `npm run firebase:rules` | Deploy `firestore.rules` |
+| `npm run box:agent` | Create Professor Cloud's long-lived lab box once and print `AGENT_BOX_ID` (`-- --status` lists boxes, `-- --delete --yes` removes it) |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
 | `npm run store:shots` | App Store screenshots (1290 x 2796, light and dark) into git-ignored `store-assets/`; needs the dev server and `npx playwright install chromium` |

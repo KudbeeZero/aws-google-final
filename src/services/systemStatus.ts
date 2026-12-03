@@ -94,6 +94,8 @@ export interface ProbeDeps {
   readAnalytics: () => Promise<unknown>;
   firebaseProjectId: string;
   firestoreDatabaseId: string;
+  /** State of the long-lived sandbox box (a list call that never wakes it); omit when not wired. */
+  readAgentBox?: () => Promise<string>;
   fetchImpl?: typeof fetch;
 }
 
@@ -152,5 +154,15 @@ export function buildProbes(deps: ProbeDeps): Probe[] {
       const res = await http("https://api.elevenlabs.io/v1/models", { headers: { "xi-api-key": key }, signal });
       return fromHttp(res.status, "degraded");
     }),
+    ...(deps.readAgentBox
+      ? [
+          provider("sandbox", async () => {
+            const state = await deps.readAgentBox!();
+            if (state === "not_configured") return { status: "degraded", note: "agent box not configured; labs use throwaway boxes" };
+            if (state === "missing" || state === "error" || state === "deleted") return { status: "degraded", note: "agent box unavailable; labs use throwaway boxes" };
+            return { status: "ok", note: state === "paused" ? "agent box paused; wakes on the next run" : "agent box ready" };
+          }),
+        ]
+      : []),
   ];
 }

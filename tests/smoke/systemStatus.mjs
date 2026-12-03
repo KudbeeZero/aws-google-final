@@ -50,7 +50,9 @@ for (const [label, options] of [
   const line = () => page.getByTestId("sync-state").innerText();
   t(`${label}: guest is told progress stays on the device`, (await line()).includes("only on this device"), await line());
   const before = await page.locator('[data-testid^="status-"]').count();
-  t(`${label}: eight services listed`, before === 8, String(before));
+  // Every service the server reports is listed (8, plus "Lab sandbox" when the agent box is wired).
+  const reported = await page.evaluate(async () => Object.keys((await (await fetch("/api/system-status")).json()).services).length);
+  t(`${label}: every reported service is listed`, before === reported && before >= 8, `${before} of ${reported}`);
   const [again] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/system-status")),
     page.getByRole("button", { name: "Run check" }).click(),
