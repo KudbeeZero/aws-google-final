@@ -16,6 +16,7 @@ const LearnHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.LearnH
 const PracticeHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.PracticeHubWorkspace })));
 const TutorHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.TutorHubWorkspace })));
 const ProgressHubWorkspace = lazy(() => loadHubs().then((m) => ({ default: m.ProgressHubWorkspace })));
+const LabsHub = lazy(() => import("./components/LabsHub"));
 const ExamPassingConfidenceModal = lazy(() =>
   import("./components/ExamPassingConfidenceModal").then((m) => ({ default: m.ExamPassingConfidenceModal }))
 );
@@ -95,6 +96,7 @@ import {
   User as UserIcon,
   X,
   Zap,
+  FlaskConical,
 } from "lucide-react";
 import {
   auth,
@@ -1175,6 +1177,7 @@ export default function App() {
   }> = [
     { id: "today", label: "Today", icon: Compass, tourTarget: "dashboard" },
     { id: "learn", label: "Learn", icon: Building2, tourTarget: "blueprint-lesson" },
+    { id: "labs", label: "Labs", icon: FlaskConical },
     {
       id: "practice",
       label: "Practice",
@@ -1582,6 +1585,8 @@ export default function App() {
           )}
 
           <Suspense fallback={<TabSkeleton />}>
+          {primaryTab === "labs" && <LabsHub user={user} onLaunchProfessorDrill={launchProfessorDrill} />}
+
           {primaryTab === "learn" && (
             <LearnHubWorkspace
               subTab={learnSubTab}
@@ -1720,7 +1725,7 @@ export default function App() {
       {/* Apple iOS-Style Frosted 5-Tab Bottom Bar (Matches Desktop 1:1) */}
       <nav
         aria-label="Primary mobile navigation"
-        className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)] shrink-0 grid grid-cols-5 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
+        className="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.45)] shrink-0 grid grid-cols-6 items-center px-1 z-20 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
       >
         {primaryNavItems.map((item) => {
           const Icon = item.icon;

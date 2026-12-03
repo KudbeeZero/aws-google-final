@@ -159,7 +159,9 @@ export function stepEventsFor(lab: "s3" | "iam" | "template", labResult: any): O
   if (lab === "s3") {
     for (const s of Array.isArray(labResult?.steps) ? labResult.steps.slice(0, 20) : []) {
       out.push({ type: "step", text: `$ ${String(s?.command ?? "")}`, ok: Boolean(s?.ok) });
-      for (const line of outputLines(s?.output)) out.push({ type: "step", text: line });
+      const lines = outputLines(s?.output);
+      // A silent command (a setting that was never set, or a successful change) must not look like a stall.
+      for (const line of lines.length ? lines : ["(no output)"]) out.push({ type: "step", text: line });
     }
     return out;
   }

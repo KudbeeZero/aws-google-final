@@ -1,6 +1,6 @@
 // Professor Cloud Missions: pure logic (no network, no box). Picks a mission from the learner's weak spot and
 // grades a finished lab run with fixed checks. A model never chooses the mission or the result.
-import { MISSIONS, MISSION_BUCKET, findMission, type Mission } from "../data/missions.js";
+import { MISSIONS, MISSION_BUCKET, findMission, missionKind, type Mission, type MissionKind } from "../data/missions.js";
 import type { AwsPillarId } from "../types/workforce.js";
 
 export interface MissionCheckResult {
@@ -21,11 +21,12 @@ export const MISSION_INPUT_LIMITS = { s3Commands: 15, s3CommandChars: 800, docum
  * Deterministic pick: the first mission not yet cleared whose pillar matches the weakest pillar, else the first
  * mission not yet cleared, else the one matching the weak pillar (to practise again), else the first.
  */
-export function pickMission(input: { weakestPillar?: AwsPillarId | null; cleared?: string[] }): Mission {
+export function pickMission(input: { weakestPillar?: AwsPillarId | null; cleared?: string[]; kind?: MissionKind }): Mission {
+  const pool = MISSIONS.filter((m) => missionKind(m) === (input.kind || "mission"));
   const cleared = new Set(input.cleared || []);
-  const open = MISSIONS.filter((m) => !cleared.has(m.id));
+  const open = pool.filter((m) => !cleared.has(m.id));
   const byPillar = (list: Mission[]) => list.find((m) => m.pillar === input.weakestPillar);
-  return byPillar(open) || open[0] || byPillar(MISSIONS) || MISSIONS[0];
+  return byPillar(open) || open[0] || byPillar(pool) || pool[0];
 }
 
 // One flat shape (the project compiles without strictNullChecks, where union narrowing on `ok` does not work).
@@ -126,9 +127,33 @@ export function gradeMission(missionId: string, labResult: unknown, submission: 
   return { missionId: mission.id, passed: checks.every((c) => c.passed), checks };
 }
 
+const READ_ONLY_COMMAND = /^aws\s+(s3\s+ls\b|s3api\s+(get|list|head)-)/;
+
+/** Commands that change something: every non-blank, non-comment line that is not a plain look-around. */
+export const countFixSteps = (submission: string): number =>
+  submission
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !READ_ONLY_COMMAND.test(l)).length;
+
+/** What a first clear pays: the mission's XP, plus the incident bonus when the fix stayed within par. */
+export const xpForClear = (mission: Mission, submission: string): number =>
+  mission.xp + (mission.par !== undefined && countFixSteps(submission) <= mission.par ? mission.parBonusXp || 0 : 0);
+
+/** Counts for the Labs screens, from the ids the learner has cleared. */
+export function labProgress(cleared: string[]): { incidents: { cleared: number; total: number }; missions: { cleared: number; total: number }; xpLeft: number } {
+  const done = new Set(cleared);
+  const count = (kind: MissionKind) => {
+    const pool = MISSIONS.filter((m) => missionKind(m) === kind);
+    return { cleared: pool.filter((m) => done.has(m.id)).length, total: pool.length };
+  };
+  const xpLeft = MISSIONS.filter((m) => !done.has(m.id)).reduce((sum, m) => sum + m.xp + (m.parBonusXp || 0), 0);
+  return { incidents: count("incident"), missions: count("mission"), xpLeft };
+}
+
 /** XP is paid once: only when this is the first passing attempt. */
-export const xpForAttempt = (mission: Mission, passed: boolean, alreadyCleared: boolean): number =>
-  passed && !alreadyCleared ? mission.xp : 0;
+export const xpForAttempt = (mission: Mission, passed: boolean, alreadyCleared: boolean, submission = ""): number =>
+  passed && !alreadyCleared ? xpForClear(mission, submission) : 0;
 
 /** The fixed explanation used when no model is available (and for every pass). */
 export function fixedExplanation(mission: Mission, grade: MissionGrade): string {

@@ -1,46 +1,18 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, Target, Trophy, X, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, ShieldAlert, Target, Trophy, X, XCircle } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { track } from "../lib/analytics";
 import { triggerHaptic } from "../utils/haptics";
 import { addXP } from "../services/gamificationService";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
-import { pickMission, weakestPillarOf } from "../services/missions";
-import { MISSIONS, type Mission } from "../data/missions";
+import { countFixSteps, pickMission, weakestPillarOf } from "../services/missions";
+import { MISSIONS, missionKind, type Mission, type MissionKind } from "../data/missions";
+import { readLocalMissions, writeLocalMissions } from "../lib/missionLocal";
 import { Skeleton } from "./Skeleton";
 import { enterFocusMode } from "../lib/focusMode";
 import type { LiveBoxEvent } from "./LiveBox";
 
 const LiveBox = lazy(() => import("./LiveBox"));
-
-// Browser copy of what this learner has cleared, and which attempts already paid XP here (so a re-poll never pays
-// twice). The server is the source of truth; this is in progressReset's list.
-const LOCAL_KEY = "cm_missions_v1";
-interface LocalMissions {
-  cleared: string[];
-  paidAttempts: string[];
-  /** A submission whose result has not been shown yet (the learner left while it was queued). */
-  pending?: { attemptId: string; missionId: string };
-}
-const readLocal = (): LocalMissions => {
-  try {
-    const v = JSON.parse(localStorage.getItem(LOCAL_KEY) || "{}");
-    return {
-      cleared: Array.isArray(v.cleared) ? v.cleared : [],
-      paidAttempts: Array.isArray(v.paidAttempts) ? v.paidAttempts : [],
-      pending: typeof v.pending?.attemptId === "string" && typeof v.pending?.missionId === "string" ? v.pending : undefined,
-    };
-  } catch {
-    return { cleared: [], paidAttempts: [] };
-  }
-};
-const writeLocal = (v: LocalMissions) => {
-  try {
-    localStorage.setItem(LOCAL_KEY, JSON.stringify({ cleared: v.cleared.slice(-50), paidAttempts: v.paidAttempts.slice(-100), pending: v.pending }));
-  } catch {
-    /* storage unavailable */
-  }
-};
 
 interface AttemptView {
   attemptId: string;
@@ -56,6 +28,8 @@ const POLL_LIMIT_MS = 150_000;
 const LAB_LABEL: Record<Mission["lab"], string> = { s3: "S3 (mock, AWS CLI)", iam: "IAM policy", template: "CloudFormation" };
 
 export interface ProfessorMissionsProps {
+  /** Build missions (default) or break-and-fix incidents. */
+  kind?: MissionKind;
   /** Compact layout inside the tutor panel. */
   compact?: boolean;
   onClose?: () => void;
@@ -67,11 +41,13 @@ export interface ProfessorMissionsProps {
  * Professor Cloud Missions: a fixed hands-on task picked from the learner's weakest pillar, graded on the server
  * by fixed checks in the sandbox, explained by the tutor. The XP reward is shown before starting and paid once.
  */
-export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = false, onClose, onAskTutor }) => {
+export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mission", compact = false, onClose, onAskTutor }) => {
+  const isIncident = kind === "incident";
+  const list = useMemo(() => MISSIONS.filter((m) => missionKind(m) === kind), [kind]);
   const { dispatchStudyEvent, memory } = useAgentWorkforce();
   const [available, setAvailable] = useState<boolean | null>(null);
-  const [cleared, setCleared] = useState<string[]>(() => readLocal().cleared);
-  const recommended = useMemo(() => pickMission({ weakestPillar: weakestPillarOf(memory?.pillarScores as any), cleared }), [memory?.pillarScores, cleared]);
+  const [cleared, setCleared] = useState<string[]>(() => readLocalMissions().cleared);
+  const recommended = useMemo(() => pickMission({ weakestPillar: weakestPillarOf(memory?.pillarScores as any), cleared, kind }), [memory?.pillarScores, cleared, kind]);
   const [missionId, setMissionId] = useState<string>(recommended.id);
   const mission = MISSIONS.find((m) => m.id === missionId) || recommended;
   const [input, setInput] = useState<string>(mission.starter);
@@ -82,6 +58,13 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
   const [liveEvents, setLiveEvents] = useState<LiveBoxEvent[]>([]);
   const [watching, setWatching] = useState(false);
   const cancelled = useRef(false);
+  // True when the graded run changed nothing (only look-around commands), so the result can say so.
+  const [lookedOnly, setLookedOnly] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  // The result sits below the terminal: bring it into view so a finished run never looks like it just stopped.
+  useEffect(() => {
+    if (attempt?.status === "done") resultRef.current?.scrollIntoView({ block: "nearest" });
+  }, [attempt]);
   // A run is a full-attention moment: keep ambient pop-ups quiet while the sandbox works.
   useEffect(() => (busy ? enterFocusMode() : undefined), [busy]);
 
@@ -101,14 +84,14 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
       if (cancelled.current || !Array.isArray(data?.progress)) return;
       const serverCleared = data.progress.filter((p: any) => p.cleared).map((p: any) => String(p.missionId));
       setCleared(serverCleared);
-      writeLocal({ ...readLocal(), cleared: serverCleared });
+      writeLocalMissions({ ...readLocalMissions(), cleared: serverCleared });
       // Pick up a result that finished after the learner left, so its XP and study record are not lost.
-      const pending = readLocal().pending;
-      const target = pending && MISSIONS.find((m) => m.id === pending.missionId);
+      const pending = readLocalMissions().pending;
+      const target = pending && list.find((m) => m.id === pending.missionId);
       if (!pending || !target) return;
       const r = await fetch(`/api/labs/missions/attempts/${encodeURIComponent(pending.attemptId)}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
       if (cancelled.current || !r) return;
-      if (r.status === 404) return writeLocal({ ...readLocal(), pending: undefined });
+      if (r.status === 404) return writeLocalMissions({ ...readLocalMissions(), pending: undefined });
       const view = r.ok ? ((await r.json().catch(() => null)) as AttemptView | null) : null;
       if (!view) return;
       setMissionId(target.id);
@@ -195,7 +178,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
 
   const finish = (view: AttemptView, mission: Mission) => {
     setAttempt(view);
-    if (view.status !== "done") return writeLocal({ ...readLocal(), pending: undefined });
+    if (view.status !== "done") return writeLocalMissions({ ...readLocalMissions(), pending: undefined });
     const passed = view.passed === true;
     track("mission_result", { mission: mission.id, passed });
     dispatchStudyEvent({
@@ -205,14 +188,14 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
       topic: `Mission: ${mission.title}`,
       outcome: passed ? "mastered" : "incorrect",
     } as any);
-    const local = readLocal();
+    const local = readLocalMissions();
     if (view.xpAwarded > 0 && !local.paidAttempts.includes(view.attemptId)) {
       addXP(view.xpAwarded, `Mission: ${mission.title}`);
       local.paidAttempts.push(view.attemptId);
     }
     if (passed && !local.cleared.includes(mission.id)) local.cleared.push(mission.id);
     local.pending = undefined;
-    writeLocal(local);
+    writeLocalMissions(local);
     if (passed) {
       setCleared(local.cleared);
       triggerHaptic("success");
@@ -226,6 +209,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
     setError("");
     setAttempt(null);
     setLiveEvents([]);
+    setLookedOnly(mission.lab === "s3" && countFixSteps(input) === 0);
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) throw new Error("Sign in to play missions.");
@@ -238,7 +222,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.message || data?.error || `The mission could not start (${res.status}).`);
       const attemptId = String(data.attemptId || "");
-      writeLocal({ ...readLocal(), pending: { attemptId, missionId: mission.id } });
+      writeLocalMissions({ ...readLocalMissions(), pending: { attemptId, missionId: mission.id } });
       // Inline (no queue): this page starts the grading. Queued: QStash starts it. Either way, watch it live.
       const view = await watchAttempt(attemptId, token, data.via === "inline");
       if (view && !cancelled.current) finish(view, mission);
@@ -263,14 +247,17 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
   const pad = compact ? "p-4" : "p-5 sm:p-7";
 
   return (
-    <section className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs`} aria-label="Professor Cloud Missions">
+    <section className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs`} aria-label={isIncident ? "Break-and-Fix Incidents" : "Professor Cloud Missions"}>
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className={`font-display ${compact ? "text-lg" : "text-2xl sm:text-3xl"} font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2`}>
-            <Target className="w-5 h-5 text-[#FF9900] shrink-0" /> Professor Cloud Missions
+            {isIncident ? <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0" /> : <Target className="w-5 h-5 text-[#FF9900] shrink-0" />}
+            {isIncident ? "Break-and-Fix Incidents" : "Professor Cloud Missions"}
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-            Real tasks, graded by fixed checks in an isolated sandbox. Professor Cloud explains anything that did not pass.
+            {isIncident
+              ? "The sandbox starts broken. Investigate, repair it in as few changes as you can, and watch the checks turn green. Every run starts from the same broken state."
+              : "Real tasks, graded by fixed checks in an isolated sandbox. Professor Cloud explains anything that did not pass."}
           </p>
         </div>
         {onClose && (
@@ -280,8 +267,8 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
         )}
       </div>
 
-      <div className={`grid grid-cols-1 ${compact ? "" : "sm:grid-cols-3"} gap-2`} role="radiogroup" aria-label="Mission">
-        {MISSIONS.map((m) => {
+      <div className={`grid grid-cols-1 ${compact ? "" : "sm:grid-cols-3"} gap-2`} role="radiogroup" aria-label={isIncident ? "Incident" : "Mission"}>
+        {list.map((m) => {
           const active = m.id === mission.id;
           const done = cleared.includes(m.id);
           return (
@@ -302,13 +289,28 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
               <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <span>{LAB_LABEL[m.lab]}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-[#c27400] dark:text-[#FF9900]">{done ? "Cleared" : `+${m.xp} XP on first clear`}</span>
+                <span className="font-semibold text-[#c27400] dark:text-[#FF9900]">{done ? (isIncident ? "Resolved" : "Cleared") : `+${m.xp} XP on first clear`}</span>
                 {m.id === recommended.id && !done && <span className="px-1.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900">For you</span>}
               </span>
             </button>
           );
         })}
       </div>
+
+      {mission.symptom && (
+        <div className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 p-4 space-y-1">
+          <p className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+            <span className={`w-2 h-2 rounded-full ${isCleared ? "bg-emerald-500" : "bg-rose-500 motion-safe:animate-pulse"}`} />
+            {isCleared ? "Incident report (you resolved this one)" : "Incident report"}
+          </p>
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">{mission.symptom}</p>
+          {mission.par !== undefined && !isCleared && (
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Bonus: +{mission.parBonusXp} XP if your first successful fix uses {mission.par} changing commands or fewer.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="space-y-2">
         <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">{mission.scenario}</p>
@@ -346,7 +348,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
           className="min-h-[44px] px-5 rounded-full bg-[#FF9900] text-slate-950 text-sm font-bold inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-50 cursor-pointer"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-          {busy ? "Running in the sandbox..." : isCleared ? "Run again (practice)" : "Submit mission"}
+          {busy ? "Running in the sandbox..." : isCleared ? "Run again (practice)" : isIncident ? "Run my fix" : "Submit mission"}
         </button>
         <button
           type="button"
@@ -355,6 +357,11 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
         >
           <Lightbulb className="w-4 h-4" /> {showHints ? "Hide hints" : "Hints"}
         </button>
+        {mission.par !== undefined && (
+          <span className={`ml-auto font-mono text-xs tabular-nums ${countFixSteps(input) <= mission.par ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+            changes: {countFixSteps(input)} of {mission.par}
+          </span>
+        )}
       </div>
       {available === false && <p className="text-xs text-slate-500">The sandbox is not configured on this server, so missions cannot be graded here.</p>}
       {showHints && (
@@ -379,6 +386,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
 
       {attempt?.status === "done" && (
         <div
+          ref={resultRef}
           role="status"
           className={`rounded-2xl border p-4 space-y-2 ${
             attempt.passed ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-500/10" : "border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10"
@@ -386,8 +394,11 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
         >
           <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             {attempt.passed ? <Trophy className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-amber-600" />}
-            {attempt.passed ? (attempt.xpAwarded > 0 ? `Mission cleared: +${attempt.xpAwarded} XP` : "Mission cleared again (XP is paid on the first clear only)") : "Not yet: see the checks above"}
+            {attempt.passed ? (attempt.xpAwarded > 0 ? `Mission cleared: +${attempt.xpAwarded} XP` : "Mission cleared again (XP is paid on the first clear only)") : "Not yet: the run finished, some checks did not pass"}
           </p>
+          {!attempt.passed && lookedOnly && (
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">Your commands only looked around, so nothing changed. Add the commands that fix it and run again.</p>
+          )}
           {attempt.explanation && <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{attempt.explanation}</p>}
           {onAskTutor && (
             <button type="button" onClick={askTutor} className="min-h-[40px] px-3 rounded-full bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">

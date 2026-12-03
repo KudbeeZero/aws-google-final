@@ -36,8 +36,8 @@ import {
   missionAttempts,
   missionProgress,
 } from "./src/db/schema.js";
-import { MISSIONS, findMission } from "./src/data/missions.js";
-import { checkMissionInput, gradeMission, fixedExplanation, missionExplainPrompt, MISSION_EXPLAIN_SYSTEM, type MissionGrade } from "./src/services/missions.js";
+import { MISSIONS, missionKind, findMission } from "./src/data/missions.js";
+import { checkMissionInput, gradeMission, fixedExplanation, missionExplainPrompt, xpForClear, MISSION_EXPLAIN_SYSTEM, type MissionGrade } from "./src/services/missions.js";
 import { emitMissionEvent, isFinalEvent, stepEventsFor, waitForMissionEvents } from "./src/services/missionEvents.js";
 import { queueConfig, publishGradeJob, verifyQStashSignature, signingKeys, GRADE_JOB_PATH, HYGIENE_JOB_PATH } from "./src/services/missionQueue.js";
 import { generateWithExtraModels, gatewaySecret, verifyGatewayToken, GATEWAY_CALLS_PER_ATTEMPT, GATEWAY_PROMPT_CHARS } from "./src/services/extraModels.js";
@@ -1229,7 +1229,7 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
           .set({ firstClearedAt: new Date() })
           .where(and(eq(missionProgress.userId, attempt.userId), eq(missionProgress.missionId, mission.id), sql`${missionProgress.firstClearedAt} is null`))
           .returning({ missionId: missionProgress.missionId });
-        if (claimed.length > 0) xpAwarded = mission.xp;
+        if (claimed.length > 0) xpAwarded = xpForClear(mission, attempt.input || "");
       }
       await tx
         .update(missionAttempts)
@@ -1256,6 +1256,10 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
     pillar: m.pillar,
     domainId: m.domainId,
     xp: m.xp,
+    kind: missionKind(m),
+    symptom: m.symptom,
+    par: m.par,
+    parBonusXp: m.parBonusXp,
     scenario: m.scenario,
     examTie: m.examTie,
     hints: m.hints,

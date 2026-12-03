@@ -86,7 +86,9 @@ const LiveBox: React.FC<{ events: LiveBoxEvent[]; live: boolean }> = ({ events, 
             return (
               <p key={e.seq} className={`flex items-center gap-2 motion-safe:animate-[fadeIn_.25s_ease-out] ${e.ok ? "text-emerald-300" : "text-rose-300"}`}>
                 {e.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <XCircle className="w-3.5 h-3.5 shrink-0" />}
-                <span>{e.text}</span>
+                <span>
+                  <span className="font-bold">{e.ok ? "PASS" : "FAIL"}</span> {e.text}
+                </span>
               </p>
             );
           }

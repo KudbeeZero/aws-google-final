@@ -11,11 +11,18 @@ Updated 2026-12-02 (after #16 and #18 merged). The newest session note in `sessi
 3. **Google sign-in fails on the public site** (`aws-google-final.pages.dev`: `auth/unauthorized-domain`, checked 2026-12-02). If it should work there, add that domain in Firebase Console, Authentication, Settings, Authorized domains.
 4. **Read the privacy text** for Missions and Live Box (`src/services/legalPages.ts`).
 5. **Rotate** the older exposed keys. (The pasted dev-box SSH key is deferred to production by the owner's decision; it is in the deploy step.)
-6. **Pick the next idea** from [[ideas]]. Recommended: #2 Break-and-Fix Incidents or #3 Miss → Prove (they reuse missions and Live Box).
-7. **Deploy** (roadmap step 4: Cloud Run + Cloud SQL).
+6. **Review draft PR #21** (`feat/incident-labs`, stacked on #20): Labs tab, Today card, three break-and-fix incidents.
+7. **Approve the War Room phase** of [[master-feature]] (or change it).
+8. **Deploy** (roadmap step 4: Cloud Run + Cloud SQL).
    - Before going to production: rotate the pasted dev-box SSH key.
    - At deploy: set `QSTASH_TOKEN`, `MISSION_JOB_BASE_URL` and the signing keys, and run migration 0002.
    - Then create the box-hygiene schedule (a cloud action; needs a yes) and rerun `tests/smoke/queue-live.mjs` against real QStash.
+
+## Asked for by the owner, not built yet (in this order)
+
+1. **Agent Workforce upgrade**, smarter and visual ("make it the best app feature"): phase 2 of [[master-feature]].
+2. **Service Glossary upgrade** (see [[master-feature]], "Also queued").
+3. Master feature phases 3 to 5.
 
 ## Ready for an agent (no owner decision needed)
 

@@ -11,6 +11,7 @@ Tests that use real services: Upstash Redis, QStash, the agent box, and the paid
 | Mission queue (signed jobs, flow control) | QStash dev server + `node tests/smoke/queue-live.mjs` | Local QStash, agent box | 2 agent-box runs |
 | Postman Live folder | `npm run api:test:live -- --env-var idToken=<emulator token>` | Agent box | 1 agent-box run |
 | Enforced CSP on the production build | `npm run build`, start `node dist/server.cjs` with `NODE_ENV=production`, then `node tests/smoke/csp.mjs` | Local server; loads Google's sign-in page | Free |
+| Break-and-fix incidents | `node tests/smoke/incidents-live.mjs` against `npm run dev:emulator` | Agent box, maybe one explainer call | 4 agent-box runs |
 | Postman Contract folder | `npm run api:test` (add `--env-var idToken=...` for the signed-in requests) | Local server only | Free |
 
 ### Queue mode on this machine
@@ -53,6 +54,14 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
   - Contract folder in queue mode: 20 requests, 27 assertions, 0 failures.
 - **Real QStash.** The account token works (`GET /v2/schedules`: 200, 0 schedules). Delivery to a deployed URL is still untested (it needs the Cloud Run deploy).
 - **Afterwards.** Agent box: 0 run folders, no mock server, 0 throwaway boxes.
+
+## Results, 2026-12-02 (incidents)
+
+- **Incidents, 4/4**, delivered by the local QStash dev server into the agent box: a look-only run failed 2 of 3 checks (0 XP, Gemini explanation); two fixes within par paid 140 XP; a fix over par paid 100 XP. 6.7 to 14.5 s per run.
+- **One run through the screen:** signed in with the emulator account, resolved an incident, Live Box showed commands and checks, +140 XP.
+- **Screens, 22/22** (`tests/smoke/labs.mjs`, simulated sandbox replies; desktop and dark phone profile).
+- **Postman Contract:** 27/27.
+- **Afterwards:** agent box 0 run folders, no mock server, 0 throwaway boxes.
 
 ## Owner results
 

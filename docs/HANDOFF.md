@@ -24,6 +24,7 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 | PR | Branch | What | Risk |
 | :--- | :--- | :--- | :--- |
 | #19 | `test/live-integrations` | Live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, the explainer prompt moved into `missions.ts` with a unit test | low (tests and docs; one small refactor) |
+| #21 | `feat/incident-labs` (stacked on #20) | Labs tab, Today card, three break-and-fix incidents, `vault/wiki/master-feature.md` | medium (new sandbox setup commands, new navigation) |
 | #20 | `sec/csp-enforce` (stacked on #19) | Enforce the CSP, add `fonts.gstatic.com` to `connect-src`, `tests/smoke/csp.mjs` | **HIGH RISK**: can block sign-in or assets; merging publishes it to the public front end |
 
 ## Owner decisions waiting

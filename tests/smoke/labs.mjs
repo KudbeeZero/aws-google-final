@@ -1,0 +1,118 @@
+/**
+ * Browser test of the Labs tab, the Today card and a break-and-fix incident. The sandbox is never called: the mission
+ * routes are answered by the test, so this checks the screens only. Needs the app with the Auth Emulator
+ * (npm run dev:emulator). Usage:
+ *   BASE_URL=http://localhost:3016 node tests/smoke/labs.mjs
+ */
+import { chromium, devices } from "playwright";
+import fs from "node:fs";
+
+const BASE = process.env.BASE_URL || "http://localhost:3000";
+const SHOTS = "tests/smoke/screenshots";
+fs.mkdirSync(SHOTS, { recursive: true });
+
+let failed = 0;
+let passed = 0;
+const t = (name, ok, extra = "") => {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name} ${ok ? "" : extra}`);
+  ok ? passed++ : failed++;
+};
+const browser = await chromium.launch();
+
+for (const [label, options, navLabel] of [
+  ["desktop", { viewport: { width: 1440, height: 900 } }, "Primary desktop navigation"],
+  ["phone-dark", { ...devices["iPhone 15"], defaultBrowserType: undefined, colorScheme: "dark" }, "Primary mobile navigation"],
+]) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
+  await page.addInitScript((dark) => {
+    try {
+      localStorage.setItem("cm_sfx_v1", JSON.stringify({ muted: true, volume: 0 }));
+      localStorage.setItem("cm_first_win_v1", "1");
+      if (dark) localStorage.setItem("aws_theme_dark_v1", "true");
+    } catch {}
+  }, label.includes("dark"));
+
+  let submitted = "";
+  let realCalls = 0;
+  const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  const checks = [
+    { id: "bpa", label: "All four Block Public Access settings are on", passed: true },
+    { id: "policy", label: "No bucket policy grants access to everyone", passed: true },
+    { id: "data", label: "customers/export.csv is still there", passed: true },
+  ];
+  await ctx.route("**/api/labs/missions**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/api/labs/missions")) return json(route, { missions: [], available: true, queued: false });
+    if (url.pathname.endsWith("/progress")) return json(route, { progress: [] });
+    if (url.pathname.endsWith("/submit")) {
+      submitted = route.request().postDataJSON().input;
+      return json(route, { attemptId: "00000000-0000-4000-8000-000000000001", status: "queued", via: "inline" }, 202);
+    }
+    if (url.pathname.endsWith("/run")) return json(route, { outcome: "done" });
+    if (url.pathname.endsWith("/events")) {
+      return json(route, { status: "final", events: [{ seq: 0, type: "step", text: "$ aws s3api delete-bucket-policy", ok: true }, { seq: 1, type: "done", ok: true, text: "Mission cleared" }] });
+    }
+    if (/attempts\/[0-9a-f-]+$/.test(url.pathname)) {
+      const fixed = submitted.includes("delete-bucket-policy --bucket");
+      return json(route, { attemptId: "00000000-0000-4000-8000-000000000001", missionId: "i-open-bucket", status: "done", passed: fixed, checks: checks.map((c) => ({ ...c, passed: fixed || c.id === "data" })), xpAwarded: fixed ? 140 : 0, explanation: fixed ? "Mission complete." : "Two checks failed.", error: null });
+    }
+    realCalls++;
+    return route.abort();
+  });
+
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Start Daily Run|Run again/ }).first().waitFor({ timeout: 90000 });
+  const card = page.getByRole("button", { name: /Open incident/ });
+  t(`${label}: Today shows the open incident with its reward`, (await card.count()) === 1 && /\+100 XP on first clear, \+40/.test(await card.innerText()));
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-today-${label}.png` });
+
+  const nav = page.locator(`nav[aria-label="${navLabel}"] button`);
+  t(`${label}: six primary destinations including Labs`, (await nav.count()) === 6 && (await nav.filter({ hasText: "Labs" }).count()) === 1);
+
+  const dev = page.locator('button[title^="Sign in with the local test account"]').first();
+  if (await dev.isVisible().catch(() => false)) await dev.click();
+  else await page.evaluate(async () => (await import("/src/lib/firebase.ts")).loginWithDevAccount());
+  await page.waitForFunction(async () => !!(await import("/src/lib/firebase.ts")).auth.currentUser, null, { timeout: 30000 });
+
+  await card.click();
+  await page.getByRole("heading", { name: "Cloud Labs" }).waitFor({ timeout: 30000 });
+  await page.getByText("Break-and-Fix Incidents").first().waitFor({ timeout: 30000 });
+  t(`${label}: the card opens Labs on the incidents`, await page.getByText("Incident report").first().isVisible());
+  t(`${label}: progress starts at zero`, (await page.getByText("0 of 3").count()) === 2);
+  await page.getByRole("radio", { name: /Customer files are public/ }).click();
+  const box = page.getByRole("textbox", { name: /AWS CLI commands/ });
+  await page.getByRole("button", { name: "Run my fix" }).click();
+  const only = page.getByText("Your commands only looked around");
+  await only.waitFor({ timeout: 30000 });
+  await page.waitForTimeout(600);
+  t(`${label}: a look-only run says nothing changed, in view`, await only.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }));
+  await page.screenshot({ path: `${SHOTS}/labs-lookonly-${label}.png` });
+  await box.fill("aws s3api get-bucket-policy --bucket cm-incident-files\naws s3api delete-bucket-policy --bucket cm-incident-files\naws s3api put-public-access-block --bucket cm-incident-files");
+  t(`${label}: look-around commands are not counted`, await page.getByText("changes: 2 of 2").isVisible());
+  const noSideways = () => page.evaluate(() => { const m = document.querySelector("main") || document.documentElement; return m.scrollWidth <= m.clientWidth + 1; });
+  t(`${label}: no sideways scroll`, await noSideways());
+  await page.screenshot({ path: `${SHOTS}/labs-incident-${label}.png` });
+
+  await page.getByRole("button", { name: "Run my fix" }).click();
+  await page.getByText("Mission cleared: +140 XP").waitFor({ timeout: 30000 });
+  t(`${label}: a graded fix shows the XP the server awarded`, submitted.includes("delete-bucket-policy"));
+  t(`${label}: progress updates after the run`, (await page.getByText("1 of 3").count()) >= 1);
+  await page.getByText("Mission cleared: +140 XP").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-result-${label}.png` });
+
+  for (const tab of ["Missions", "S3 Lab", "IAM Linter", "Incidents"]) await page.getByRole("tab", { name: tab }).click();
+  t(`${label}: the other labs still open`, await page.getByText("Incident report").first().isVisible());
+  await nav.filter({ hasText: "Learn" }).click();
+  await page.getByText("Service Glossary").first().waitFor({ timeout: 30000 });
+  t(`${label}: Learn no longer carries Sandbox Labs`, (await page.getByRole("button", { name: "Sandbox Labs" }).count()) === 0);
+  t(`${label}: no unexpected lab calls and no page errors`, realCalls === 0 && errors.length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
+await browser.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exitCode = failed ? 1 : 0;
