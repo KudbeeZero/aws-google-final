@@ -63,7 +63,7 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "pm.test('three missions and three incidents', () => pm.expect(body.missions.map(m => m.id)).to.eql(['m-audit-bucket', 'm-least-reader', 'm-encrypted-template', 'i-open-bucket', 'i-no-undo', 'i-storage-bill']));",
+                  "pm.test('three missions, three incidents and three template challenges', () => pm.expect(body.missions.map(m => m.id)).to.eql(['m-audit-bucket', 'm-least-reader', 'm-encrypted-template', 'i-open-bucket', 'i-no-undo', 'i-storage-bill', 'd-open-website', 'd-fragile-database', 'd-forever-logs']));",
                   "pm.test('every mission shows its XP and checks', () => body.missions.forEach(m => { pm.expect(m.xp).to.be.above(0); pm.expect(m.checks.length).to.be.above(0); }));",
                   "pm.test('no solution or grading internals leak', () => body.missions.forEach(m => pm.expect(m).to.not.have.property('s3ChallengeId')));"
                 ]
@@ -85,6 +85,62 @@
             "body": {
               "mode": "raw",
               "raw": "{\"input\":\"{}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guest template checkup is refused (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/template-doctor",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"template\":\"Resources: {}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guest practice deploy is refused (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/template-rehearsal",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"template\":\"Resources: {}\"}"
             }
           },
           "event": [

@@ -23,27 +23,10 @@ interface LintResult {
   durationMs: number;
 }
 
-export type LintLabKind = "cloudformation" | "iam";
-
 interface TemplateDoctorProps {
   user: any;
-  kind?: LintLabKind;
   onLaunchProfessorDrill: (intent: Omit<ProfessorDrillIntent, "id" | "createdAt">) => void;
 }
-
-const SAMPLE_TEMPLATE = `AWSTemplateFormatVersion: "2010-09-09"
-Description: Static site bucket and a tiny Lambda (contains deliberate mistakes)
-Resources:
-  SiteBucket:
-    Type: AWS::S3::Bucket
-    Properties:
-      BucketNam: my-study-site
-  HelloFunction:
-    Type: AWS::Lambda::Function
-    Properties:
-      Runtime: python3.1
-      Handler: index.handler
-`;
 
 const SAMPLE_POLICY = `{
   "Version": "2012-10-17",
@@ -64,45 +47,25 @@ const SAMPLE_POLICY = `{
 }
 `;
 
-const KINDS = {
-  cloudformation: {
-    title: "Template Doctor",
-    icon: FlaskConical,
-    tool: "cfn-lint",
-    endpoint: "/api/labs/template-doctor",
-    bodyKey: "template",
-    statusKey: "templateDoctor",
-    intro:
-      "Paste a CloudFormation template and a real linter checks it inside a throwaway cloud container. You get the same findings an AWS engineer would, not an AI guess. The sandbox is deleted as soon as the check finishes.",
-    inputLabel: "CloudFormation template (YAML or JSON, up to 40 KB)",
-    placeholder: 'AWSTemplateFormatVersion: "2010-09-09"\nResources:\n  ...',
-    sample: SAMPLE_TEMPLATE,
-    action: "Check template",
-    cleanText:
-      "cfn-lint accepted this template. Try breaking something on purpose (a misspelled property or an old runtime) to see how the checker reports it.",
-    topic: "CloudFormation template review",
-    pillar: "operational_excellence",
-    promptLead: "A real cfn-lint check of my CloudFormation template found",
-  },
-  iam: {
-    title: "IAM Policy Linter",
-    icon: KeyRound,
-    tool: "parliament",
-    endpoint: "/api/labs/iam-policy",
-    bodyKey: "policy",
-    statusKey: "iamPolicy",
-    intro:
-      "Paste an IAM policy and parliament, the open-source policy linter, checks it in a throwaway container: unknown actions, resource mismatches, privilege-escalation paths and wildcards that break least privilege.",
-    inputLabel: "IAM policy document (JSON, up to 10 KB)",
-    placeholder: '{\n  "Version": "2012-10-17",\n  "Statement": [ ... ]\n}',
-    sample: SAMPLE_POLICY,
-    action: "Check policy",
-    cleanText:
-      "No problems found. Try widening it on purpose (Action \"s3:*\" or Resource \"*\") to see how least-privilege checks react.",
-    topic: "IAM least privilege",
-    pillar: "security",
-    promptLead: "A real parliament check of my IAM policy found",
-  },
+/** The IAM policy linter. (CloudFormation has its own screen: TemplateDoctorPro.) */
+const CFG = {
+  title: "IAM Policy Linter",
+  icon: KeyRound,
+  tool: "parliament",
+  endpoint: "/api/labs/iam-policy",
+  bodyKey: "policy",
+  statusKey: "iamPolicy",
+  intro:
+    "Paste an IAM policy and parliament, the open-source policy linter, checks it in a throwaway container: unknown actions, resource mismatches, privilege-escalation paths and wildcards that break least privilege.",
+  inputLabel: "IAM policy document (JSON, up to 10 KB)",
+  placeholder: '{\n  "Version": "2012-10-17",\n  "Statement": [ ... ]\n}',
+  sample: SAMPLE_POLICY,
+  action: "Check policy",
+  cleanText:
+    "No problems found. Try widening it on purpose (Action \"s3:*\" or Resource \"*\") to see how least-privilege checks react.",
+  topic: "IAM least privilege",
+  pillar: "security",
+  promptLead: "A real parliament check of my IAM policy found",
 } as const;
 
 const LEVEL_STYLES: Record<Finding["level"], string> = {
@@ -111,8 +74,8 @@ const LEVEL_STYLES: Record<Finding["level"], string> = {
   Informational: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30",
 };
 
-export const TemplateDoctor: React.FC<TemplateDoctorProps> = ({ user, kind = "cloudformation", onLaunchProfessorDrill }) => {
-  const cfg = KINDS[kind];
+export const TemplateDoctor: React.FC<TemplateDoctorProps> = ({ user, onLaunchProfessorDrill }) => {
+  const cfg = CFG;
   const Icon = cfg.icon;
   const [input, setInput] = useState("");
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -145,7 +108,7 @@ export const TemplateDoctor: React.FC<TemplateDoctorProps> = ({ user, kind = "cl
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) throw new Error("Sign in to use the sandbox lab.");
-      track("lab_run", { kind: kind === "iam" ? "iam" : "cfn" });
+      track("lab_run", { kind: "iam" });
       const res = await fetch(cfg.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -190,7 +153,7 @@ export const TemplateDoctor: React.FC<TemplateDoctorProps> = ({ user, kind = "cl
     </div>
   ) : null;
 
-  const inputId = `lint-lab-input-${kind}`;
+  const inputId = "lint-lab-input-iam";
 
   return (
     <div className="space-y-5">

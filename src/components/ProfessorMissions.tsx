@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, ShieldAlert, Target, Trophy, X, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, ShieldAlert, Stethoscope, Target, Trophy, X, XCircle } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { track } from "../lib/analytics";
 import { triggerHaptic } from "../utils/haptics";
@@ -27,8 +27,35 @@ interface AttemptView {
 const POLL_LIMIT_MS = 150_000;
 const LAB_LABEL: Record<Mission["lab"], string> = { s3: "S3 (mock, AWS CLI)", iam: "IAM policy", template: "CloudFormation" };
 
+const KIND_WORDS: Record<MissionKind, { title: string; intro: string; one: string; done: string; report: string; submit: string }> = {
+  mission: {
+    title: "Professor Cloud Missions",
+    intro: "Real tasks, graded by fixed checks in an isolated sandbox. Professor Cloud explains anything that did not pass.",
+    one: "Mission",
+    done: "Cleared",
+    report: "Report",
+    submit: "Submit mission",
+  },
+  incident: {
+    title: "Break-and-Fix Incidents",
+    intro: "The sandbox starts broken. Investigate, repair it in as few changes as you can, and watch the checks turn green. Every run starts from the same broken state.",
+    one: "Incident",
+    done: "Resolved",
+    report: "Incident report",
+    submit: "Run my fix",
+  },
+  doctor: {
+    title: "Heal a sick template",
+    intro: "Each template below has real problems. Edit it until every fixed check passes. The sandbox grades it, and XP is paid on the first clear.",
+    one: "Template challenge",
+    done: "Healed",
+    report: "Diagnosis",
+    submit: "Submit healed template",
+  },
+};
+
 export interface ProfessorMissionsProps {
-  /** Build missions (default) or break-and-fix incidents. */
+  /** Build missions (default), break-and-fix incidents or Template Doctor challenges. */
   kind?: MissionKind;
   /** Compact layout inside the tutor panel. */
   compact?: boolean;
@@ -43,6 +70,8 @@ export interface ProfessorMissionsProps {
  */
 export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mission", compact = false, onClose, onAskTutor }) => {
   const isIncident = kind === "incident";
+  const words = KIND_WORDS[kind];
+  const Icon = isIncident ? ShieldAlert : kind === "doctor" ? Stethoscope : Target;
   const list = useMemo(() => MISSIONS.filter((m) => missionKind(m) === kind), [kind]);
   const { dispatchStudyEvent, memory } = useAgentWorkforce();
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -247,17 +276,15 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
   const pad = compact ? "p-4" : "p-5 sm:p-7";
 
   return (
-    <section className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs`} aria-label={isIncident ? "Break-and-Fix Incidents" : "Professor Cloud Missions"}>
+    <section className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs`} aria-label={words.title}>
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className={`font-display ${compact ? "text-lg" : "text-2xl sm:text-3xl"} font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2`}>
-            {isIncident ? <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0" /> : <Target className="w-5 h-5 text-[#FF9900] shrink-0" />}
-            {isIncident ? "Break-and-Fix Incidents" : "Professor Cloud Missions"}
+            <Icon className={`w-5 h-5 shrink-0 ${isIncident ? "text-rose-500" : "text-[#FF9900]"}`} />
+            {words.title}
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-            {isIncident
-              ? "The sandbox starts broken. Investigate, repair it in as few changes as you can, and watch the checks turn green. Every run starts from the same broken state."
-              : "Real tasks, graded by fixed checks in an isolated sandbox. Professor Cloud explains anything that did not pass."}
+            {words.intro}
           </p>
         </div>
         {onClose && (
@@ -267,7 +294,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
         )}
       </div>
 
-      <div className={`grid grid-cols-1 ${compact ? "" : "sm:grid-cols-3"} gap-2`} role="radiogroup" aria-label={isIncident ? "Incident" : "Mission"}>
+      <div className={`grid grid-cols-1 ${compact ? "" : "sm:grid-cols-3"} gap-2`} role="radiogroup" aria-label={words.one}>
         {list.map((m) => {
           const active = m.id === mission.id;
           const done = cleared.includes(m.id);
@@ -289,7 +316,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
               <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <span>{LAB_LABEL[m.lab]}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-[#c27400] dark:text-[#FF9900]">{done ? (isIncident ? "Resolved" : "Cleared") : `+${m.xp} XP on first clear`}</span>
+                <span className="font-semibold text-[#c27400] dark:text-[#FF9900]">{done ? words.done : `+${m.xp} XP on first clear`}</span>
                 {m.id === recommended.id && !done && <span className="px-1.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900">For you</span>}
               </span>
             </button>
@@ -301,7 +328,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
         <div className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 p-4 space-y-1">
           <p className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full ${isCleared ? "bg-emerald-500" : "bg-rose-500 motion-safe:animate-pulse"}`} />
-            {isCleared ? "Incident report (you resolved this one)" : "Incident report"}
+            {isCleared ? `${words.report} (you ${words.done.toLowerCase()} this one)` : words.report}
           </p>
           <p className="text-sm font-semibold text-slate-900 dark:text-white">{mission.symptom}</p>
           {mission.par !== undefined && !isCleared && (
@@ -348,7 +375,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
           className="min-h-[44px] px-5 rounded-full bg-[#FF9900] text-slate-950 text-sm font-bold inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-50 cursor-pointer"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-          {busy ? "Running in the sandbox..." : isCleared ? "Run again (practice)" : isIncident ? "Run my fix" : "Submit mission"}
+          {busy ? "Running in the sandbox..." : isCleared ? "Run again (practice)" : words.submit}
         </button>
         <button
           type="button"

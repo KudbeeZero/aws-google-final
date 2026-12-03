@@ -1,0 +1,1 @@
+@@RESULT@@{"lint": [], "template": {"AWSTemplateFormatVersion": "2010-09-09", "Description": "Application logs", "Resources": {"AppLogs": {"Type": "AWS::Logs::LogGroup", "Properties": {"LogGroupName": "/cm/app"}}, "ArchiveBucket": {"Type": "AWS::S3::Bucket"}}}}
