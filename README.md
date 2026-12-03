@@ -97,7 +97,7 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run check` | Lint, every offline self-test, content audit and production build; run before pushing |
 | `npm run cards:test` | Offline self-test (23 checks) of custom flashcard ownership |
 | `npm run test:rules` | Firestore security rules tests in a throwaway local emulator (needs Java 21+) |
-| `npm run test:browser` | Both browser tests below (needs `npm run dev:emulator` running; set `BASE_URL`) |
+| `npm run test:browser` | The browser tests in `tests/smoke` (needs `npm run dev:emulator` running; set `BASE_URL`) |
 | `node tests/smoke/systemStatus.mjs` | Browser test of System Status (needs `npm run dev:emulator` running; set `BASE_URL`) |
 | `node tests/smoke/signout.mjs` | Browser test of sign-out (needs `npm run dev:emulator` running; set `BASE_URL`) |
 | `npm run test` | Unit tests (vitest) in `tests/unit` |

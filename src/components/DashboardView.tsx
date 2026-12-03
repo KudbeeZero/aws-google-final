@@ -1,3 +1,4 @@
+import { dayKey } from "../lib/studyDays";
 import React, { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import { SLOT_GAMES_ENABLED } from "../lib/flags";
 import { motion } from "motion/react";
@@ -432,14 +433,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   // Daily goal progress, celebration trigger, and 7-day momentum telemetry
-  const getLocalDateKey = (date: Date) => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const todayDateKey = getLocalDateKey(new Date());
+  const todayDateKey = dayKey();
   const celebrationStorageKey = `aws_daily_goal_celebrated_${todayDateKey}`;
   const isGoalAchieved = dailyStudyGoal > 0 && todayStudyMinutes >= dailyStudyGoal;
   const goalProgressPercent =
@@ -505,7 +499,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     for (let offset = 6; offset >= 0; offset--) {
       const d = new Date(now);
       d.setDate(now.getDate() - offset);
-      const key = getLocalDateKey(d);
+      const key = dayKey(d);
       const isToday = offset === 0;
       const logged = dailyMinutesLog?.[key] ?? 0;
       const minutes = isToday ? Math.max(todayStudyMinutes, logged) : logged;
@@ -537,12 +531,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (todayStudyMinutes > prevTodayMinutesRef.current) {
-      const utcTodayKey = new Date().toISOString().split("T")[0];
       const nowIso = new Date().toISOString();
       setSessionTimestamps((prev) => {
         const updated = {
           ...prev,
-          [utcTodayKey]: nowIso,
           [todayDateKey]: nowIso,
         };
         try {
@@ -557,10 +549,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [todayStudyMinutes, todayDateKey]);
 
   const recentActivitySessions = useMemo(() => {
-    const utcTodayKey = new Date().toISOString().split("T")[0];
     const mergedLog: { [key: string]: number } = { ...(dailyMinutesLog || {}) };
     if (todayStudyMinutes > 0) {
-      mergedLog[utcTodayKey] = Math.max(mergedLog[utcTodayKey] || 0, todayStudyMinutes);
+      mergedLog[todayDateKey] = Math.max(mergedLog[todayDateKey] || 0, todayStudyMinutes);
     }
 
     const parseLogDate = (key: string): Date => {
@@ -590,7 +581,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     const sessions = completedEntries.slice(0, 3).map(([dateKey, minutes]) => {
       const sessionDate = parseLogDate(dateKey);
-      const isToday = dateKey === utcTodayKey || dateKey === todayDateKey;
+      const isToday = dateKey === todayDateKey;
       const dayStart = new Date(sessionDate);
       dayStart.setHours(0, 0, 0, 0);
       const diffDays = isToday

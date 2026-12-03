@@ -1,3 +1,4 @@
+import { dayKey } from "../lib/studyDays";
 import React, { useMemo } from "react";
 import { Calendar as CalendarIcon, CheckCircle, Circle, Flame } from "lucide-react";
 
@@ -22,7 +23,7 @@ export const MonthlyHeatmap: React.FC<MonthlyHeatmapProps> = ({
     for (let i = 29; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
-      const dateStr = d.toISOString().split("T")[0];
+      const dateStr = dayKey(d);
       
       const mins = dailyMinutesLog[dateStr] || 0;
       const metGoal = mins >= dailyStudyGoal && dailyStudyGoal > 0;

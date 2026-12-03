@@ -1,3 +1,4 @@
+import { dayKey } from "../lib/studyDays";
 import React, { useState, useMemo } from "react";
 import { 
   ResponsiveContainer, 
@@ -27,19 +28,6 @@ export const WeeklyStudyChart: React.FC<WeeklyStudyChartProps> = ({
 
   // Generate dynamic dataset based on selected time range
   const chartData = useMemo(() => {
-    let base: { [key: string]: number } = {};
-    
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("aws_weekly_study_minutes_v3");
-      if (saved) {
-        try {
-          base = JSON.parse(saved);
-        } catch (e) {
-          // Fallback
-        }
-      }
-    }
-
     const daysOfWeek = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const daysAbbr = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const now = new Date();
@@ -50,21 +38,11 @@ export const WeeklyStudyChart: React.FC<WeeklyStudyChartProps> = ({
     for (let i = numDays - 1; i >= 0; i--) {
       const d = new Date();
       d.setDate(now.getDate() - i);
-      const dateStr = d.toISOString().split("T")[0]; // YYYY-MM-DD
+      const dateStr = dayKey(d); // YYYY-MM-DD
       const dayLabel = timeRange === "7d" ? daysAbbr[d.getDay()] : `${d.getMonth() + 1}/${d.getDate()}`;
       const fullDayLabel = daysOfWeek[d.getDay()];
 
-      let mins = 0;
-      if (dailyMinutesLog && dailyMinutesLog[dateStr] !== undefined) {
-        mins = dailyMinutesLog[dateStr];
-      } else if (base[dateStr] !== undefined) {
-        mins = base[dateStr];
-      } else {
-        // Realistic student study baseline
-        const baselineMins = [15, 30, 20, 40, 25, 55, 30][(d.getDate() + i) % 7];
-        mins = baselineMins;
-        base[dateStr] = baselineMins;
-      }
+      let mins = dailyMinutesLog?.[dateStr] || 0;
 
       if (i === 0 && timeRange === "7d") {
         mins = todayStudyMinutes;
@@ -81,10 +59,6 @@ export const WeeklyStudyChart: React.FC<WeeklyStudyChartProps> = ({
         score,
         target: dailyStudyGoal
       });
-    }
-
-    if (typeof window !== "undefined" && timeRange === "7d") {
-      localStorage.setItem("aws_weekly_study_minutes_v3", JSON.stringify(base));
     }
 
     return result;
