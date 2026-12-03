@@ -1,6 +1,6 @@
 # 2026-12-02: Mission Loop, Live Box, memory vault
 
-Branch `feat/professor-missions` (worktree `cm-missions`), stacked on `feat/professor-sandbox` (#16). See [[NEXT]], [[decisions]], [[architecture]].
+Branch `feat/professor-missions` (worktree `cm-missions`), draft PR #18, stacked on `feat/professor-sandbox` (#16). See [[NEXT]], [[decisions]], [[architecture]].
 
 ## Asked
 
@@ -24,7 +24,7 @@ Branch `feat/professor-missions` (worktree `cm-missions`), stacked on `feat/prof
 - Local end-to-end (no box): inline Live Box flow 10/10, including owner-only events, a second start skipped, learner text absent from events in that case.
 - Browser test at 1440 px and iPhone 15, light and dark: 32/32; screenshots read.
 - **One approved live run in the learner agent box:** wrong S3 answer failed 3 of 4 checks with a Gemini explanation; the 3 correct answers passed (60, 80, 100 XP; 6.2 s, 1.6 s, 2.6 s). Afterwards: no run folders, no mock server, no throwaway lab boxes, agent box idle, every attempt's answer cleared.
-- The `aws_testing` dev box: clean install and `bun run check` pass (the Mission Loop commit; rerun after this session's commit is noted in the handoff).
+- The `aws_testing` dev box (sent as a git bundle, push disabled, no `.env`): clean install and `bun run check` pass on the final commit.
 
 ## Not tested
 
