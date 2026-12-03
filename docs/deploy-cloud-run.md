@@ -2,7 +2,7 @@
 
 Status: **prepared, not executed.** Nothing here has been run against a real GCP project. It needs the owner to provide a
 GCP project and approve each cloud action (see "Owner approvals" in [AGENTS.md](../AGENTS.md)). Verified locally so far: the
-migrations build all 12 tables from an empty database and are idempotent, the bundled `dist/migrate.cjs` runs under plain Node,
+first migration was checked to build its tables from an empty database and re-run safely (later migrations, including `0002`, have not been rehearsed the same way), the bundled `dist/migrate.cjs` runs under plain Node,
 and the production bundle `dist/server.cjs` starts and serves the app, legal pages and guarded APIs. **Not verified:** the Docker
 image build itself (Docker is not installed on the dev laptop; the `image` job in `.github/workflows/ci.yml` is the first real
 build) and anything on Cloud Run or Cloud SQL.
@@ -14,7 +14,7 @@ build) and anything on Cloud Run or Cloud SQL.
 | Web app + API | Cloud Run service built from the `Dockerfile` | One container serves the built React app and `/api/*`; reads `PORT` |
 | PostgreSQL | Cloud SQL for PostgreSQL | Progress, chat, workforce memory, leaderboard, entitlements, analytics |
 | Sign-in and Firestore | Firebase (already live) | Project `gen-lang-client-0332806399`; rules still to deploy |
-| Rate limits, audio cache, vectors, sandboxes | Upstash (already live) | Redis, Blob, Vector, Box; nothing to deploy |
+| Rate limits, audio cache, vectors, sandboxes | Upstash (already live) | Redis, Blob, Vector, Box, QStash; see section 3 for variables and section 5 for the hygiene schedule |
 | Web hosting of the static bundle | Cloudflare Pages (already builds on every push) | Optional; the Cloud Run container also serves the bundle |
 
 ## 1. Prerequisites
@@ -40,8 +40,12 @@ Cost note: `db-f1-micro` is the cheapest tier; check current pricing before crea
 Create each as a Secret Manager secret and mount it as an env var on the service (never bake them into the image):
 `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `SQL_PASSWORD` (cm_app), `SQL_ADMIN_PASSWORD` (cm_admin), `UPSTASH_REDIS_REST_URL`,
 `UPSTASH_REDIS_REST_TOKEN`, `UPSTASH_BLOB_TOKEN`, `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN`,
-`UPSTASH_BOX_API_KEY`, `BOX_LAB_SNAPSHOT_ID`, and when Pro is live `REVENUECAT_WEBHOOK_SECRET`.
+`UPSTASH_BOX_API_KEY`, `BOX_LAB_SNAPSHOT_ID`, `AGENT_BOX_ID`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`,
+`QSTASH_NEXT_SIGNING_KEY`, optionally `INCEPTION_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` (only with `DOCTOR_AI=on`), and when Pro is live `REVENUECAT_WEBHOOK_SECRET`.
 **Rotate the keys that were ever in `.env.example` first (ROADMAP A7).**
+
+`MISSION_JOB_BASE_URL` (plain variable) is the service's own HTTPS URL; set it, with all three QStash secrets, after the first
+deploy. Without Redis, run a single instance (`--max-instances=1`): the agent box lock and quotas depend on it.
 
 Plain env vars: `NODE_ENV=production` (set by the Dockerfile), `TRUST_PROXY_HOPS=1` (Dockerfile), `SUPPORT_EMAIL`,
 `LEGAL_ENTITY_NAME`, `CORS_ORIGINS` (only if a separate web origin calls the API). Leave `PRO_GATING` unset until real purchases
@@ -84,7 +88,9 @@ schema: edit `src/db/schema.ts`, run `npm run db:generate`, commit the new SQL f
 3. Set the iOS build's `VITE_API_BASE_URL` to the service URL (`npm run cap:sync`).
 4. Point App Store Connect's Privacy Policy and Support URLs at `https://<service-url>/privacy` and `/support`.
 5. Run `SMOKE_AI=0 BASE_URL=https://<service-url> npm run smoke`.
-6. Optional: a custom domain with Cloud Run domain mapping; set a Cloud Run max-instances cap to bound cost.
+6. Queue: set `MISSION_JOB_BASE_URL`, redeploy, then create a QStash schedule for the box-hygiene job (`/api/jobs/box-hygiene`).
+   Creating it is a cloud action and needs the owner's yes. Then run `tests/smoke/queue-live.mjs` against real QStash.
+7. Optional: a custom domain with Cloud Run domain mapping; set a Cloud Run max-instances cap to bound cost.
 
 ## 6. Known limits and cleanup
 

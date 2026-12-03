@@ -1,10 +1,12 @@
 # NEXT: what to work on, in order
 
-Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Professor Cloud, Service Glossary). No drafts are waiting. The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
+Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Professor Cloud, Service Glossary). Two drafts wait: #33 (documents) and #34 (sandbox hardening, HIGH RISK). Platform plan: `docs/BOX_PLATFORM.md`. The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
 
 **Heads-up: merging to `main` publishes the web front end** to the public Cloudflare Pages site (no backend there). Treat a merge as a front-end release.
 
 ## Waiting on the owner (do not start without a yes)
+
+0. **Box platform:** merge #33 and #34; one live run in a throwaway box to prove #34 (small cost); the privacy page says every sandbox is deleted, but the agent box is kept (wording change to approve).
 
 1. **Sign in once on a server with the enforced policy** (`docs/live-tests.md`). #20 merged without a recorded real-account sign-in; the browser test reaches Google's account chooser only. Rollback: `CSP_MODE=report` on a server; on Pages, revert `public/_headers`.
 2. **Google sign-in fails on the public site** (`aws-google-final.pages.dev`: `auth/unauthorized-domain`, checked 2026-12-02). If it should work there, add that domain in Firebase Console, Authentication, Settings, Authorized domains.
@@ -20,7 +22,7 @@ Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Profes
 ## Asked for by the owner, not built yet (in this order)
 
 1. **Lab teaching layer** ([[cloud-labs]]): help, run replay, guest tour and miss to proof are merged; covering more labs needs new or newly matched questions. Next ideas, each needs a yes: mistakes come back, attack replay, proof card.
-2. **Next phase:** not chosen yet. The agent recommends the backend deploy (item 7 above).
+2. **Box platform phase 2** (approved plan): queue recovery and stronger template grading, after #34 merges.
 3. Master feature phases 3 to 5.
 
 ## Ready for an agent (no owner decision needed)

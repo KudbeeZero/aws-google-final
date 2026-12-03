@@ -44,6 +44,8 @@ select count(*) from drizzle.__drizzle_migrations;                              
 
 Then point a staging backend at it, sign in, create a flashcard, sign out and back in, and confirm the card returns.
 
+A current image applies every migration in `drizzle/`, so the last query returns more than 2; compare it with the number of files there.
+
 ## 3. Production run
 
 Run the same job against `INSTANCE` (separate job name, production settings), then repeat the three queries. Running it twice is safe: applied migrations are recorded.

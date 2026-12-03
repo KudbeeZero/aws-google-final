@@ -9,7 +9,7 @@ Project memory for CloudMaster, the AWS Certified Cloud Practitioner (CLF-C02) s
 - [[decisions]]: the owner's decisions, with dates
 - [[cloud-labs]]: the Cloud Labs flagship plan and ten ideas
 - [[box-capabilities]]: what can be changed on Upstash Box
-- [[architecture]]: how the app is built, including Upstash, Box, Missions and Live Box
+- [[architecture]]: points to `docs/ARCHITECTURE.md` (current) and `docs/BOX_PLATFORM.md` (planned)
 - [[prs]]: the PR stack and what each PR does
 - [[ideas]]: the ten product ideas, and which are built
 - `sessions/`: one note per working session (what was done, verified, decided, left open)

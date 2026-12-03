@@ -81,7 +81,9 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 - 2026-12-02 (agent check): on `aws-google-final.pages.dev` the Google pop-up closes with `auth/unauthorized-domain`. Sign-in works only on domains listed in Firebase.
 - 2026-12-02: the owner reports the app was tested on mobile and Google sign-in works. Device, browser, address used and CSP console output were not recorded.
 
-## Before merging the CSP enforcement PR (owner, about 2 minutes)
+## CSP sign-in check (written before #20 merged; the real sign-in is still unrecorded)
+
+`main` already enforces the policy, so the branch step below is no longer needed: run a server from `main` and start at step 2.
 
 1. On branch `sec/csp-enforce`, stop any running dev server, then in PowerShell: `$env:CSP_MODE='enforce'; npm run dev`.
 2. Open `http://localhost:3000`, sign in with Google, change something, reload, sign out.

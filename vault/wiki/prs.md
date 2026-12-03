@@ -45,4 +45,5 @@ Owner's yes: "I want you to merge and get the main current". Bottom-up with reta
 
 ## Open drafts
 
-None apart from any later record of this merge.
+- #33 `docs/merge-record-28-32` → main: records of #28 to #32, `docs/ARCHITECTURE.md`, `docs/BOX_PLATFORM.md` and stale-document fixes. Documentation only.
+- #34 `sec/sandbox-hardening` → main: sandbox path rules and box cleanup. **HIGH RISK.** Test verified, no real box run.

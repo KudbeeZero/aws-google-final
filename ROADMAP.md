@@ -1,6 +1,6 @@
 # AWS CCP Masterclass Study App - Project Roadmap
 
-**CloudMaster status (snapshot 2026-12-02; this file is the single source of truth for "which step are we on").** The app runs fully on the owner's laptop and has an arcade-quality core (Daily Run, sound and haptics, first-win onboarding, honest forecast, code-split fast load). The "Product Foundations" tranche (Phase H below) removed the App Store rejection risks that can be fixed without an Apple account: gambling mechanics re-skinned, in-app account deletion, privacy policy, terms and AWS disclaimer, anonymous analytics, a Pro subscription scaffold (off by default), and a content quality gate. **What blocks a submission now is owner action:** Apple Developer enrolment, a GCP project for the backend, review of the legal text and the content fact-check list, and key rotation. Phase H (P1 to P8) is complete. Item ids (A1, B4, G2, P1) are defined in the phase tables below; the older sections further down are kept as history.
+**CloudMaster status (snapshot 2026-12-03; this file is the single source of truth for "which step are we on").** The app runs fully on the owner's laptop and has an arcade-quality core (Daily Run, sound and haptics, first-win onboarding, honest forecast, code-split fast load). The "Product Foundations" tranche (Phase H below) removed the App Store rejection risks that can be fixed without an Apple account: gambling mechanics re-skinned, in-app account deletion, privacy policy, terms and AWS disclaimer, anonymous analytics, a Pro subscription scaffold (off by default), and a content quality gate. **What blocks a submission now is owner action:** Apple Developer enrolment, a GCP project for the backend, review of the legal text and the content fact-check list, and key rotation. Phase H (P1 to P8) is complete. Item ids (A1, B4, G2, P1) are defined in the phase tables below; the older sections further down are kept as history.
 
 ---
 
@@ -229,9 +229,9 @@ Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
 
 ---
 
-## 🧭 Next Steps, in Order (updated 2026-12-02)
+## 🧭 Next Steps, in Order (updated 2026-12-03)
 
-`main` holds PRs #1 to #16 and #18 (merged 2026-12-02 with the owner's approval; #17 closed as superseded). The current to-do list is [vault/NEXT.md](vault/NEXT.md); the PR state is in [docs/HANDOFF.md](docs/HANDOFF.md). Agents never merge without explicit approval.
+`main` holds PRs #1 to #16 and #18 to #32. The current to-do list is [vault/NEXT.md](vault/NEXT.md); the PR state is in [docs/HANDOFF.md](docs/HANDOFF.md); the sandbox plan is Phase I. Agents never merge without explicit approval.
 
 | Order | Step | Roadmap items | Needs user? | Status |
 | :---: | :--- | :--- | :---: | :--- |
@@ -245,14 +245,31 @@ Provider keys verified locally on 2026-12-01 (values stay in `.env` only):
 
 **Verified so far:** lint and build pass; `npm run smoke` 19/19 (15 without AI calls); local Postgres `awsccp` connected; Gemini (`gemini-3.5-flash-lite`), ElevenLabs, Inception `mercury-2`, xAI, Upstash Vector and Upstash Box keys all work; GitHub token authenticates. Mobile and desktop UI checked with headless Chromium screenshots. **Not yet verified:** Firebase sign-in and Hub cloud sync, the iOS app in Xcode, the Docker image, dark mode, a real device, and the cross-aware tutor strip with real workforce data.
 
-**Working but unused credentials:** Inception, xAI, Upstash Vector (empty), Upstash Box, Upstash QStash, Upstash Redis (new database, empty), Upstash Blob (`cloudmaster-assets`, empty). `GITHUB_PRIVATE_KEY` is a PAT, unused by the app.
+**Credentials:** Upstash Vector, Box, QStash, Redis and Blob are now used by the app ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). `GITHUB_PRIVATE_KEY` is a PAT, unused by the app.
 
+
+---
+
+## 🧱 Phase I: Box training platform (planned 2026-12-03)
+
+Design, simulator limits and cost rules: [docs/BOX_PLATFORM.md](docs/BOX_PLATFORM.md).
+
+| ID | Item | Status |
+| :--- | :--- | :--- |
+| I0 | Sandbox hardening: command path rules, agent lock lifetime, late-box cleanup | 🟡 Draft PR #34, test verified only |
+| I1 | One authority for architecture and a platform plan | 🟡 Draft PR |
+| I2 | Queue recovery and stronger template grading | ⏳ Next |
+| I3 | Versioned mission spec, sandbox provider interface, practical skill apart from recall | ⏳ Proposed |
+| I4 | Break-and-repair packs (IAM, security groups, RDS) | ⏳ Proposed |
+| I5 | Durable evidence and replay | ⏳ Needs the owner's retention decision |
+| I6 | Simulation world map and Cloud Arena | ⏳ Proposed |
+| I7 | More certifications | ⏳ Proposed |
 
 ---
 
 ## 🧠 Phase E: Upstash Vector Memory (planned 2026-12-02)
 
-**State today:** the Upstash Vector index in `.env` was emptied on 2026-12-02 (its 144 vectors belonged to an unrelated agent-memory project and were backed up locally, not in the repo). The index is a **SPARSE** index with **no built-in embedding model**, so it cannot accept plain text or do semantic similarity. Index type and embedding model cannot be changed after creation. Upstash Redis in `.env` is dead (host no longer resolves) and the Box key is rejected; neither is used by the app.
+**State on 2026-12-02, before this phase was built (historical):** the Upstash Vector index in `.env` was emptied on 2026-12-02 (its 144 vectors belonged to an unrelated agent-memory project and were backed up locally, not in the repo). The index is a **SPARSE** index with **no built-in embedding model**, so it cannot accept plain text or do semantic similarity. Index type and embedding model cannot be changed after creation. Upstash Redis in `.env` is dead (host no longer resolves) and the Box key is rejected; neither is used by the app.
 
 **Decision needed first:** create a new **dense** index with a built-in embedding model (for example an English MiniLM/BGE-class model, cosine similarity) in the Upstash console and put its URL and token in `.env`. Using Upstash's built-in embeddings means no extra embedding API key or cost on our side. Keep the sparse index only if we also want keyword (BM25) hybrid search.
 

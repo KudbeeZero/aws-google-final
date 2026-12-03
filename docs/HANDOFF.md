@@ -18,6 +18,11 @@ PRs #1 to #16 and #18 to #32 are merged. That covers:
 
 PR #17 was closed (superseded by #18).
 
+## Open drafts
+
+- **#33**: documentation, including [ARCHITECTURE.md](ARCHITECTURE.md) and [BOX_PLATFORM.md](BOX_PLATFORM.md).
+- **#34** (HIGH RISK): sandbox hardening. Test verified; no real box run yet.
+
 **Every merge to `main` publishes the web front end** to Cloudflare Pages (`aws-google-final.pages.dev`). There is no backend behind it, so `/api` features do not work there.
 
 No production database or backend deploy exists yet. Firestore rules in the repo are **not deployed**. Migration `drizzle/0002_professor_missions.sql` must run at deploy (`node dist/migrate.cjs`).
