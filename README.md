@@ -61,6 +61,7 @@ CloudMaster is aiming for a premium, game-quality feel (the "App of the Week" ba
 | `UPSTASH_BLOB_TOKEN` | Private Blob bucket `cloudmaster-assets`: shared TTS/podcast audio cache (`audio-cache/`), local disk is the first tier |
 | `QUOTA_LABS_USER_DAILY`, `BOX_LAB_MAX_CONCURRENT` | Optional lab quota per signed-in user (default 15/day) and concurrent sandboxes per server (default 3) |
 | `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
+| `ADMIN_UIDS` | Firebase uids allowed to read `/api/system-status/details` (empty = nobody) |
 | `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME` | Contact and operator shown on `/privacy`, `/terms`, `/support` (set before store submission) |
 | `PRO_GATING` (`on`), `QUOTA_GEMINI_FREE_DAILY`, `QUOTA_AUDIO_FREE_DAILY`, `QUOTA_LABS_FREE_DAILY` | Give free signed-in learners smaller quotas than Pro (off by default; defaults 100/30/3) |
 | `REVENUECAT_WEBHOOK_SECRET` | Authorization value for `POST /api/webhooks/revenuecat` (grants and revokes Pro) |
@@ -95,6 +96,7 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run daily:test` | Offline self-test of the Daily Run queue, daily themes and the calibration fix |
 | `npm run check` | Lint, every offline self-test, content audit and production build; run before pushing |
 | `npm run cards:test` | Offline self-test (23 checks) of custom flashcard ownership |
+| `node tests/smoke/systemStatus.mjs` | Browser test of System Status (needs `npm run dev:emulator` running; set `BASE_URL`) |
 | `node tests/smoke/signout.mjs` | Browser test of sign-out (needs `npm run dev:emulator` running; set `BASE_URL`) |
 | `npm run test` | Unit tests (vitest) in `tests/unit` |
 | `npm run content:factcheck` | Check flagged study items against AWS docs with DeepSeek web search (`DEEPSEEK_API_KEY`); `--limit N`, `--ids`, `--all` |
