@@ -68,9 +68,9 @@ Read 2026-12-03; check again before relying on them.
 
 | Phase | Work | State |
 | :-- | :--- | :--- |
-| 0 | Sandbox hardening: command path rules, lock lifetime, late-box cleanup | Draft PR #34: TEST VERIFIED, not live verified |
+| 0 | Sandbox hardening: command path rules, lock lifetime, late-box cleanup, failed-cleanup handling | **Not complete.** Draft PR #34 is TEST VERIFIED for lock and late-box behaviour; its path rules have an open gap found in review; failed-cleanup handling is not written. Nothing is live verified |
 | 1 | Documentation: this page and [ARCHITECTURE.md](ARCHITECTURE.md) | In review |
-| 2 | Queue recovery (publish fallback, stuck attempts, failure callback) and stronger template grading | Next |
+| 2 | Queue recovery (publish fallback, stuck attempts, failure callback) and stronger template grading | After phase 0 |
 | 3 | Versioned mission spec, sandbox provider interface, practical skill scored apart from recall | Proposed |
 | 4 | Break-and-repair packs: IAM first, then security groups and RDS, as simulated state | Proposed |
 | 5 | Durable evidence and replay | Needs the retention decision |

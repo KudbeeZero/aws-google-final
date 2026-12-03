@@ -6,7 +6,7 @@ Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Profes
 
 ## Waiting on the owner (do not start without a yes)
 
-0. **Box platform:** merge #33 and #34; one live run in a throwaway box to prove #34 (small cost); the privacy page says every sandbox is deleted, but the agent box is kept (wording change to approve).
+0. **Box platform:** #34 is **not ready**: approve a fix for the remaining path-rule gap and failed-cleanup handling, then one live run in a throwaway box (small cost), then merge decisions for #34 and #33; decide about 14 empty tables a review run created in the local PostgreSQL `postgres` database; the privacy page says every sandbox is deleted, but the agent box is kept (wording change to approve).
 
 1. **Sign in once on a server with the enforced policy** (`docs/live-tests.md`). #20 merged without a recorded real-account sign-in; the browser test reaches Google's account chooser only. Rollback: `CSP_MODE=report` on a server; on Pages, revert `public/_headers`.
 2. **Google sign-in fails on the public site** (`aws-google-final.pages.dev`: `auth/unauthorized-domain`, checked 2026-12-02). If it should work there, add that domain in Firebase Console, Authentication, Settings, Authorized domains.
@@ -27,6 +27,7 @@ Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Profes
 
 ## Ready for an agent (no owner decision needed)
 
+0. `tests/smoke/missions.mjs` still uses the old navigation to reach Labs; it passed 32 of 32 with that one line updated.
 1. Keep the vault true: after any change, update this page, [[prs]] and a session note.
 2. A browser test of resuming a pending mission attempt after leaving the page (no box needed: use a non-JSON IAM answer).
 3. Make account-deletion cleanup failures visible (they are silent today).

@@ -21,7 +21,7 @@ PR #17 was closed (superseded by #18).
 ## Open drafts
 
 - **#33**: documentation, including [ARCHITECTURE.md](ARCHITECTURE.md) and [BOX_PLATFORM.md](BOX_PLATFORM.md).
-- **#34** (HIGH RISK): sandbox hardening. Test verified; no real box run yet.
+- **#34** (HIGH RISK): sandbox hardening. **Not ready to merge:** a review found a remaining path-rule gap. No real box run yet.
 
 **Every merge to `main` publishes the web front end** to Cloudflare Pages (`aws-google-final.pages.dev`). There is no backend behind it, so `/api` features do not work there.
 

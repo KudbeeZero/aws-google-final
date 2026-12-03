@@ -256,9 +256,9 @@ Design, simulator limits and cost rules: [docs/BOX_PLATFORM.md](docs/BOX_PLATFOR
 
 | ID | Item | Status |
 | :--- | :--- | :--- |
-| I0 | Sandbox hardening: command path rules, agent lock lifetime, late-box cleanup | 🟡 Draft PR #34, test verified only |
+| I0 | Sandbox hardening: command path rules, agent lock lifetime, late-box cleanup, failed-cleanup handling | 🔴 Draft PR #34 is not ready: review found a remaining path-rule gap |
 | I1 | One authority for architecture and a platform plan | 🟡 Draft PR |
-| I2 | Queue recovery and stronger template grading | ⏳ Next |
+| I2 | Queue recovery and stronger template grading (three bugs reproduced locally) | ⏳ After I0 |
 | I3 | Versioned mission spec, sandbox provider interface, practical skill apart from recall | ⏳ Proposed |
 | I4 | Break-and-repair packs (IAM, security groups, RDS) | ⏳ Proposed |
 | I5 | Durable evidence and replay | ⏳ Needs the owner's retention decision |
