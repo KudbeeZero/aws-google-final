@@ -1,4 +1,4 @@
-import { integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 // Define the 'users' table
 export const users = pgTable("users", {
@@ -173,3 +173,37 @@ export const leaderboardEntries = pgTable("leaderboard_entries", {
   streak: integer("streak").default(0).notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// Professor Cloud Missions: one row per submission. Written only by the server; the learner's input is kept
+// only until grading finishes (then cleared). Deleted with the account and by Reset All Progress.
+export const missionAttempts = pgTable("mission_attempts", {
+  id: text("id").primaryKey(), // server-generated uuid
+  userId: integer("user_id")
+    .references(() => users.id)
+    .notNull(),
+  missionId: text("mission_id").notNull(),
+  status: text("status").default("queued").notNull(), // "queued" | "running" | "done" | "failed"
+  input: text("input"), // null once graded
+  checksJson: text("checks_json"), // [{id,label,passed}] once graded
+  passed: boolean("passed"),
+  xpAwarded: integer("xp_awarded").default(0).notNull(),
+  explanation: text("explanation"),
+  explainedBy: text("explained_by"), // "fixed" | model id
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  finishedAt: timestamp("finished_at"),
+});
+
+// First-clear record per learner and mission: XP is paid once, decided here, never by the client.
+export const missionProgress = pgTable(
+  "mission_progress",
+  {
+    userId: integer("user_id")
+      .references(() => users.id)
+      .notNull(),
+    missionId: text("mission_id").notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    firstClearedAt: timestamp("first_cleared_at"),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.missionId] })],
+);

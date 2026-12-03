@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 const loadBox = async () => (await import("@upstash/box")).Box;
 import { findS3LabChallenge, S3_LAB_SEED_FILE } from "../data/s3Labs.js";
 import { IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "./labScripts.js";
+import { acquireLock, releaseLock } from "./rateStore.js";
 
 export const LAB_LABEL = "cloudmaster-lab";
 const MAX_TEMPLATE_BYTES = 40_000;
@@ -132,12 +133,24 @@ export interface LabRunOptions {
   runner?: LabRunner;
 }
 
+// The agent box runs one lab at a time across ALL server instances. The in-process flag is the fast path; the
+// Redis lock covers several instances. Without Redis there is only one usable instance (deploy with
+// max-instances=1, see the launch checklist), so the in-process flag alone is enough there.
+export const AGENT_LOCK_KEY = "lock:agentbox";
+const AGENT_LOCK_TTL_MS = RUN_TIMEOUT_MS + 25_000; // run + cleanup, so a crashed run frees the box on its own
+
 async function runInAgentBox(
   files: { path: string; content: string }[],
   command: string,
 ): Promise<{ stdout: string; durationMs: number } | null> {
   if (!isAgentBoxConfigured() || agentBusy) return null;
   agentBusy = true;
+  const lockToken = randomUUID();
+  const lock = await acquireLock(AGENT_LOCK_KEY, lockToken, AGENT_LOCK_TTL_MS);
+  if (lock === "busy") {
+    agentBusy = false;
+    return null; // another instance is using the box: run in a throwaway box instead
+  }
   const started = Date.now();
   const dir = `${AGENT_ROOT}/${randomUUID()}`; // server-generated, never from input
   let box: Box | null = null;
@@ -168,6 +181,32 @@ async function runInAgentBox(
         console.warn("[boxLab] agent box cleanup failed:", cleanErr?.message || cleanErr);
       }
     }
+    if (lock === "acquired") await releaseLock(AGENT_LOCK_KEY, lockToken);
+    agentBusy = false;
+  }
+}
+
+/**
+ * Hygiene for the agent box (the QStash hygiene job): removes every leftover run folder and mock server, but only
+ * while holding the box lock, so it never interrupts a learner's run. Returns what happened.
+ */
+export async function cleanAgentBox(): Promise<"cleaned" | "busy" | "not_configured" | "failed"> {
+  if (!isAgentBoxConfigured()) return "not_configured";
+  if (agentBusy) return "busy";
+  agentBusy = true;
+  const token = randomUUID();
+  const lock = await acquireLock(AGENT_LOCK_KEY, token, 30_000);
+  try {
+    if (lock === "busy") return "busy";
+    const box = await withTimeout(getAgentBox(), 20_000, () => new Error("agent box unreachable"));
+    await withTimeout(box.exec.command(`rm -rf ${AGENT_ROOT}/*; pkill -f moto_server; true`), 15_000, () => new Error("cleanup timed out"));
+    return "cleaned";
+  } catch (err: any) {
+    console.warn("[boxLab] agent box hygiene failed:", err?.message || err);
+    agentBoxPromise = null;
+    return "failed";
+  } finally {
+    if (lock === "acquired") await releaseLock(AGENT_LOCK_KEY, token);
     agentBusy = false;
   }
 }

@@ -80,5 +80,28 @@ export const S3_LAB_CHALLENGES: S3LabChallenge[] = [
   },
 ];
 
+// Graded by Professor Cloud Missions only (not listed in the S3 Lab picker).
+export const MISSION_S3_CHALLENGES: S3LabChallenge[] = [
+  {
+    id: "mission-audit-bucket",
+    title: "Mission: the audit-logs bucket",
+    level: "Core",
+    examTie: "Versioning, Block Public Access and default encryption are the standard S3 data-protection trio (Security, Reliability).",
+    brief:
+      "Create the bucket cm-mission-audit, turn on versioning, turn on all four Block Public Access settings, and set default encryption to SSE-KMS (aws:kms).",
+    hints: [
+      "Start with aws s3api create-bucket.",
+      "Versioning, Block Public Access and encryption each have their own put-... command.",
+      "The encryption setting takes a JSON rule with SSEAlgorithm aws:kms.",
+    ],
+    checks: [
+      { id: "exists", label: "Bucket cm-mission-audit exists", type: "bucket_exists", bucket: "cm-mission-audit" },
+      { id: "versioning", label: "Versioning is enabled", type: "versioning", bucket: "cm-mission-audit" },
+      { id: "bpa", label: "All four Block Public Access settings are on", type: "public_access_block", bucket: "cm-mission-audit" },
+      { id: "kms", label: "Default encryption is SSE-KMS", type: "kms_encryption", bucket: "cm-mission-audit" },
+    ],
+  },
+];
+
 export const findS3LabChallenge = (id: unknown): S3LabChallenge | undefined =>
-  S3_LAB_CHALLENGES.find((c) => c.id === id);
+  S3_LAB_CHALLENGES.find((c) => c.id === id) || MISSION_S3_CHALLENGES.find((c) => c.id === id);

@@ -1,0 +1,339 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, Target, Trophy, X, XCircle } from "lucide-react";
+import { auth } from "../lib/firebase";
+import { track } from "../lib/analytics";
+import { triggerHaptic } from "../utils/haptics";
+import { addXP } from "../services/gamificationService";
+import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
+import { pickMission, weakestPillarOf } from "../services/missions";
+import { MISSIONS, type Mission } from "../data/missions";
+
+// Browser copy of what this learner has cleared, and which attempts already paid XP here (so a re-poll never pays
+// twice). The server is the source of truth; this is in progressReset's list.
+const LOCAL_KEY = "cm_missions_v1";
+interface LocalMissions {
+  cleared: string[];
+  paidAttempts: string[];
+  /** A submission whose result has not been shown yet (the learner left while it was queued). */
+  pending?: { attemptId: string; missionId: string };
+}
+const readLocal = (): LocalMissions => {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOCAL_KEY) || "{}");
+    return {
+      cleared: Array.isArray(v.cleared) ? v.cleared : [],
+      paidAttempts: Array.isArray(v.paidAttempts) ? v.paidAttempts : [],
+      pending: typeof v.pending?.attemptId === "string" && typeof v.pending?.missionId === "string" ? v.pending : undefined,
+    };
+  } catch {
+    return { cleared: [], paidAttempts: [] };
+  }
+};
+const writeLocal = (v: LocalMissions) => {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify({ cleared: v.cleared.slice(-50), paidAttempts: v.paidAttempts.slice(-100), pending: v.pending }));
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+interface AttemptView {
+  attemptId: string;
+  status: "queued" | "running" | "done" | "failed";
+  passed: boolean | null;
+  checks: { id: string; label: string; passed: boolean }[];
+  xpAwarded: number;
+  explanation: string | null;
+  error: string | null;
+}
+
+const POLL_MS = 1500;
+const POLL_LIMIT_MS = 120_000;
+const LAB_LABEL: Record<Mission["lab"], string> = { s3: "S3 (mock, AWS CLI)", iam: "IAM policy", template: "CloudFormation" };
+
+export interface ProfessorMissionsProps {
+  /** Compact layout inside the tutor panel. */
+  compact?: boolean;
+  onClose?: () => void;
+  /** Hands a fixed follow-up prompt to the tutor chat (built only from check labels, never learner input). */
+  onAskTutor?: (prompt: string) => void;
+}
+
+/**
+ * Professor Cloud Missions: a fixed hands-on task picked from the learner's weakest pillar, graded on the server
+ * by fixed checks in the sandbox, explained by the tutor. The XP reward is shown before starting and paid once.
+ */
+export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = false, onClose, onAskTutor }) => {
+  const { dispatchStudyEvent, memory } = useAgentWorkforce();
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [cleared, setCleared] = useState<string[]>(() => readLocal().cleared);
+  const recommended = useMemo(() => pickMission({ weakestPillar: weakestPillarOf(memory?.pillarScores as any), cleared }), [memory?.pillarScores, cleared]);
+  const [missionId, setMissionId] = useState<string>(recommended.id);
+  const mission = MISSIONS.find((m) => m.id === missionId) || recommended;
+  const [input, setInput] = useState<string>(mission.starter);
+  const [showHints, setShowHints] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState<AttemptView | null>(null);
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    cancelled.current = false;
+    fetch("/api/labs/missions")
+      .then((r) => (r.ok ? r.json() : null))
+      // A failed or rate-limited request leaves it unknown: never claim the sandbox is not configured without being told so.
+      .then((d) => d && !cancelled.current && setAvailable(Boolean(d.available)))
+      .catch(() => {});
+    // The server's record wins over this browser's copy (another device may have cleared a mission).
+    (async () => {
+      const token = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!token) return;
+      const res = await fetch("/api/labs/missions/progress", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+      const data = res && res.ok ? await res.json().catch(() => null) : null;
+      if (cancelled.current || !Array.isArray(data?.progress)) return;
+      const serverCleared = data.progress.filter((p: any) => p.cleared).map((p: any) => String(p.missionId));
+      setCleared(serverCleared);
+      writeLocal({ ...readLocal(), cleared: serverCleared });
+      // Pick up a result that finished after the learner left, so its XP and study record are not lost.
+      const pending = readLocal().pending;
+      const target = pending && MISSIONS.find((m) => m.id === pending.missionId);
+      if (!pending || !target) return;
+      const r = await fetch(`/api/labs/missions/attempts/${encodeURIComponent(pending.attemptId)}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+      if (cancelled.current || !r) return;
+      if (r.status === 404) return writeLocal({ ...readLocal(), pending: undefined });
+      const view = r.ok ? ((await r.json().catch(() => null)) as AttemptView | null) : null;
+      if (!view || (view.status !== "done" && view.status !== "failed")) return;
+      setMissionId(target.id);
+      setInput(target.starter);
+      finish(view, target);
+    })();
+    return () => {
+      cancelled.current = true;
+    };
+  }, []);
+
+  const choose = (id: string) => {
+    if (busy) return;
+    const next = MISSIONS.find((m) => m.id === id);
+    if (!next) return;
+    triggerHaptic("light");
+    setMissionId(id);
+    setInput(next.starter);
+    setAttempt(null);
+    setError("");
+    setShowHints(false);
+  };
+
+  const finish = (view: AttemptView, mission: Mission) => {
+    setAttempt(view);
+    if (view.status !== "done") return writeLocal({ ...readLocal(), pending: undefined });
+    const passed = view.passed === true;
+    track("mission_result", { mission: mission.id, passed });
+    dispatchStudyEvent({
+      sourceTab: "mission",
+      pillar: mission.pillar,
+      domainId: mission.domainId,
+      topic: `Mission: ${mission.title}`,
+      outcome: passed ? "mastered" : "incorrect",
+    } as any);
+    const local = readLocal();
+    if (view.xpAwarded > 0 && !local.paidAttempts.includes(view.attemptId)) {
+      addXP(view.xpAwarded, `Mission: ${mission.title}`);
+      local.paidAttempts.push(view.attemptId);
+    }
+    if (passed && !local.cleared.includes(mission.id)) local.cleared.push(mission.id);
+    local.pending = undefined;
+    writeLocal(local);
+    if (passed) {
+      setCleared(local.cleared);
+      triggerHaptic("success");
+    }
+  };
+
+  const submit = async () => {
+    if (busy || !input.trim()) return;
+    triggerHaptic("medium");
+    setBusy(true);
+    setError("");
+    setAttempt(null);
+    try {
+      const token = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!token) throw new Error("Sign in to play missions.");
+      track("mission_submit", { mission: mission.id });
+      const res = await fetch(`/api/labs/missions/${mission.id}/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ input }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || data?.error || `The mission could not start (${res.status}).`);
+      const attemptId = String(data.attemptId || "");
+      writeLocal({ ...readLocal(), pending: { attemptId, missionId: mission.id } });
+      const started = Date.now();
+      // Queued grading finishes in the background; poll the learner's own attempt until it is done.
+      while (!cancelled.current && Date.now() - started < POLL_LIMIT_MS) {
+        const r = await fetch(`/api/labs/missions/attempts/${attemptId}`, { headers: { Authorization: `Bearer ${token}` } });
+        const view = (await r.json().catch(() => null)) as AttemptView | null;
+        if (!r.ok || !view) throw new Error("Could not read the mission result.");
+        if (view.status === "done" || view.status === "failed") {
+          if (view.status === "failed") setError(view.error || "The sandbox could not grade this attempt. Please try again.");
+          finish(view, mission);
+          return;
+        }
+        setAttempt(view);
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      }
+      if (!cancelled.current) setError("Grading is taking longer than usual. Open this mission again in a minute to see the result.");
+    } catch (err: any) {
+      setError(err?.message || "The mission could not run. Please try again.");
+    } finally {
+      if (!cancelled.current) setBusy(false);
+    }
+  };
+
+  const askTutor = () => {
+    if (!attempt || !onAskTutor) return;
+    const failed = attempt.checks.filter((c) => !c.passed).map((c) => c.label);
+    onAskTutor(
+      attempt.passed
+        ? `I just cleared the mission "${mission.title}". Quiz me with two exam-style questions on why these settings matter.`
+        : `In the mission "${mission.title}" these checks failed: ${failed.join("; ")}. Give me one hint at a time without writing the answer, then check my understanding with one question.`,
+    );
+  };
+
+  const isCleared = cleared.includes(mission.id);
+  const pad = compact ? "p-4" : "p-5 sm:p-7";
+
+  return (
+    <section className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs`} aria-label="Professor Cloud Missions">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className={`font-display ${compact ? "text-lg" : "text-2xl sm:text-3xl"} font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2`}>
+            <Target className="w-5 h-5 text-[#FF9900] shrink-0" /> Professor Cloud Missions
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+            Real tasks, graded by fixed checks in an isolated sandbox. Professor Cloud explains anything that did not pass.
+          </p>
+        </div>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close missions" className="min-h-[44px] min-w-[44px] rounded-full inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer">
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+
+      <div className={`grid grid-cols-1 ${compact ? "" : "sm:grid-cols-3"} gap-2`} role="radiogroup" aria-label="Mission">
+        {MISSIONS.map((m) => {
+          const active = m.id === mission.id;
+          const done = cleared.includes(m.id);
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => choose(m.id)}
+              className={`min-h-[44px] text-left rounded-2xl border px-3 py-2.5 cursor-pointer transition-colors ${
+                active ? "border-[#FF9900] bg-amber-50/60 dark:bg-amber-500/10" : "border-slate-200 dark:border-slate-700 hover:border-slate-400"
+              }`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">{m.title}</span>
+                {done ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Cleared" /> : null}
+              </span>
+              <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <span>{LAB_LABEL[m.lab]}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-semibold text-[#c27400] dark:text-[#FF9900]">{done ? "Cleared" : `+${m.xp} XP on first clear`}</span>
+                {m.id === recommended.id && !done && <span className="px-1.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900">For you</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">{mission.scenario}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{mission.examTie}</p>
+        <ul className="space-y-1" aria-label="Checks">
+          {mission.checks.map((c) => {
+            const r = attempt?.status === "done" ? attempt.checks.find((x) => x.id === c.id) : undefined;
+            return (
+              <li key={c.id} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                {r ? (r.passed ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" /> : <XCircle className="w-4 h-4 text-rose-500 shrink-0" />) : <Circle className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />}
+                <span>{c.label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <label className="block">
+        <span className="sr-only">{mission.lab === "s3" ? "Your AWS CLI commands" : "Your answer"}</span>
+        <textarea
+          key={mission.id}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          spellCheck={false}
+          rows={Math.max(compact ? 7 : 10, Math.min(16, mission.starter.split("\n").length + 1))}
+          className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-[13px] leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#FF9900]/60"
+        />
+      </label>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={busy || available === false || !input.trim()}
+          className="min-h-[44px] px-5 rounded-full bg-[#FF9900] text-slate-950 text-sm font-bold inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-50 cursor-pointer"
+        >
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+          {busy ? (attempt?.status === "running" ? "Grading in the sandbox..." : "Queued...") : isCleared ? "Run again (practice)" : "Submit mission"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowHints((v) => !v)}
+          className="min-h-[44px] px-4 rounded-full border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 cursor-pointer"
+        >
+          <Lightbulb className="w-4 h-4" /> {showHints ? "Hide hints" : "Hints"}
+        </button>
+      </div>
+      {available === false && <p className="text-xs text-slate-500">The sandbox is not configured on this server, so missions cannot be graded here.</p>}
+      {showHints && (
+        <ul className="list-disc pl-5 space-y-1 text-sm text-slate-600 dark:text-slate-300">
+          {mission.hints.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+        </ul>
+      )}
+
+      {error && (
+        <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+          {error}
+        </p>
+      )}
+
+      {attempt?.status === "done" && (
+        <div
+          role="status"
+          className={`rounded-2xl border p-4 space-y-2 ${
+            attempt.passed ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-500/10" : "border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10"
+          }`}
+        >
+          <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            {attempt.passed ? <Trophy className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-amber-600" />}
+            {attempt.passed ? (attempt.xpAwarded > 0 ? `Mission cleared: +${attempt.xpAwarded} XP` : "Mission cleared again (XP is paid on the first clear only)") : "Not yet: see the checks above"}
+          </p>
+          {attempt.explanation && <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{attempt.explanation}</p>}
+          {onAskTutor && (
+            <button type="button" onClick={askTutor} className="min-h-[40px] px-3 rounded-full bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+              <MessageCircle className="w-3.5 h-3.5" /> {attempt.passed ? "Quiz me on this" : "Ask Professor Cloud for a hint"}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default ProfessorMissions;

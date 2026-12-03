@@ -1,14 +1,18 @@
-import React, { useState } from "react";
-import { Database, FlaskConical, KeyRound } from "lucide-react";
+import React, { Suspense, useState } from "react";
+import { Database, FlaskConical, KeyRound, Target } from "lucide-react";
 import { TemplateDoctor } from "./TemplateDoctor";
 import { S3Lab } from "./S3Lab";
+import { Skeleton } from "./Skeleton";
 import { triggerHaptic } from "../utils/haptics";
 import { ProCard } from "./ProCard";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
-type LabId = "s3" | "iam" | "cloudformation";
+const ProfessorMissions = React.lazy(() => import("./ProfessorMissions"));
+
+type LabId = "missions" | "s3" | "iam" | "cloudformation";
 
 const LABS: { id: LabId; label: string; icon: React.ElementType }[] = [
+  { id: "missions", label: "Missions", icon: Target },
   { id: "s3", label: "S3 Lab", icon: Database },
   { id: "iam", label: "IAM Linter", icon: KeyRound },
   { id: "cloudformation", label: "Template Doctor", icon: FlaskConical },
@@ -45,7 +49,7 @@ export const SandboxLabs: React.FC<SandboxLabsProps> = ({ user, onLaunchProfesso
   return (
     <div className="space-y-4">
       <ProCard variant="banner" signedIn={Boolean(user?.uid) && !user?.isAnonymous} />
-      <div role="tablist" aria-label="Sandbox labs" className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/70">
+      <div role="tablist" aria-label="Sandbox labs" className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/70">
         {LABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -64,7 +68,15 @@ export const SandboxLabs: React.FC<SandboxLabsProps> = ({ user, onLaunchProfesso
           </button>
         ))}
       </div>
-      {lab === "s3" ? (
+      {lab === "missions" ? (
+        <Suspense fallback={<Skeleton className="h-96 w-full rounded-3xl" />}>
+          <ProfessorMissions
+            onAskTutor={(prompt) =>
+              onLaunchProfessorDrill({ sourceTab: "mission", topic: "Professor Cloud Mission", preferredMode: "socratic", summonAgent: "professor", prompt })
+            }
+          />
+        </Suspense>
+      ) : lab === "s3" ? (
         <S3Lab user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
       ) : (
         <TemplateDoctor key={lab} kind={lab} user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />

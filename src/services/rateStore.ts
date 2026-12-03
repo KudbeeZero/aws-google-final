@@ -13,6 +13,53 @@ const redisConfig = () => {
 
 export const isRedisRateStoreConfigured = (): boolean => redisConfig() !== null;
 
+async function redisCommand(cmd: string[]): Promise<{ result?: unknown; error?: string } | null> {
+  const cfg = redisConfig();
+  if (!cfg) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REDIS_TIMEOUT_MS);
+  try {
+    const res = await fetch(cfg.url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(cmd),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`Redis HTTP ${res.status}`);
+    return (await res.json()) as { result?: unknown; error?: string };
+  } catch (err: any) {
+    const now = Date.now();
+    if (now - lastWarnAt > 60_000) {
+      lastWarnAt = now;
+      console.warn("[rateStore] Redis unavailable:", err?.message || err);
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type LockResult = "acquired" | "busy" | "unavailable";
+
+/**
+ * Takes a lock shared by every server instance (`SET key token NX PX ttl`). "unavailable" means Redis is not
+ * configured or unreachable, and the caller decides whether to fall back to an in-process lock.
+ */
+export async function acquireLock(key: string, token: string, ttlMs: number): Promise<LockResult> {
+  const out = await redisCommand(["SET", key, token, "NX", "PX", String(Math.max(1000, Math.floor(ttlMs)))]);
+  if (!out || out.error) return "unavailable";
+  return out.result === "OK" ? "acquired" : "busy";
+}
+
+// Deletes the lock only if this caller still holds it, so an expired lock taken over by another run is never
+// released by the slow run that lost it.
+const RELEASE_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
+
+export async function releaseLock(key: string, token: string): Promise<boolean> {
+  const out = await redisCommand(["EVAL", RELEASE_SCRIPT, "1", key, token]);
+  return Boolean(out && !out.error && out.result === 1);
+}
+
 /**
  * Atomically increments `key` and makes sure it expires after `ttlSeconds`.
  * Returns the new count, or null when Redis is unavailable (caller must fall back).
