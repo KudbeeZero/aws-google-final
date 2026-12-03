@@ -47,6 +47,18 @@ const SAMPLE_POLICY = `{
 }
 `;
 
+const TIGHT_EXAMPLE = `{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::example-photos/*",
+      "Condition": { "Bool": { "aws:SecureTransport": "true" } }
+    }
+  ]
+}`;
+
 /** The IAM policy linter. (CloudFormation has its own screen: TemplateDoctorPro.) */
 const CFG = {
   title: "IAM Policy Linter",
@@ -175,6 +187,20 @@ export const TemplateDoctor: React.FC<TemplateDoctorProps> = ({ user, onLaunchPr
         </div>
 
         {gate}
+
+        <details className="rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-1">
+          <summary className="min-h-[44px] flex items-center text-sm font-semibold text-slate-900 dark:text-white cursor-pointer">New to IAM policies? The four parts, with an example</summary>
+          <div className="pb-3 space-y-2 text-sm text-slate-700 dark:text-slate-200">
+            <ul className="list-disc pl-5 space-y-1">
+              <li><b>Effect</b>: Allow or Deny. An explicit Deny always wins.</li>
+              <li><b>Action</b>: what may be done, such as s3:GetObject.</li>
+              <li><b>Resource</b>: what it may be done to, written as an ARN.</li>
+              <li><b>Condition</b> (optional): when it applies, such as only over TLS.</li>
+            </ul>
+            <pre className="rounded-lg bg-slate-900 text-slate-100 p-2.5 text-xs font-mono whitespace-pre-wrap break-all">{TIGHT_EXAMPLE}</pre>
+            <p>Everything that is not allowed is refused. Start narrow and add only what a task needs.</p>
+          </div>
+        </details>
 
         <div className="space-y-3">
           <label htmlFor={inputId} className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">

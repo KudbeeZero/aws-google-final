@@ -5,6 +5,8 @@ import { track } from "../lib/analytics";
 import { triggerHaptic } from "../utils/haptics";
 import { AWS_SIX_PILLARS } from "../types/workforce";
 import { compareCheckups, type CheckupLike, type RuleResult, type TemplateReview } from "../lib/templateReview";
+import { LessonBody } from "./CheckLesson";
+import { ruleLesson } from "../data/labLessons";
 import { Skeleton } from "./Skeleton";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
@@ -96,6 +98,12 @@ const RuleRow: React.FC<{ r: RuleResult }> = ({ r }) => (
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-snug">{r.status === "unknown" ? "This value is only known at deploy time, so it is not scored." : r.why}</p>
         {r.status === "fail" && <p className="text-sm text-slate-800 dark:text-slate-100 leading-snug">Fix: {r.fix}</p>}
       </>
+    )}
+    {r.status === "fail" && ruleLesson(r.ruleId) && (
+      <details className="text-sm">
+        <summary className="min-h-[44px] flex items-center text-xs font-semibold text-sky-700 dark:text-sky-300 cursor-pointer">Show an example and the trap</summary>
+        <LessonBody lesson={ruleLesson(r.ruleId)!} />
+      </details>
     )}
     <p className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
       <span>{pillarName(r.pillar)}</span>
