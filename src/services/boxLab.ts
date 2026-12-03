@@ -131,7 +131,17 @@ export type LabRunner = "throwaway" | "agent";
 export interface LabRunOptions {
   /** Prefer the long-lived agent box; falls back to a throwaway box when it is busy or unavailable. */
   runner?: LabRunner;
+  /** Live Box: told when the sandbox is ready and the run starts. Reporting only; never changes the result. */
+  onProgress?: (stage: "box_ready" | "running", text: string) => void;
 }
+
+const report = (opts: LabRunOptions | undefined, stage: "box_ready" | "running", text: string) => {
+  try {
+    opts?.onProgress?.(stage, text);
+  } catch {
+    // a broken listener must not break the lab
+  }
+};
 
 // The agent box runs one lab at a time across ALL server instances. The in-process flag is the fast path; the
 // Redis lock covers several instances. Without Redis there is only one usable instance (deploy with
@@ -142,6 +152,7 @@ const AGENT_LOCK_TTL_MS = RUN_TIMEOUT_MS + 25_000; // run + cleanup, so a crashe
 async function runInAgentBox(
   files: { path: string; content: string }[],
   command: string,
+  opts: LabRunOptions = {},
 ): Promise<{ stdout: string; durationMs: number } | null> {
   if (!isAgentBoxConfigured() || agentBusy) return null;
   agentBusy = true;
@@ -160,7 +171,9 @@ async function runInAgentBox(
     return await withTimeout(
       (async () => {
         await b.exec.command(`mkdir -p ${dir}`);
+        report(opts, "box_ready", "Professor Cloud's sandbox is awake");
         for (const f of files) await b.files.write({ path: `${dir}/${f.path}`, content: f.content });
+        report(opts, "running", "Running your work in the sandbox");
         const run = await b.exec.command(`cd ${dir} && ${command}`);
         return { stdout: stdoutOf(run), durationMs: Date.now() - started };
       })(),
@@ -221,17 +234,17 @@ async function runLab(
     throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
   }
   if (opts.runner === "agent") {
-    const result = await runInAgentBox(files, command);
+    const result = await runInAgentBox(files, command, opts);
     if (result) return { ...result, ranIn: "agent" };
   }
-  return { ...(await runInLabBox(files, command)), ranIn: "throwaway" };
+  return { ...(await runInLabBox(files, command, opts)), ranIn: "throwaway" };
 }
 
 /**
  * Restores the lab snapshot into a fresh deny-all Box, writes `files`, runs the fixed `command`,
  * and always deletes the box. User input only ever reaches the box as file contents.
  */
-async function runInLabBox(files: { path: string; content: string }[], command: string): Promise<{ stdout: string; durationMs: number }> {
+async function runInLabBox(files: { path: string; content: string }[], command: string, opts: LabRunOptions = {}): Promise<{ stdout: string; durationMs: number }> {
   if (!isBoxLabConfigured()) {
     throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
   }
@@ -252,7 +265,9 @@ async function runInLabBox(files: { path: string; content: string }[], command: 
           labels: [LAB_LABEL],
           networkPolicy: { mode: "deny-all" },
         });
+        report(opts, "box_ready", "A fresh sandbox is ready");
         for (const f of files) await box.files.write(f);
+        report(opts, "running", "Running your work in the sandbox");
         const run = await box.exec.command(command);
         return { stdout: stdoutOf(run), durationMs: Date.now() - started };
       })(),

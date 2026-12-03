@@ -6,7 +6,7 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 
 ## Project status (2026-12-02)
 
-Runs fully on a developer laptop; **not yet deployed and not yet submitted to the App Store**. Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
+Runs fully on a developer laptop; **not yet deployed and not yet submitted to the App Store**. Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Professor Cloud Missions with a Live Box view of the sandbox, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
 
 ## Documentation map
 
@@ -14,6 +14,10 @@ Runs fully on a developer laptop; **not yet deployed and not yet submitted to th
 | :--- | :--- |
 | [ROADMAP.md](ROADMAP.md) | Single source of truth for status, next steps and every phase (A to H) |
 | [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents |
+| [CLAUDE.md](CLAUDE.md) | Start-and-stop routine for agent sessions |
+| [vault/](vault/Home.md) | Obsidian vault: project memory, [NEXT](vault/NEXT.md) steps, owner decisions, the ten product ideas and one note per working session |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Open PR stack, merge order and the owner's waiting decisions |
+| [postman/](postman/) | API contract tests (Postman collection, run with Newman) |
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
 | [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
 | [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md) | Runbook for deploying the backend to Cloud Run and Cloud SQL |
@@ -91,6 +95,8 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run firebase:login` | Log the Firebase CLI in (opens a browser; one time per machine) |
 | `npm run firebase:auth` | Deploy the `auth` block in `firebase.json` (turns on Email/Password and Anonymous sign-in) |
 | `npm run firebase:rules` | Deploy `firestore.rules` |
+| `npm run session:brief` | Prints `vault/NEXT.md`, the newest session note and git state (also run by the Claude Code SessionStart hook) |
+| `npm run session:note -- <slug>` | Creates today's session note in `vault/sessions/`, pre-filled from git |
 | `npm run api:test` | Postman collection (`postman/`) with newman, Contract folder only; needs the app on port 3011 with `npm run dev:emulator` |
 | `npm run box:agent` | Create Professor Cloud's long-lived lab box once and print `AGENT_BOX_ID` (`-- --status` lists boxes, `-- --delete --yes` removes it) |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |

@@ -33,99 +33,236 @@
       "item": [
         {
           "name": "Health",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/health" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "List missions (public, rewards shown up front)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/labs/missions" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "const body = pm.response.json();",
-            "pm.test('three fixed missions', () => pm.expect(body.missions.map(m => m.id)).to.eql(['m-audit-bucket', 'm-least-reader', 'm-encrypted-template']));",
-            "pm.test('every mission shows its XP and checks', () => body.missions.forEach(m => { pm.expect(m.xp).to.be.above(0); pm.expect(m.checks.length).to.be.above(0); }));",
-            "pm.test('no solution or grading internals leak', () => body.missions.forEach(m => pm.expect(m).to.not.have.property('s3ChallengeId')));"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/labs/missions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('three fixed missions', () => pm.expect(body.missions.map(m => m.id)).to.eql(['m-audit-bucket', 'm-least-reader', 'm-encrypted-template']));",
+                  "pm.test('every mission shows its XP and checks', () => body.missions.forEach(m => { pm.expect(m.xp).to.be.above(0); pm.expect(m.checks.length).to.be.above(0); }));",
+                  "pm.test('no solution or grading internals leak', () => body.missions.forEach(m => pm.expect(m).to.not.have.property('s3ChallengeId')));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Guest submit is refused (401)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/labs/missions/m-least-reader/submit",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"input\":\"{}\"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"input\":\"{}\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401', () => pm.response.to.have.status(401));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Guest progress is refused (401)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/labs/missions/progress" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401', () => pm.response.to.have.status(401));"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/labs/missions/progress"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Unknown mission (404)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/labs/missions/m-does-not-exist/submit",
-            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{idToken}}" }],
-            "body": { "mode": "raw", "raw": "{\"input\":\"aws s3 ls\"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"input\":\"aws s3 ls\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('signed in (emulator token present)', () => pm.expect(pm.environment.get('idToken'), 'start the Auth Emulator and set emulatorUrl').to.be.a('string').and.not.empty);",
-            "pm.test('404', () => pm.response.to.have.status(404));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('signed in (emulator token present)', () => pm.expect(pm.environment.get('idToken'), 'start the Auth Emulator and set emulatorUrl').to.be.a('string').and.not.empty);",
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Empty input is refused before any box run (400)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/labs/missions/m-audit-bucket/submit",
-            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{idToken}}" }],
-            "body": { "mode": "raw", "raw": "{\"input\":\"   \"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"input\":\"   \"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('400', () => pm.response.to.have.status(400));",
-            "pm.test('invalid_input', () => pm.expect(pm.response.json().code).to.eql('invalid_input'));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('invalid_input', () => pm.expect(pm.response.json().code).to.eql('invalid_input'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Too many commands are refused (400)",
           "event": [
-            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
-              "pm.variables.set('manyCommands', JSON.stringify(Array(16).fill('aws s3 ls').join('\\n')));"
-            ] } },
-            { "listen": "test", "script": { "type": "text/javascript", "exec": [
-              "pm.test('400', () => pm.response.to.have.status(400));"
-            ] } }
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('manyCommands', JSON.stringify(Array(16).fill('aws s3 ls').join('\\n')));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
           ],
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/labs/missions/m-audit-bucket/submit",
-            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{idToken}}" }],
-            "body": { "mode": "raw", "raw": "{\"input\":{{manyCommands}}}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"input\":{{manyCommands}}}"
+            }
           }
         },
         {
           "name": "Oversized document is refused (413)",
           "event": [
-            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
-              "pm.variables.set('bigInput', JSON.stringify('x'.repeat(10241)));"
-            ] } },
-            { "listen": "test", "script": { "type": "text/javascript", "exec": [
-              "pm.test('413', () => pm.response.to.have.status(413));"
-            ] } }
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('bigInput', JSON.stringify('x'.repeat(10241)));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('413', () => pm.response.to.have.status(413));"
+                ]
+              }
+            }
           ],
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/labs/missions/m-least-reader/submit",
-            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{idToken}}" }],
-            "body": { "mode": "raw", "raw": "{\"input\":{{bigInput}}}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"input\":{{bigInput}}}"
+            }
           }
         },
         {
@@ -133,46 +270,187 @@
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/labs/missions/attempts/00000000-0000-4000-8000-000000000000",
-            "header": [{ "key": "Authorization", "value": "Bearer {{idToken}}" }]
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('404', () => pm.response.to.have.status(404));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Malformed attempt id (404)",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/labs/missions/attempts/..%2F..%2Fetc",
-            "header": [{ "key": "Authorization", "value": "Bearer {{idToken}}" }]
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('404', () => pm.response.to.have.status(404));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guest Live Box events are refused (401)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/labs/missions/attempts/00000000-0000-4000-8000-000000000000/events",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Someone else’s Live Box events are not found (404)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/labs/missions/attempts/00000000-0000-4000-8000-000000000000/events",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Starting someone else’s attempt is not found (404)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/missions/attempts/00000000-0000-4000-8000-000000000000/run",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guest cannot start an attempt (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/missions/attempts/00000000-0000-4000-8000-000000000000/run",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Own progress (signed in)",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/labs/missions/progress",
-            "header": [{ "key": "Authorization", "value": "Bearer {{idToken}}" }]
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));",
-            "pm.test('a list', () => pm.expect(pm.response.json().progress).to.be.an('array'));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('a list', () => pm.expect(pm.response.json().progress).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Unsigned grade job is refused",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/jobs/grade-mission",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"attemptId\":\"00000000-0000-4000-8000-000000000000\"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"attemptId\":\"00000000-0000-4000-8000-000000000000\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401 (or 503 when jobs are not configured)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 (or 503 when jobs are not configured)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Forged grade-job signature is refused",
@@ -180,46 +458,120 @@
             "method": "POST",
             "url": "{{baseUrl}}/api/jobs/grade-mission",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Upstash-Signature", "value": "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJVcHN0YXNoIn0.Zm9yZ2Vk" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Upstash-Signature",
+                "value": "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJVcHN0YXNoIn0.Zm9yZ2Vk"
+              }
             ],
-            "body": { "mode": "raw", "raw": "{\"attemptId\":\"00000000-0000-4000-8000-000000000000\"}" }
+            "body": {
+              "mode": "raw",
+              "raw": "{\"attemptId\":\"00000000-0000-4000-8000-000000000000\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401 (or 503 when jobs are not configured)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 (or 503 when jobs are not configured)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Unsigned hygiene job is refused",
-          "request": { "method": "POST", "url": "{{baseUrl}}/api/jobs/box-hygiene", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{}" } },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401 (or 503 when jobs are not configured)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
-          ] } }]
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/jobs/box-hygiene",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 (or 503 when jobs are not configured)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Box model gateway without a token is refused",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/box-llm",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\"prompt\":\"hello\"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"prompt\":\"hello\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401 (or 503 when the gateway is off)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));",
-            "pm.test('never echoes a key', () => pm.expect(pm.response.text()).to.not.match(/xai-|sk-/));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 (or 503 when the gateway is off)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));",
+                  "pm.test('never echoes a key', () => pm.expect(pm.response.text()).to.not.match(/xai-|sk-/));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Box model gateway with a forged token is refused",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/box-llm",
-            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer eyJhIjoieCIsImV4cCI6OTk5OTk5OTk5OTk5OX0.Zm9yZ2Vk" }],
-            "body": { "mode": "raw", "raw": "{\"prompt\":\"hello\"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer eyJhIjoieCIsImV4cCI6OTk5OTk5OTk5OTk5OX0.Zm9yZ2Vk"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"prompt\":\"hello\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('401 (or 503 when the gateway is off)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 (or 503 when the gateway is off)', () => pm.expect(pm.response.code).to.be.oneOf([401, 503]));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -231,35 +583,119 @@
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/labs/missions/m-least-reader/submit",
-            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{idToken}}" }],
-            "body": { "mode": "raw", "raw": "{\"input\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":\\\"s3:GetObject\\\",\\\"Resource\\\":\\\"arn:aws:s3:::cm-mission-reports/*\\\"}]}\"}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"input\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":\\\"s3:GetObject\\\",\\\"Resource\\\":\\\"arn:aws:s3:::cm-mission-reports/*\\\"}]}\"}"
+            }
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('202', () => pm.response.to.have.status(202));",
-            "pm.environment.set('attemptId', pm.response.json().attemptId);"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202', () => pm.response.to.have.status(202));",
+                  "pm.environment.set('attemptId', pm.response.json().attemptId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Start grading (inline mode; 409 when the queue grades it)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/missions/attempts/{{attemptId}}/run",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"started or queued\", () => pm.expect([200, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Live Box events",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/labs/missions/attempts/{{attemptId}}/events?after=0",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"events array\", () => pm.expect(d.events).to.be.an(\"array\"));",
+                  "pm.test(\"has checks once final\", () => { if (d.status === \"final\") pm.expect(d.events.some(e => e.type === \"check\")).to.equal(true); });"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Poll the attempt until done",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/labs/missions/attempts/{{attemptId}}",
-            "header": [{ "key": "Authorization", "value": "Bearer {{idToken}}" }]
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{idToken}}"
+              }
+            ]
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "const body = pm.response.json();",
-            "const tries = Number(pm.environment.get('pollTries') || 0);",
-            "if ((body.status === 'queued' || body.status === 'running') && tries < 60) {",
-            "  pm.environment.set('pollTries', tries + 1);",
-            "  setTimeout(() => {}, 1500);",
-            "  pm.execution.setNextRequest('Poll the attempt until done');",
-            "} else {",
-            "  pm.environment.unset('pollTries');",
-            "  pm.test('done', () => pm.expect(body.status).to.eql('done'));",
-            "  pm.test('passed with a checks array', () => { pm.expect(body.passed).to.eql(true); pm.expect(body.checks).to.be.an('array').with.length(4); });",
-            "  pm.test('the learner input is not returned', () => pm.expect(body).to.not.have.property('input'));",
-            "}"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "const tries = Number(pm.environment.get('pollTries') || 0);",
+                  "if ((body.status === 'queued' || body.status === 'running') && tries < 60) {",
+                  "  pm.environment.set('pollTries', tries + 1);",
+                  "  setTimeout(() => {}, 1500);",
+                  "  pm.execution.setNextRequest('Poll the attempt until done');",
+                  "} else {",
+                  "  pm.environment.unset('pollTries');",
+                  "  pm.test('done', () => pm.expect(body.status).to.eql('done'));",
+                  "  pm.test('passed with a checks array', () => { pm.expect(body.passed).to.eql(true); pm.expect(body.checks).to.be.an('array').with.length(4); });",
+                  "  pm.test('the learner input is not returned', () => pm.expect(body).to.not.have.property('input'));",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

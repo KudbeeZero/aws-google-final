@@ -36,7 +36,9 @@
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs",
-    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run test && npm run content:audit && npm run build"
+    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run test && npm run content:audit && npm run build",
+    "session:brief": "node scripts/session-brief.mjs",
+    "session:note": "node scripts/session-note.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",

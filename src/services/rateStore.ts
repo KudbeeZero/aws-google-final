@@ -60,6 +60,25 @@ export async function releaseLock(key: string, token: string): Promise<boolean> 
   return Boolean(out && !out.error && out.result === 1);
 }
 
+// Appends to a capped, expiring list in one step. Returns the new item's index, -1 when the list is full.
+const APPEND_SCRIPT =
+  "local n = redis.call('LLEN', KEYS[1]) if n >= tonumber(ARGV[2]) then return -1 end " +
+  "redis.call('RPUSH', KEYS[1], ARGV[1]) redis.call('PEXPIRE', KEYS[1], ARGV[3]) return n";
+
+/** Shared event list (Live Box). Returns the index, -1 when full, or null when Redis is unavailable. */
+export async function appendToList(key: string, value: string, maxItems: number, ttlMs: number): Promise<number | null> {
+  const out = await redisCommand(["EVAL", APPEND_SCRIPT, "1", key, value, String(maxItems), String(Math.max(1000, Math.floor(ttlMs)))]);
+  if (!out || out.error || typeof out.result !== "number") return null;
+  return out.result;
+}
+
+/** Items from index `from` to the end, or null when Redis is unavailable. */
+export async function readList(key: string, from: number): Promise<string[] | null> {
+  const out = await redisCommand(["LRANGE", key, String(Math.max(0, Math.floor(from))), "-1"]);
+  if (!out || out.error || !Array.isArray(out.result)) return null;
+  return out.result.map(String);
+}
+
 /**
  * Atomically increments `key` and makes sure it expires after `ttlSeconds`.
  * Returns the new count, or null when Redis is unavailable (caller must fall back).

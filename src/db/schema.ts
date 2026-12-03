@@ -191,6 +191,7 @@ export const missionAttempts = pgTable("mission_attempts", {
   explainedBy: text("explained_by"), // "fixed" | model id
   error: text("error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  startedAt: timestamp("started_at"), // set when a grader claims the attempt; a stale claim can be taken over
   finishedAt: timestamp("finished_at"),
 });
 

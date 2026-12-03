@@ -11,6 +11,7 @@ CREATE TABLE "mission_attempts" (
 	"explained_by" text,
 	"error" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
+	"started_at" timestamp,
 	"finished_at" timestamp
 );
 --> statement-breakpoint

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, Target, Trophy, X, XCircle } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { track } from "../lib/analytics";
@@ -7,6 +7,11 @@ import { addXP } from "../services/gamificationService";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { pickMission, weakestPillarOf } from "../services/missions";
 import { MISSIONS, type Mission } from "../data/missions";
+import { Skeleton } from "./Skeleton";
+import { enterFocusMode } from "../lib/focusMode";
+import type { LiveBoxEvent } from "./LiveBox";
+
+const LiveBox = lazy(() => import("./LiveBox"));
 
 // Browser copy of what this learner has cleared, and which attempts already paid XP here (so a re-poll never pays
 // twice). The server is the source of truth; this is in progressReset's list.
@@ -47,8 +52,7 @@ interface AttemptView {
   error: string | null;
 }
 
-const POLL_MS = 1500;
-const POLL_LIMIT_MS = 120_000;
+const POLL_LIMIT_MS = 150_000;
 const LAB_LABEL: Record<Mission["lab"], string> = { s3: "S3 (mock, AWS CLI)", iam: "IAM policy", template: "CloudFormation" };
 
 export interface ProfessorMissionsProps {
@@ -75,7 +79,11 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
+  const [liveEvents, setLiveEvents] = useState<LiveBoxEvent[]>([]);
+  const [watching, setWatching] = useState(false);
   const cancelled = useRef(false);
+  // A run is a full-attention moment: keep ambient pop-ups quiet while the sandbox works.
+  useEffect(() => (busy ? enterFocusMode() : undefined), [busy]);
 
   useEffect(() => {
     cancelled.current = false;
@@ -102,10 +110,18 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
       if (cancelled.current || !r) return;
       if (r.status === 404) return writeLocal({ ...readLocal(), pending: undefined });
       const view = r.ok ? ((await r.json().catch(() => null)) as AttemptView | null) : null;
-      if (!view || (view.status !== "done" && view.status !== "failed")) return;
+      if (!view) return;
       setMissionId(target.id);
       setInput(target.starter);
-      finish(view, target);
+      if (view.status === "done" || view.status === "failed") return finish(view, target);
+      // Still waiting: watch it again (and start it if no queue is grading it; the server ignores a second start).
+      setBusy(true);
+      try {
+        const final = await watchAttempt(pending.attemptId, token, view.status === "queued");
+        if (final) finish(final, target);
+      } finally {
+        if (!cancelled.current) setBusy(false);
+      }
     })();
     return () => {
       cancelled.current = true;
@@ -120,8 +136,61 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
     setMissionId(id);
     setInput(next.starter);
     setAttempt(null);
+    setLiveEvents([]);
     setError("");
     setShowHints(false);
+  };
+
+  /**
+   * Live Box: long-polls the attempt's events until the run is final, then reads the graded attempt.
+   * With `start`, it also starts inline grading (no queue): that request stays open while the sandbox works.
+   */
+  const watchAttempt = async (attemptId: string, token: string, start: boolean): Promise<AttemptView | null> => {
+    const authHeader = { Authorization: `Bearer ${token}` };
+    setLiveEvents([]);
+    setWatching(true);
+    let runError = "";
+    const run = start
+      ? fetch(`/api/labs/missions/attempts/${attemptId}/run`, { method: "POST", headers: authHeader })
+          .then(async (r) => {
+            if (!r.ok && r.status !== 409) runError = (await r.json().catch(() => null))?.error || "Grading failed. Please try again.";
+          })
+          .catch(() => {
+            runError = "Lost the connection to the sandbox.";
+          })
+      : Promise.resolve();
+    try {
+      let after = 0;
+      let final = false;
+      const started = Date.now();
+      while (!cancelled.current && !final && Date.now() - started < POLL_LIMIT_MS) {
+        const r = await fetch(`/api/labs/missions/attempts/${attemptId}/events?after=${after}`, { headers: authHeader }).catch(() => null);
+        if (!r || !r.ok) {
+          if (runError) break;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          continue;
+        }
+        const data = await r.json().catch(() => null);
+        const events: LiveBoxEvent[] = Array.isArray(data?.events) ? data.events : [];
+        if (events.length) {
+          after = events[events.length - 1].seq + 1;
+          setLiveEvents((prev) => [...prev, ...events].slice(-200));
+        }
+        final = data?.status === "final";
+        if (!final && runError) break;
+      }
+      await run;
+      const r = await fetch(`/api/labs/missions/attempts/${attemptId}`, { headers: authHeader }).catch(() => null);
+      const view = r && r.ok ? ((await r.json().catch(() => null)) as AttemptView | null) : null;
+      if (view && (view.status === "done" || view.status === "failed")) {
+        if (view.status === "failed") setError(view.error || "The sandbox could not grade this attempt. Please try again.");
+        return view;
+      }
+      if (!cancelled.current) setError(runError || "Grading is taking longer than usual. Open this mission again in a minute to see the result.");
+      return null;
+    } finally {
+      if (!cancelled.current) setWatching(false);
+    }
   };
 
   const finish = (view: AttemptView, mission: Mission) => {
@@ -156,6 +225,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
     setBusy(true);
     setError("");
     setAttempt(null);
+    setLiveEvents([]);
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) throw new Error("Sign in to play missions.");
@@ -169,21 +239,9 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
       if (!res.ok) throw new Error(data?.message || data?.error || `The mission could not start (${res.status}).`);
       const attemptId = String(data.attemptId || "");
       writeLocal({ ...readLocal(), pending: { attemptId, missionId: mission.id } });
-      const started = Date.now();
-      // Queued grading finishes in the background; poll the learner's own attempt until it is done.
-      while (!cancelled.current && Date.now() - started < POLL_LIMIT_MS) {
-        const r = await fetch(`/api/labs/missions/attempts/${attemptId}`, { headers: { Authorization: `Bearer ${token}` } });
-        const view = (await r.json().catch(() => null)) as AttemptView | null;
-        if (!r.ok || !view) throw new Error("Could not read the mission result.");
-        if (view.status === "done" || view.status === "failed") {
-          if (view.status === "failed") setError(view.error || "The sandbox could not grade this attempt. Please try again.");
-          finish(view, mission);
-          return;
-        }
-        setAttempt(view);
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      }
-      if (!cancelled.current) setError("Grading is taking longer than usual. Open this mission again in a minute to see the result.");
+      // Inline (no queue): this page starts the grading. Queued: QStash starts it. Either way, watch it live.
+      const view = await watchAttempt(attemptId, token, data.via === "inline");
+      if (view && !cancelled.current) finish(view, mission);
     } catch (err: any) {
       setError(err?.message || "The mission could not run. Please try again.");
     } finally {
@@ -288,7 +346,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
           className="min-h-[44px] px-5 rounded-full bg-[#FF9900] text-slate-950 text-sm font-bold inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-50 cursor-pointer"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-          {busy ? (attempt?.status === "running" ? "Grading in the sandbox..." : "Queued...") : isCleared ? "Run again (practice)" : "Submit mission"}
+          {busy ? "Running in the sandbox..." : isCleared ? "Run again (practice)" : "Submit mission"}
         </button>
         <button
           type="button"
@@ -311,6 +369,12 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ compact = 
         <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
           {error}
         </p>
+      )}
+
+      {(watching || liveEvents.length > 0) && (
+        <Suspense fallback={<Skeleton className="h-40 w-full rounded-2xl" />}>
+          <LiveBox events={liveEvents} live={watching} />
+        </Suspense>
       )}
 
       {attempt?.status === "done" && (

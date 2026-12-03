@@ -78,6 +78,18 @@ for (const [label, options] of [
     await section.getByRole("button", { name: /Hints/ }).click();
     await page.screenshot({ path: `${SHOTS}/missions-${label}-${scheme}.png`, fullPage: false });
 
+    // Live Box: an answer that is not JSON is graded without starting a sandbox, but runs the full live flow.
+    await section.locator("textarea").fill("this is not a JSON policy");
+    await section.getByRole("button", { name: /Submit mission/ }).click();
+    const log = section.getByRole("log");
+    const logShown = await log.waitFor({ timeout: 20000 }).then(() => true, () => false);
+    t(`${label}/${scheme}: the Live Box opens`, logShown);
+    const result = section.getByRole("status");
+    const graded = await result.waitFor({ timeout: 60000 }).then(() => true, () => false);
+    t(`${label}/${scheme}: the Live Box streams checks to a result`, graded && (await log.innerText()).includes("Only s3:GetObject is allowed"), graded ? "" : "no result");
+    await log.scrollIntoViewIfNeeded().catch(() => {});
+    await page.screenshot({ path: `${SHOTS}/missions-livebox-${label}-${scheme}.png`, fullPage: false });
+
     // Tutor > "Mission for you"
     await page.getByRole("button", { name: /^Tutor$/ }).first().click().catch(() => {});
     const missionBtn = page.getByRole("button", { name: "Mission for you" });

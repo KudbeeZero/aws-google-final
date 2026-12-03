@@ -37,13 +37,14 @@ import {
 } from "./src/db/schema.js";
 import { MISSIONS, findMission } from "./src/data/missions.js";
 import { checkMissionInput, gradeMission, fixedExplanation, type MissionGrade } from "./src/services/missions.js";
+import { emitMissionEvent, isFinalEvent, stepEventsFor, waitForMissionEvents } from "./src/services/missionEvents.js";
 import { queueConfig, publishGradeJob, verifyQStashSignature, signingKeys, GRADE_JOB_PATH, HYGIENE_JOB_PATH } from "./src/services/missionQueue.js";
 import { generateWithExtraModels, gatewaySecret, verifyGatewayToken, GATEWAY_CALLS_PER_ATTEMPT, GATEWAY_PROMPT_CHARS } from "./src/services/extraModels.js";
 import { incrementCounter } from "./src/services/rateStore.js";
 import { sanitizeEvent, ANON_ID_PATTERN } from "./src/services/analyticsEvents.js";
 import { getEntitlement, setEntitlement, proGatingEnabled } from "./src/services/entitlements.js";
 import { listTop, upsertEntry, removeEntry, importLegacyIfEmpty } from "./src/services/leaderboardStore.js";
-import { eq, desc, and, gte, sql } from "drizzle-orm";
+import { eq, desc, and, or, gte, sql } from "drizzle-orm";
 import { SEED_VERIFIED_QUESTIONS } from "./src/data/saaAndPillarQuestions.js";
 
 dotenv.config();
@@ -1139,27 +1140,50 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
   }
 
   type GradeOutcome = "done" | "retry" | "skipped";
+  // A run takes at most ~60 s plus cleanup and explanation; a claim older than this belongs to a lost grader.
+  const STALE_CLAIM_MS = 180_000;
 
   /** Grades one attempt. Idempotent: a finished attempt is never graded twice (QStash may redeliver). */
   async function runMissionAttempt(attemptId: string, opts: { finalTry: boolean }): Promise<GradeOutcome> {
-    const [attempt] = await db.select().from(missionAttempts).where(eq(missionAttempts.id, attemptId)).limit(1);
-    if (!attempt || attempt.status === "done" || attempt.status === "failed" || attempt.input == null) return "skipped";
+    // Claim the attempt atomically: only a queued attempt, or one whose grader vanished (crash, lost instance) more
+    // than STALE_CLAIM_MS ago, can be started. Two graders (inline + QStash redelivery) never run it at once.
+    const [attempt] = await db
+      .update(missionAttempts)
+      .set({ status: "running", startedAt: new Date() })
+      .where(
+        and(
+          eq(missionAttempts.id, attemptId),
+          sql`${missionAttempts.input} is not null`,
+          or(
+            eq(missionAttempts.status, "queued"),
+            and(eq(missionAttempts.status, "running"), sql`${missionAttempts.startedAt} < now() - make_interval(secs => ${STALE_CLAIM_MS / 1000})`),
+          ),
+        ),
+      )
+      .returning();
+    if (!attempt || attempt.input == null) return "skipped";
     const mission = findMission(attempt.missionId);
     if (!mission) return "skipped";
-    await db.update(missionAttempts).set({ status: "running" }).where(eq(missionAttempts.id, attemptId));
+    const live = (e: Parameters<typeof emitMissionEvent>[1]) => emitMissionEvent(attemptId, e);
+    await live({ type: "queued", text: `Mission: ${mission.title}` });
 
     let labResult: unknown;
+    const labOpts = {
+      runner: "agent" as const,
+      onProgress: (stage: "box_ready" | "running", text: string) => void live({ type: stage, text }),
+    };
     try {
       labResult =
         mission.lab === "s3"
-          ? await runS3Lab(mission.s3ChallengeId, attempt.input, { runner: "agent" })
+          ? await runS3Lab(mission.s3ChallengeId, attempt.input, labOpts)
           : mission.lab === "iam"
-          ? await lintIamPolicy(attempt.input, { runner: "agent" })
-          : await lintCloudFormation(attempt.input, { runner: "agent" });
+          ? await lintIamPolicy(attempt.input, labOpts)
+          : await lintCloudFormation(attempt.input, labOpts);
     } catch (err: any) {
       const transient = !(err instanceof LabError) || ["busy", "timeout", "sandbox_failed"].includes(err.code);
       if (transient && !opts.finalTry) {
         await db.update(missionAttempts).set({ status: "queued" }).where(eq(missionAttempts.id, attemptId));
+        await live({ type: "queued", text: "The sandbox is busy. Your mission is back in the queue." });
         return "retry";
       }
       const message = err instanceof LabError ? err.message : "The sandbox could not run the check. Please try again.";
@@ -1167,10 +1191,15 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
         .update(missionAttempts)
         .set({ status: "failed", input: null, error: message, finishedAt: new Date() })
         .where(eq(missionAttempts.id, attemptId));
+      await live({ type: "failed", text: message });
       return "done";
     }
 
+    for (const e of stepEventsFor(mission.lab, labResult)) await live(e);
+    await live({ type: "grading", text: "Checking the result" });
     const grade = gradeMission(mission.id, labResult, attempt.input);
+    for (const c of grade.checks) await live({ type: "check", id: c.id, text: c.label, ok: c.passed });
+    if (!grade.passed) await live({ type: "explaining", text: "Professor Cloud is looking at what failed" });
     const explanation = await explainMission(mission.id, grade);
 
     // First clear pays XP once: the conditional update claims it atomically, so two passing attempts cannot both pay.
@@ -1205,6 +1234,7 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
         })
         .where(eq(missionAttempts.id, attemptId));
     });
+    await live({ type: "done", ok: grade.passed, text: grade.passed ? "Mission cleared" : "Not yet: see what to fix" });
     return "done";
   }
 
@@ -1241,8 +1271,15 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
     if (!labAvailability().s3Lab) return res.status(503).json({ error: "The sandbox is not configured on this server.", code: "not_configured" });
     if (req.dbUser?.isFallback) return res.status(503).json({ error: "Missions need the database, which is unavailable right now.", code: "no_database" });
 
+    // An answer is kept only until it is graded: drop this learner's own attempts that were never started.
+    await db
+      .update(missionAttempts)
+      .set({ status: "failed", input: null, error: "This attempt was never started.", finishedAt: new Date() })
+      .where(and(eq(missionAttempts.userId, req.dbUser.id), eq(missionAttempts.status, "queued"), sql`${missionAttempts.createdAt} < now() - interval '15 minutes'`));
+
     const attemptId = crypto.randomUUID();
     await db.insert(missionAttempts).values({ id: attemptId, userId: req.dbUser.id, missionId: mission.id, input: input.value });
+    await emitMissionEvent(attemptId, { type: "queued", text: "Mission received" });
 
     const cfg = queueConfig();
     if (cfg) {
@@ -1253,26 +1290,58 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
         console.warn("[missions] QStash publish failed, grading inline:", err?.message || err);
       }
     }
-    // No queue: grade now, behind the cross-instance box lock (runInAgentBox), and return the finished attempt.
-    try {
-      await runMissionAttempt(attemptId, { finalTry: true });
-    } catch (err: any) {
-      console.error("[missions] inline grading failed:", err?.message || err);
-      await db.update(missionAttempts).set({ status: "failed", input: null, error: "Grading failed. Please try again.", finishedAt: new Date() }).where(eq(missionAttempts.id, attemptId));
-    }
-    return res.status(202).json({ attemptId, status: "graded", via: "inline" });
+    // No queue: the client calls /run next and watches the Live Box while that request grades (the work happens
+    // inside a request, so it keeps CPU on Cloud Run), behind the cross-instance box lock.
+    return res.status(202).json({ attemptId, status: "queued", via: "inline" });
   });
 
-  app.get("/api/labs/missions/attempts/:id", requireAuth, async (req: any, res) => {
-    if (req.dbUser?.isFallback) return res.status(404).json({ error: "Attempt not found." });
+  // Owner-only lookup shared by the attempt routes: anyone else gets the same 404 as a missing id.
+  const ownAttempt = async (req: any) => {
+    if (req.dbUser?.isFallback) return null;
     const id = String(req.params.id || "");
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(404).json({ error: "Attempt not found." });
-    // Owner-only: the row must belong to the caller; anyone else gets the same 404 as a missing id.
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     const [a] = await db
       .select()
       .from(missionAttempts)
       .where(and(eq(missionAttempts.id, id), eq(missionAttempts.userId, req.dbUser.id)))
       .limit(1);
+    return a ?? null;
+  };
+
+  // Inline grading (no queue configured). Idempotent: runMissionAttempt only starts a queued attempt.
+  app.post("/api/labs/missions/attempts/:id/run", requireAuth, async (req: any, res) => {
+    const a = await ownAttempt(req);
+    if (!a) return res.status(404).json({ error: "Attempt not found." });
+    if (queueConfig()) return res.status(409).json({ error: "This attempt is graded by the queue." });
+    try {
+      const outcome = await runMissionAttempt(a.id, { finalTry: true });
+      return res.json({ outcome });
+    } catch (err: any) {
+      console.error("[missions] inline grading failed:", err?.message || err);
+      await db.update(missionAttempts).set({ status: "failed", input: null, error: "Grading failed. Please try again.", finishedAt: new Date() }).where(eq(missionAttempts.id, a.id));
+      await emitMissionEvent(a.id, { type: "failed", text: "Grading failed. Please try again." });
+      return res.status(500).json({ error: "Grading failed. Please try again." });
+    }
+  });
+
+  // Live Box: long-poll for events at or after ?after=n (owner-only, up to 20 s). Plain JSON; the client renders text.
+  app.get("/api/labs/missions/attempts/:id/events", requireAuth, async (req: any, res) => {
+    const a = await ownAttempt(req);
+    if (!a) return res.status(404).json({ error: "Attempt not found." });
+    const after = Math.max(0, Math.min(10_000, Number(req.query.after) || 0));
+    const finished = a.status === "done" || a.status === "failed";
+    let closed = false;
+    // res "close" before we answer means the learner left (req "close" fires as soon as the body is read).
+    res.on("close", () => {
+      closed = true;
+    });
+    const events = await waitForMissionEvents(a.id, after, finished ? 0 : 20_000, 500, () => closed);
+    if (closed) return;
+    res.json({ events, status: finished || events.some(isFinalEvent) ? "final" : "live" });
+  });
+
+  app.get("/api/labs/missions/attempts/:id", requireAuth, async (req: any, res) => {
+    const a = await ownAttempt(req);
     if (!a) return res.status(404).json({ error: "Attempt not found." });
     let checks: unknown = [];
     try {
