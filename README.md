@@ -17,6 +17,7 @@ Runs fully on a developer laptop; **not yet deployed and not yet submitted to th
 | [CLAUDE.md](CLAUDE.md) | Start-and-stop routine for agent sessions |
 | [vault/](vault/Home.md) | Obsidian vault: project memory, [NEXT](vault/NEXT.md) steps, owner decisions, the ten product ideas and one note per working session |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | Open PR stack, merge order and the owner's waiting decisions |
+| [docs/live-tests.md](docs/live-tests.md) | Tests against real Redis, QStash, the agent box and the explainer models; results; the owner's phone and Google sign-in checklist |
 | [postman/](postman/) | API contract tests (Postman collection, run with Newman) |
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
 | [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
@@ -98,6 +99,9 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run session:brief` | Prints `vault/NEXT.md`, the newest session note and git state (also run by the Claude Code SessionStart hook) |
 | `npm run session:note -- <slug>` | Creates today's session note in `vault/sessions/`, pre-filled from git |
 | `npm run api:test` | Postman collection (`postman/`) with newman, Contract folder only; needs the app on port 3011 with `npm run dev:emulator` |
+| `npm run api:test:live` | Postman "Live" folder: one real mission run in the agent box (owner's OK first); pass `--env-var idToken=<emulator token>` |
+| `npm run redis:live-test` | Box lock and Live Box event list against real Upstash Redis with 6 processes; uses and removes `test:redislive:*` keys only |
+| `npm run explainer:live-test` | One real Inception and one xAI mission explanation (2 small paid calls); `-- xai` for one provider |
 | `npm run box:agent` | Create Professor Cloud's long-lived lab box once and print `AGENT_BOX_ID` (`-- --status` lists boxes, `-- --delete --yes` removes it) |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |

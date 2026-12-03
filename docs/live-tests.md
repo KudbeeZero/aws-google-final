@@ -1,0 +1,88 @@
+# Live tests
+
+Tests that use real services: Upstash Redis, QStash, the agent box, and the paid explainer models. They are **not** part of `npm run check`. Any test that uses the agent box or a paid API needs the owner's OK first. Never print a key; report only pass/fail.
+
+## How to run them
+
+| Test | Command | Uses | Cost |
+| :--- | :--- | :--- | :--- |
+| Box lock and Live Box events across several instances | `npm run redis:live-test` | Real Upstash Redis, 6 Node processes | ~150 Redis commands. Uses only `test:redislive:*` keys and deletes them |
+| Backup explainers (Inception, then xAI) | `npm run explainer:live-test` (or `-- xai`) | Inception and xAI APIs | 2 short paid calls, fixed mission data only |
+| Mission queue (signed jobs, flow control) | QStash dev server + `node tests/smoke/queue-live.mjs` | Local QStash, agent box | 2 agent-box runs |
+| Postman Live folder | `npm run api:test:live -- --env-var idToken=<emulator token>` | Agent box | 1 agent-box run |
+| Postman Contract folder | `npm run api:test` (add `--env-var idToken=...` for the signed-in requests) | Local server only | Free |
+
+### Queue mode on this machine
+
+QStash only delivers to a public HTTPS address. Until the backend is deployed, use Upstash's local dev server.
+
+1. Install the dev server once, in a scratch folder (not the repo): `npm install @upstash/qstash-cli`. npm holds back its postinstall step, so run `node node_modules/@upstash/qstash-cli/install.js`. That step only downloads the official binary from `artifacts.upstash.com`.
+2. Start it on a free port: `qstash dev -port 8089`. It prints a local URL, token and two signing keys. These are fixed development values, not your account's keys.
+3. Start the app **from Bash**:
+   ```bash
+   QSTASH_URL=http://127.0.0.1:8089 QSTASH_TOKEN=<dev token> \
+   QSTASH_CURRENT_SIGNING_KEY=<dev key> QSTASH_NEXT_SIGNING_KEY=<dev key> \
+   MISSION_JOB_BASE_URL=http://localhost:3011 \
+   UPSTASH_REDIS_REST_URL= UPSTASH_REDIS_REST_TOKEN= PORT=3011 npm run dev:emulator
+   ```
+   `GET /api/labs/missions` must report `queued: true`.
+4. Run the tests, then stop the app, the dev server and the Auth Emulator (port 9099 can outlive its parent). Check the agent box is clean: no run folders, no `moto_server`, and 0 `cloudmaster-lab` boxes.
+
+### Running unit tests on Windows
+
+Run vitest from a working directory with an **uppercase** drive letter (`C:\...`), for example from PowerShell. From a `c:\...` working directory (the VS Code workspace path, and the Bash tool here), vitest loads itself twice and every file fails with "Cannot read properties of undefined (reading 'config')" or "failed to find the current suite". CI (Linux) is not affected.
+
+## Results, 2026-12-02 (after #16 and #18 merged)
+
+- **Redis, 16/16.**
+  - 6 processes raced for one lock: exactly one won and the other 5 saw "busy".
+  - When a holder's TTL expired, a new holder took the lock, and the late holder could not release it.
+  - 30 concurrent appends to a list capped at 20: indexes 0 to 19 were each given out once, and the other 10 were refused as full.
+  - The list expires on its own. No test keys were left.
+- **Explainers.** Both used the production prompt (fixed mission data, no learner text). Neither wrote out the full solution, though both named the commands to use.
+  - Inception `mercury-3`: answered in 1.3 s, 4 sentences.
+  - xAI `grok-4.20-0309-non-reasoning`: answered in 1.0 s, 3 sentences.
+- **Queue, 8/8.**
+  - Two learners submitted at the same moment. Both got 202 "via qstash", and the inline `/run` returned 409.
+  - Signed jobs were delivered by the QStash dev server and verified by the job route.
+  - Both attempts passed. Their box runs did not overlap (one ended before the other started).
+  - Both stored answers were cleared in the database.
+- **Postman.**
+  - Live folder: 6 requests, 8 assertions, 0 failures (in queue mode, "Start grading" correctly answered 409).
+  - Contract folder in queue mode: 20 requests, 27 assertions, 0 failures.
+- **Real QStash.** The account token works (`GET /v2/schedules`: 200, 0 schedules). Delivery to a deployed URL is still untested (it needs the Cloud Run deploy).
+- **Afterwards.** Agent box: 0 run folders, no mock server, 0 throwaway boxes.
+
+## Owner results
+
+- 2026-12-02: the owner reports the app was tested on mobile and Google sign-in works. Device, browser, address used and CSP console output were not recorded.
+
+## Only the owner can do these
+
+### Real Google sign-in (also unblocks the CSP switch)
+
+1. `npm run dev` (not the emulator) and open `http://localhost:3000`.
+2. Sign in with Google using a real account.
+   - If the pop-up closes at once, `localhost` is missing from Firebase Console → Authentication → Settings → Authorized domains.
+3. Check:
+   - The header shows your name.
+   - Progress saves (change something, reload, and it is still there).
+   - Sign-out clears the device.
+   - The browser console shows no CSP report for the Google pop-up.
+4. Tell the agent the result. Only then can `CSP_MODE=enforce` be considered.
+
+### Real phones
+
+The iOS app has never been built in Xcode. For now, test the web app on a phone over the local network:
+
+1. `npm run dev` (it already listens on every network interface) and open `http://<laptop-ip>:3000` on the phone, on the same Wi-Fi. Windows Firewall may ask to allow Node on private networks. Google sign-in will not work at a LAN address (the domain isn't authorized), so test as a guest.
+2. Check:
+   - Today loads.
+   - A Daily Run plays with sound and with mute.
+   - Professor Missions opens, and the Live Box scrolls only inside its own panel.
+   - Dark mode works.
+   - The bottom navigation sits above the home bar.
+   - Text inputs do not zoom on focus.
+3. Note the phone model, the browser and anything that looks wrong, with a screenshot.
+
+A native build (haptics, Sign in with Apple, the privacy manifest) needs a Mac with Xcode and the Apple Developer account.

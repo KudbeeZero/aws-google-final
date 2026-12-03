@@ -6,11 +6,14 @@ Live list: `docs/HANDOFF.md` in the repo, or `gh pr list`. See [[memory]] and [[
 
 - #1 to #8: the product tranche, sign-out reset (#5), starting XP 0 (#6), fact-check agent (#7), tutor quota fix (#8).
 - #9 to #15 (owner's one-time permission): store research (#9), fact-check report (#10), security headers and report-only CSP (#11), System Status (#12), Firestore rules tests (#13), study days by local date (#14), first question only for new learners (#15).
+- #16 and #18 (owner's yes: "you can merge the pr's and move forward"). The scratch integration with main passed first (check, 104 unit tests, 68 rules tests, the production bundle started). The only conflict was in `.env.example` (kept both sides). Merged bottom-up: #16, then #18 retargeted to main and merged with green CI.
+  - #16: Professor Cloud runs labs in the kept agent box.
+  - #18: Missions, Live Box, the Redis box lock, Postman, the Inception/xAI explainers, this vault.
+
+## Closed
+
+- #17 `docs/memory-sync`: superseded by #18 (its vault named the agent box in a public file).
 
 ## Open drafts
 
-- **#16** `feat/professor-sandbox` → main. Professor Cloud runs labs in the kept agent box. HIGH RISK. Held: its in-process lock was not safe across server instances. The Redis lock that fixes this is in #18.
-- **#17** `docs/memory-sync` → main. The first vault, handoff and CLAUDE.md. Held: it named the agent box in a public file. Superseded by #18, which carries the vault without box ids; close #17 once that lands.
-- **#18** `feat/professor-missions` → `feat/professor-sandbox` (stacked on #16). Professor Cloud Missions, Live Box, the Redis box lock, Postman tests, Inception/xAI explainers, this vault and the session routine. HIGH RISK (new tables, account deletion, privacy text).
-
-Merge order when the owner says yes: #16, then #18 (retarget it to main after #16 merges), then close #17.
+- **#19** `test/live-integrations` → main: the live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, `missionExplainPrompt` with a unit test. Low risk.

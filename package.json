@@ -38,7 +38,10 @@
     "elevenlabs": "elevenlabs",
     "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run test && npm run content:audit && npm run build",
     "session:brief": "node scripts/session-brief.mjs",
-    "session:note": "node scripts/session-note.mjs"
+    "session:note": "node scripts/session-note.mjs",
+    "api:test:live": "newman run postman/cloudmaster-missions.postman_collection.json -e postman/local.postman_environment.json --folder \"Live (uses the sandbox, owner's OK first)\"",
+    "redis:live-test": "tsx scripts/redis-live-test.ts",
+    "explainer:live-test": "tsx scripts/explainer-live-test.ts"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",
