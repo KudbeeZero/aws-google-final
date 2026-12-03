@@ -10,10 +10,12 @@ export interface PatchVerdict {
   fixed: string[];
   /** Logical ids of resources the patch adds. */
   added: string[];
+  /** Scheduled data deletion the patch introduces or changes. Not a rejection: the learner has to be told. */
+  deletes: string[];
 }
 
 export function judgePatch(before: CheckupLike, after: CheckupLike): PatchVerdict {
-  const reject = (reasons: string[]): PatchVerdict => ({ proven: false, reasons: reasons.slice(0, 12), fixed: [], added: [] });
+  const reject = (reasons: string[]): PatchVerdict => ({ proven: false, reasons: reasons.slice(0, 12), fixed: [], added: [], deletes: [] });
   if (!before.review) return reject(["The original template could not be read, so a fix cannot be compared with it."]);
   if (!after.review) return reject(["The proposed template could not be read as CloudFormation."]);
 
@@ -44,5 +46,6 @@ export function judgePatch(before: CheckupLike, after: CheckupLike): PatchVerdic
     reasons: [],
     fixed: [...openProblems(before)].filter(([k]) => !left.has(k)).map(([, v]) => v),
     added: after.review.resources.filter((r) => !existing.has(r.id)).map((r) => r.id),
+    deletes: after.review.deletions.filter((d) => !before.review!.deletions.includes(d)),
   };
 }

@@ -78,3 +78,9 @@ M .env.example
 ?? src/services/doctorModels.ts
 ?? tests/unit/doctorModels.test.ts
 ```
+
+## Later the same day: live test
+
+- Owner chose "Run the live test". Results are in `docs/live-tests.md`: sandbox checkup, practice deploy, and a hint plus proven fix from each provider; no boxes left over.
+- Both fixes added object deletion. Changed: prompt asks for transitions, the verdict lists new deletions, the screen warns. Verified with unit tests (156) and the simulated screen test (44/44); not re-run against a model.
+- The lab quota (15 a day) blocked the owner while testing; the local server was restarted with 100. No code or `.env` change.

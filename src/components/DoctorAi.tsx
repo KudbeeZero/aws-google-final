@@ -12,6 +12,7 @@ interface Fix {
   original: string;
   fixed: string[];
   added: string[];
+  deletes: string[];
   provider: string;
   reasons: string[];
 }
@@ -122,6 +123,15 @@ export const DoctorAi: React.FC<Props> = ({ template, providers, onUse }) => {
           </p>
           <ul className="space-y-1 text-sm text-slate-700 dark:text-slate-200">{fix.fixed.map((f) => <li key={f} className="break-words">Fixed: {f}</li>)}</ul>
           {fix.added.length > 0 && <p className="text-sm text-amber-700 dark:text-amber-300 break-words">It also adds: {fix.added.join(", ")}</p>}
+          {fix.deletes?.length > 0 && (
+            <div className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 p-3.5 text-sm text-rose-800 dark:text-rose-200 space-y-1">
+              <p className="flex items-start gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> This fix deletes data on a schedule
+              </p>
+              <ul className="list-disc pl-5">{fix.deletes.map((d) => <li key={d} className="break-words">{d}</li>)}</ul>
+              <p>Passing the checks does not mean you can afford to lose it.</p>
+            </div>
+          )}
           <p className="text-sm text-slate-600 dark:text-slate-300">The sandbox cannot tell whether the template still does what you intended. Read the changes before using them.</p>
           <pre aria-label="Proposed changes" tabIndex={0} className="max-h-96 overflow-auto rounded-2xl bg-slate-950 p-3 font-mono text-xs leading-relaxed">
             {collapseDiff(lineDiff(fix.original, fix.template)).map((l, i) => (

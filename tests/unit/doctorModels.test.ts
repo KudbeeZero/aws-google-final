@@ -24,6 +24,14 @@ describe("judgePatch", () => {
     expect(judgePatch(sick, healed).fixed.join()).toContain("Logs");
   });
 
+  it("says what a proven patch will delete", () => {
+    expect(judgePatch(sick, healed).deletes).toEqual(["Logs: log entries are deleted after 30 days"]);
+    const bucket = (rule: object) => checkupOf({ Resources: { B: { Type: "AWS::S3::Bucket", Properties: { LifecycleConfiguration: { Rules: [rule] } } } } });
+    expect(bucket({ Status: "Enabled", ExpirationInDays: 365 }).review!.deletions).toEqual(["B: objects are deleted after 365 days"]);
+    expect(bucket({ Status: "Enabled", Transitions: [{ StorageClass: "GLACIER", TransitionInDays: 90 }] }).review!.deletions).toEqual([]);
+    expect(judgePatch(healed, healed).deletes).toEqual([]);
+  });
+
   it.each([
     ["the problem remains", sick],
     ["the resource is deleted", checkupOf({ Resources: {} })],

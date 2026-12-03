@@ -20,5 +20,5 @@ Approved by the owner 2026-12-02. **The proprietary rule: AI proposes, the sandb
 ## Phases
 
 1. **Template Doctor Pro, code-graded** (built): pillar score from fixed rules (`src/lib/templateReview.ts`), what-changed since the last checkup, practice deploy in moto, three template challenges (260 XP).
-2. **Verified Fix and Pair Doctor** (built 2026-12-02, draft PR): the server calls DeepSeek, then xAI; the offline box only proves the patch (`src/lib/patchJudge.ts`: no cfn-lint errors, every decided rule passes, no resource removed or switched off, linter not silenced). Challenge copies are refused (matched by resource names, so renaming gets around it). Off unless `DOCTOR_AI=on`. **No real model call yet.** HIGH RISK.
+2. **Verified Fix and Pair Doctor** (built 2026-12-02, draft PR): the server calls DeepSeek, then xAI; the offline box only proves the patch (`src/lib/patchJudge.ts`: no cfn-lint errors, every decided rule passes, no resource removed or switched off, linter not silenced). Challenge copies are refused (matched by resource names, so renaming gets around it). Off unless `DOCTOR_AI=on`. Run live 2026-12-02: both providers proved a fix of the sick example on the first try (`docs/live-tests.md`). Both added object deletion, so the screen now warns about it. HIGH RISK.
 3. Later ideas, each with its own go-ahead.

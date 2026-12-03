@@ -71,7 +71,7 @@ for (const [label, options, navLabel] of [
   await ctx.route("**/api/labs/template-hint", (route) => json(route, { tier: route.request().postDataJSON().tier, hint: "Which setting keeps stored objects unreadable on disk?", provider: "DeepSeek (based in China)" }));
   await ctx.route("**/api/labs/template-fix", (route) => {
     const original = route.request().postDataJSON().template;
-    return json(route, { proven: true, attempts: 1, provider: "xAI", fixed: ["AdminRole: IAM policies avoid wildcards"], added: [], template: original.replace('Action: "*"', "Action: s3:GetObject") });
+    return json(route, { proven: true, attempts: 1, provider: "xAI", fixed: ["AdminRole: IAM policies avoid wildcards"], added: [], deletes: ["AppLogs: log entries are deleted after 90 days"], template: original.replace('Action: "*"', "Action: s3:GetObject") });
   });
   await ctx.route("**/api/labs/template-doctor", (route) => {
     const encrypted = checkups++ > 0;
@@ -145,6 +145,7 @@ for (const [label, options, navLabel] of [
   await ai.getByRole("button", { name: "Fix it with AI" }).click();
   await ai.getByText("Proven in the sandbox").waitFor({ timeout: 30000 });
   t(`${label}: the proven fix is shown as a diff`, /\+\s+Action: s3:GetObject/.test(await ai.locator("pre").innerText()));
+  t(`${label}: a fix that deletes data says so`, await ai.getByText("This fix deletes data on a schedule").isVisible());
   t(`${label}: AI help has no sideways scroll`, await noSideways());
   await ai.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/labs-doctor-ai-${label}.png` });
