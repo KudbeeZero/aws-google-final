@@ -90,7 +90,10 @@ schema: edit `src/db/schema.ts`, run `npm run db:generate`, commit the new SQL f
 5. Run `SMOKE_AI=0 BASE_URL=https://<service-url> npm run smoke`.
 6. Queue: set `MISSION_JOB_BASE_URL`, redeploy, then create a QStash schedule for the box-hygiene job (`/api/jobs/box-hygiene`).
    Creating it is a cloud action and needs the owner's yes. Then run `tests/smoke/queue-live.mjs` against real QStash.
-7. Optional: a custom domain with Cloud Run domain mapping; set a Cloud Run max-instances cap to bound cost.
+7. Sandbox: the run boundary needs the lab snapshot's `sudo`, `setpriv`, `ss` and tools under `/home/boxuser`. If the snapshot
+   is rebuilt, run one lab of each kind in a throwaway box before relying on it. System Status shows the kept box as
+   degraded if it cannot be proved clean.
+8. Optional: a custom domain with Cloud Run domain mapping; set a Cloud Run max-instances cap to bound cost.
 
 ## 6. Known limits and cleanup
 

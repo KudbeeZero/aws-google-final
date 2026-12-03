@@ -1,12 +1,12 @@
 # NEXT: what to work on, in order
 
-Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Professor Cloud, Service Glossary). Two drafts wait: #33 (documents) and #34 (sandbox hardening, HIGH RISK). Platform plan: `docs/BOX_PLATFORM.md`. The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
+Updated 2026-12-03 (after #34, the sandbox boundary, merged). One draft waits: #35 (privacy wording). Platform plan: `docs/BOX_PLATFORM.md`. The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
 
 **Heads-up: merging to `main` publishes the web front end** to the public Cloudflare Pages site (no backend there). Treat a merge as a front-end release.
 
 ## Waiting on the owner (do not start without a yes)
 
-0. **Box platform:** #34 is **not ready**: approve a fix for the remaining path-rule gap and failed-cleanup handling, then one live run in a throwaway box (small cost), then merge decisions for #34 and #33; decide about 14 empty tables a review run created in the local PostgreSQL `postgres` database; the privacy page says every sandbox is deleted, but the agent box is kept (wording change to approve).
+0. **Box platform:** read and decide #35 (privacy wording). The kept agent box has not run the new boundary: one mission run there needs a yes. 14 empty tables from a test migration stay in the local PostgreSQL `postgres` database (owner: keep for now).
 
 1. **Sign in once on a server with the enforced policy** (`docs/live-tests.md`). #20 merged without a recorded real-account sign-in; the browser test reaches Google's account chooser only. Rollback: `CSP_MODE=report` on a server; on Pages, revert `public/_headers`.
 2. **Google sign-in fails on the public site** (`aws-google-final.pages.dev`: `auth/unauthorized-domain`, checked 2026-12-02). If it should work there, add that domain in Firebase Console, Authentication, Settings, Authorized domains.
@@ -22,12 +22,12 @@ Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Profes
 ## Asked for by the owner, not built yet (in this order)
 
 1. **Lab teaching layer** ([[cloud-labs]]): help, run replay, guest tour and miss to proof are merged; covering more labs needs new or newly matched questions. Next ideas, each needs a yes: mistakes come back, attack replay, proof card.
-2. **Box platform phase 2** (approved plan): queue recovery and stronger template grading, after #34 merges.
+2. **Box platform phase 2** (approved plan, next): queue recovery and stronger template grading; include raising the QStash delivery timeout (90 s) above the longest grading run (about 110 s).
 3. Master feature phases 3 to 5.
 
 ## Ready for an agent (no owner decision needed)
 
-0. `tests/smoke/missions.mjs` still uses the old navigation to reach Labs; it passed 32 of 32 with that one line updated.
+0. Add a live check of late-box deletion and the reaper in a disposable box (needs a yes).
 1. Keep the vault true: after any change, update this page, [[prs]] and a session note.
 2. A browser test of resuming a pending mission attempt after leaving the page (no box needed: use a non-JSON IAM answer).
 3. Make account-deletion cleanup failures visible (they are silent today).

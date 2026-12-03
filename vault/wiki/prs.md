@@ -46,4 +46,5 @@ Owner's yes: "I want you to merge and get the main current". Bottom-up with reta
 ## Open drafts
 
 - #33 `docs/merge-record-28-32` → main: records of #28 to #32, `docs/ARCHITECTURE.md`, `docs/BOX_PLATFORM.md` and stale-document fixes. Documentation only. Merging republishes the front end.
-- #34 `sec/sandbox-hardening` → main: sandbox path rules and box cleanup. **HIGH RISK.** Not ready: review found a remaining path-rule gap. No real box run.
+- #34 `sec/sandbox-hardening` → main: restricted run identity, one command validator, verified kept-box cleanup. **HIGH RISK. Merged 2026-12-03** with the owner's yes, after 24/24 checks in disposable boxes and real Redis.
+- #35 `fix/privacy-sandbox-wording` → main: privacy page says which sandbox is deleted. Draft, waiting for the owner's read.

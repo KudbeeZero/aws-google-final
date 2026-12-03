@@ -22,7 +22,7 @@ Nothing here is PRODUCTION READY: the backend is not deployed.
 | Learning platform | React, Capacitor, Professor Cloud | Built |
 | Job delivery | QStash | Built; real delivery untested |
 | Locks and live state | Redis (never permanent storage) | Built |
-| Box orchestrator | Provision, snapshot, execute, inspect, grade, recover, behind one provider interface so mission logic is not tied to one sandbox vendor | Partly built (`boxLab.ts`); interface proposed |
+| Box orchestrator | Provision, snapshot, execute, inspect, grade, recover, behind one provider interface so mission logic is not tied to one sandbox vendor | Partly built (`boxLab.ts`, `boxIsolation.ts`); interface proposed |
 | Lab boxes and agent box | Disposable runs; one kept grading box that is never a learner shell | Built |
 | Scenario and security labs | Break-and-fix packs | Small set built |
 | Verified learning evidence | PostgreSQL: mission history, mastery, readiness | Attempts and first clears built; evidence proposed |
@@ -62,15 +62,27 @@ Read 2026-12-03; check again before relying on them.
 - [QStash pricing](https://upstash.com/pricing/qstash): free plan 1,000 messages a day, each retry billed; dead-letter retention 3 days free.
 - [Deduplication](https://upstash.com/docs/qstash/features/deduplication.md) lasts 10 minutes. [Failure callbacks](https://upstash.com/docs/qstash/features/callbacks.md) fire after the last retry.
 
+## Secrets
+
+Measured on 2026-12-03 in a separate short-lived box with a network allow list of one host.
+
+| Way | What happens |
+| :-- | :--- |
+| `attachHeaders` (per box, set at creation) | A proxy adds the header to requests to that host. The value was not found in processes, environments or searched files, even as root, and the box listing did not return it. **Any process in the box can still use it**, including an unprivileged one with an emptied environment |
+| `env` (per box) | Readable inside the box. Not a secrets store |
+| Account-level box env | Copied into every new box, so learner boxes would get it. Currently empty; keep it empty |
+
+Rules: never attach a secret to a box that runs learner work or to the kept agent box. A future AI feature inside Box needs its own box, a one-host allow list, a short lifetime and a provider key that can be revoked on its own. Mercury (`mercury-3`) answered a request from such a box. Nothing in the app does this today.
+
 **Cost rules:** keep 60 s per run, 3 concurrent disposable runs per server, 15 runs per user per day and the one kept agent box until measurements justify a change. No new provider resources without the owner's yes.
 
 ## Roadmap
 
 | Phase | Work | State |
 | :-- | :--- | :--- |
-| 0 | Sandbox hardening: command path rules, lock lifetime, late-box cleanup, failed-cleanup handling | **Not complete.** Draft PR #34 is TEST VERIFIED for lock and late-box behaviour; its path rules have an open gap found in review; failed-cleanup handling is not written. Nothing is live verified |
+| 0 | Sandbox hardening: restricted run identity, one command validator, verified cleanup, lock lifetime, late-box cleanup | **Merged (PR #34).** LIVE VERIFIED in disposable boxes with real Redis: boundary, labs, sweep, lock. Late-box deletion is TEST VERIFIED only. The kept agent box was not exercised |
 | 1 | Documentation: this page and [ARCHITECTURE.md](ARCHITECTURE.md) | In review |
-| 2 | Queue recovery (publish fallback, stuck attempts, failure callback) and stronger template grading | After phase 0 |
+| 2 | Queue recovery (publish fallback, stuck attempts, failure callback) and stronger template grading | Next |
 | 3 | Versioned mission spec, sandbox provider interface, practical skill scored apart from recall | Proposed |
 | 4 | Break-and-repair packs: IAM first, then security groups and RDS, as simulated state | Proposed |
 | 5 | Durable evidence and replay | Needs the retention decision |
