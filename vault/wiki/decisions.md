@@ -4,6 +4,9 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 
 ## 2026-12-02
 
+- **Cloud Labs flagship:** Template Doctor Pro is built first; plan approved ([[cloud-labs]]).
+- **DeepSeek and xAI instead of Claude Code** for the AI lab features. The server calls them; the sandbox proves the result.
+- **Learner sandboxes get no open internet.** (Chosen: allowlist only; the approved design needs none.)
 - **Labs become a top feature:** own main tab plus a Today card; first upgrade is Break-and-Fix incidents (chosen from options).
 - **Live test the new labs in Upstash boxes** ("verify this works live"): done with 5 agent-box runs (4 through the local QStash dev server, 1 through the screen).
 - **Asked for next:** Agent Workforce upgrade, a master feature on QStash and Upstash Box, and a Service Glossary upgrade.

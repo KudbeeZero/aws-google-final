@@ -135,3 +135,93 @@ checks = [{"id": c["id"], "passed": check(c)} for c in lab["checks"]]
 srv.terminate()
 print("@@RESULT@@" + json.dumps({"steps": steps, "checks": checks}))
 `;
+
+/**
+ * Template Doctor checkup. Runs cfn-lint on template.txt and parses the same file with cfn-lint's own decoder, so
+ * the server can apply its fixed rules to the structure (CloudFormation short tags included).
+ * Prints one line: "@@RESULT@@" + JSON { lint, template } (template is null when it cannot be parsed or is huge).
+ */
+export const CFN_REVIEW_RUNNER_PY = String.raw`
+import json, subprocess, warnings
+warnings.filterwarnings("ignore")
+
+p = subprocess.run(["cfn-lint", "--format", "json", "template.txt"], capture_output=True, text=True, timeout=25)
+text = p.stdout.strip()
+try:
+    lint = json.loads(text[text.index("["):]) if text else []
+except ValueError:
+    raise SystemExit(1)
+
+template = None
+try:
+    from cfnlint.decode import decode
+    parsed, _ = decode("template.txt")
+    if isinstance(parsed, dict):
+        dumped = json.dumps(parsed, default=str)
+        if len(dumped) <= 200000:
+            template = json.loads(dumped)
+except Exception:
+    template = None
+
+print("@@RESULT@@" + json.dumps({"lint": lint, "template": template}))
+`;
+
+/**
+ * Practice deploy. Creates the learner's template as a stack in a local mock AWS (moto) and reports what the mock
+ * created. Where it knows how, it asks the mock whether the resource really exists ("verified").
+ * Prints one line: "@@RESULT@@" + JSON { status, reason, resources }.
+ */
+export const CFN_REHEARSAL_RUNNER_PY = String.raw`
+import json, socket, subprocess, time, warnings
+warnings.filterwarnings("ignore")
+
+ENDPOINT = "http://127.0.0.1:5000"
+srv = subprocess.Popen(["moto_server", "-p", "5000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(150):
+    try:
+        socket.create_connection(("127.0.0.1", 5000), 0.2).close()
+        break
+    except OSError:
+        time.sleep(0.1)
+
+import boto3
+
+def client(name):
+    return boto3.client(name, endpoint_url=ENDPOINT, region_name="us-east-1",
+                        aws_access_key_id="testing", aws_secret_access_key="testing")
+
+PROBES = {
+    "AWS::S3::Bucket": lambda i: client("s3").head_bucket(Bucket=i),
+    "AWS::IAM::Role": lambda i: client("iam").get_role(RoleName=i),
+    "AWS::Lambda::Function": lambda i: client("lambda").get_function(FunctionName=i),
+    "AWS::DynamoDB::Table": lambda i: client("dynamodb").describe_table(TableName=i),
+    "AWS::SQS::Queue": lambda i: client("sqs").get_queue_attributes(QueueUrl=i),
+    "AWS::SNS::Topic": lambda i: client("sns").get_topic_attributes(TopicArn=i),
+}
+
+status, reason, resources = "FAILED", "", []
+try:
+    cfn = client("cloudformation")
+    cfn.create_stack(StackName="practice", TemplateBody=open("template.txt").read(),
+                     Capabilities=["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM", "CAPABILITY_AUTO_EXPAND"])
+    for _ in range(40):
+        stack = cfn.describe_stacks(StackName="practice")["Stacks"][0]
+        status, reason = stack["StackStatus"], stack.get("StackStatusReason", "")
+        if not status.endswith("IN_PROGRESS"):
+            break
+        time.sleep(0.5)
+    for r in cfn.list_stack_resources(StackName="practice")["StackResourceSummaries"][:30]:
+        kind, physical = r["ResourceType"], str(r.get("PhysicalResourceId", ""))
+        verified = None
+        if kind in PROBES:
+            try:
+                PROBES[kind](physical)
+                verified = True
+            except Exception:
+                verified = False
+        resources.append({"logicalId": r["LogicalResourceId"], "type": kind, "physicalId": physical[:120], "verified": verified})
+except Exception as e:
+    status, reason = "FAILED", str(e)
+srv.terminate()
+print("@@RESULT@@" + json.dumps({"status": status, "reason": reason[:400], "resources": resources}))
+`;

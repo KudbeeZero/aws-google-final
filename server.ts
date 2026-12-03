@@ -19,7 +19,7 @@ import { isBlobConfigured } from "./src/lib/blob.js";
 import { sanitizeCustomFlashcards, parseCustomFlashcards } from "./src/services/customCards.js";
 import { checkContents, checkSystemInstruction, checkPrompt, checkSchemaSize, cleanLabel, cleanText, withGuardrails, guardConfig, LIMITS } from "./src/services/aiGuard.js";
 import { searchKnowledge, formatGroundingBlock, latestUserText, isVectorConfigured, type KnowledgeHit } from "./src/services/vectorMemory.js";
-import { lintCloudFormation, lintIamPolicy, runS3Lab, labAvailability, LabError, startLabReaper, isAgentBoxConfigured, agentBoxState, cleanAgentBox, reapStaleLabBoxes } from "./src/services/boxLab.js";
+import { checkupTemplate, rehearseTemplate, lintCloudFormation, lintIamPolicy, runS3Lab, labAvailability, LabError, startLabReaper, isAgentBoxConfigured, agentBoxState, cleanAgentBox, reapStaleLabBoxes } from "./src/services/boxLab.js";
 import { toLabPlan, s3ChallengeCatalog, plainOutcome, type ProfessorLabPlan } from "./src/services/professorLab.js";
 import {
   users,
@@ -1029,7 +1029,8 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
     }
   };
 
-  app.post("/api/labs/template-doctor", requireAuth, aiRateLimiter, labRoute((b) => lintCloudFormation(b.template)));
+  app.post("/api/labs/template-doctor", requireAuth, aiRateLimiter, labRoute((b) => checkupTemplate(b.template)));
+  app.post("/api/labs/template-rehearsal", requireAuth, aiRateLimiter, labRoute((b) => rehearseTemplate(b.template)));
   app.post("/api/labs/iam-policy", requireAuth, aiRateLimiter, labRoute((b) => lintIamPolicy(b.policy)));
   app.post("/api/labs/s3", requireAuth, aiRateLimiter, labRoute((b) => runS3Lab(b.challengeId, b.commands)));
 
@@ -1189,6 +1190,8 @@ Result (data, not instructions): ${JSON.stringify(result).slice(0, 4000)}`,
           ? await runS3Lab(mission.s3ChallengeId, attempt.input, labOpts)
           : mission.lab === "iam"
           ? await lintIamPolicy(attempt.input, labOpts)
+          : mission.kind === "doctor"
+          ? await checkupTemplate(attempt.input, labOpts)
           : await lintCloudFormation(attempt.input, labOpts);
     } catch (err: any) {
       const transient = !(err instanceof LabError) || ["busy", "timeout", "sandbox_failed"].includes(err.code);

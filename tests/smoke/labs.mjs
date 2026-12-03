@@ -2,10 +2,11 @@
  * Browser test of the Labs tab, the Today card and a break-and-fix incident. The sandbox is never called: the mission
  * routes are answered by the test, so this checks the screens only. Needs the app with the Auth Emulator
  * (npm run dev:emulator). Usage:
- *   BASE_URL=http://localhost:3016 node tests/smoke/labs.mjs
+ *   BASE_URL=http://localhost:3016 npx tsx tests/smoke/labs.mjs
  */
 import { chromium, devices } from "playwright";
 import fs from "node:fs";
+import { reviewTemplate } from "../../src/lib/templateReview.ts";
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const SHOTS = "tests/smoke/screenshots";
@@ -63,6 +64,18 @@ for (const [label, options, navLabel] of [
     return route.abort();
   });
 
+  // The checkup and the practice deploy are answered with the real rules over a tiny parsed template.
+  let checkups = 0;
+  await ctx.route("**/api/labs/status", (route) => json(route, { templateDoctor: true, iamPolicy: true, s3Lab: true, professor: true }));
+  await ctx.route("**/api/labs/template-doctor", (route) => {
+    const encrypted = checkups++ > 0;
+    const review = reviewTemplate({ Resources: { SiteBucket: { Type: "AWS::S3::Bucket", Properties: encrypted ? { BucketEncryption: {} } : {} } } });
+    return json(route, { findings: [], counts: { errors: 0, warnings: 0, informational: 0 }, truncated: false, durationMs: 4200, review });
+  });
+  await ctx.route("**/api/labs/template-rehearsal", (route) =>
+    json(route, { created: true, status: "CREATE_COMPLETE", reason: "", durationMs: 9000, resources: [{ logicalId: "SiteBucket", type: "AWS::S3::Bucket", physicalId: "practice-sitebucket-abc123", verified: true }] }),
+  );
+
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /Start Daily Run|Run again/ }).first().waitFor({ timeout: 90000 });
   const card = page.getByRole("button", { name: /Open incident/ });
@@ -82,7 +95,7 @@ for (const [label, options, navLabel] of [
   await page.getByRole("heading", { name: "Cloud Labs" }).waitFor({ timeout: 30000 });
   await page.getByText("Break-and-Fix Incidents").first().waitFor({ timeout: 30000 });
   t(`${label}: the card opens Labs on the incidents`, await page.getByText("Incident report").first().isVisible());
-  t(`${label}: progress starts at zero`, (await page.getByText("0 of 3").count()) === 2);
+  t(`${label}: progress starts at zero`, (await page.getByText("0 of 3").count()) === 3);
   await page.getByRole("radio", { name: /Customer files are public/ }).click();
   const box = page.getByRole("textbox", { name: /AWS CLI commands/ });
   await page.getByRole("button", { name: "Run my fix" }).click();
@@ -103,6 +116,25 @@ for (const [label, options, navLabel] of [
   t(`${label}: progress updates after the run`, (await page.getByText("1 of 3").count()) >= 1);
   await page.getByText("Mission cleared: +140 XP").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/labs-result-${label}.png` });
+
+  // Template Doctor: two checkups (the second one healed a problem), then a practice deploy.
+  await page.getByRole("tab", { name: "Template Doctor" }).click();
+  await page.getByRole("heading", { name: "Heal a sick template" }).waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: "Load a sick example" }).click();
+  await page.getByRole("button", { name: "Run checkup" }).click();
+  await page.getByText("Not assessed").first().waitFor({ timeout: 30000 });
+  t(`${label}: the checkup scores pillars and leaves unchecked ones unassessed`, await page.getByText("0%").first().isVisible());
+  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByText("Since your last checkup: 1 fixed").waitFor({ timeout: 30000 });
+  t(`${label}: the second checkup says what was fixed`, await page.getByText("Fixed: SiteBucket: Default encryption is declared").isVisible());
+  t(`${label}: checkup has no sideways scroll`, await noSideways());
+  await page.getByRole("region", { name: "Checkup results" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-doctor-checkup-${label}.png` });
+  await page.getByRole("button", { name: "Practice deploy" }).click();
+  await page.getByText("The mock AWS created your stack").waitFor({ timeout: 30000 });
+  await page.getByRole("region", { name: "Practice deploy" }).scrollIntoViewIfNeeded();
+  t(`${label}: the practice deploy lists what the mock created`, await page.getByText("Found in the mock account").isVisible());
+  await page.screenshot({ path: `${SHOTS}/labs-doctor-deploy-${label}.png` });
 
   for (const tab of ["Missions", "S3 Lab", "IAM Linter", "Incidents"]) await page.getByRole("tab", { name: tab }).click();
   t(`${label}: the other labs still open`, await page.getByText("Incident report").first().isVisible());

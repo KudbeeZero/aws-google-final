@@ -1,5 +1,5 @@
 import React from "react";
-import { FlaskConical, ShieldAlert, Target, Zap } from "lucide-react";
+import { FlaskConical, ShieldAlert, Stethoscope, Target, Zap } from "lucide-react";
 import { SandboxLabs } from "./SandboxLabs";
 import { useClearedLabs } from "../lib/missionLocal";
 import { labProgress } from "../services/missions";
@@ -15,6 +15,7 @@ export const LabsHub: React.FC<LabsHubProps> = ({ user, onLaunchProfessorDrill }
   const p = labProgress(useClearedLabs());
   const stats = [
     { icon: ShieldAlert, label: "Incidents resolved", value: `${p.incidents.cleared} of ${p.incidents.total}` },
+    { icon: Stethoscope, label: "Templates healed", value: `${p.doctor.cleared} of ${p.doctor.total}` },
     { icon: Target, label: "Missions cleared", value: `${p.missions.cleared} of ${p.missions.total}` },
     { icon: Zap, label: "XP still to earn", value: `up to ${p.xpLeft}` },
   ];
@@ -30,7 +31,7 @@ export const LabsHub: React.FC<LabsHubProps> = ({ user, onLaunchProfessorDrill }
           </h1>
           <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">Fix a broken account, build one correctly, or check a policy. You watch your own commands run.</p>
         </div>
-        <dl className="grid grid-cols-3 gap-2">
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {stats.map(({ icon: Icon, label, value }) => (
             <div key={label} className="rounded-2xl bg-white/5 border border-white/10 p-3">
               <dt className="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5">

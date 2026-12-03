@@ -63,6 +63,12 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 - **Postman Contract:** 27/27.
 - **Afterwards:** agent box 0 run folders, no mock server, 0 throwaway boxes.
 
+## Results, 2026-12-02 (Template Doctor Pro, phase 1)
+
+- **On this machine** (cfn-lint and moto in a local Python environment, same runner scripts): all three template challenges fail as shipped and pass when healed, with 0 lint errors; the mock created each healed stack.
+- **Screens, 32/32** (`npx tsx tests/smoke/labs.mjs`, simulated sandbox replies; desktop and dark phone profile). Postman Contract 29/29.
+- **Not tested:** the new runners inside an Upstash box.
+
 ## Owner results
 
 - 2026-12-02 (agent check): on `aws-google-final.pages.dev` the Google pop-up closes with `auth/unauthorized-domain`. Sign-in works only on domains listed in Firebase.

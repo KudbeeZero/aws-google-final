@@ -2,6 +2,7 @@
 // grades a finished lab run with fixed checks. A model never chooses the mission or the result.
 import { MISSIONS, MISSION_BUCKET, findMission, missionKind, type Mission, type MissionKind } from "../data/missions.js";
 import type { AwsPillarId } from "../types/workforce.js";
+import { rulePassed, type TemplateReview } from "../lib/templateReview.js";
 
 export interface MissionCheckResult {
   id: string;
@@ -115,6 +116,12 @@ export function gradeMission(missionId: string, labResult: unknown, submission: 
     passedById.set("actions", s.actions);
     passedById.set("resource", s.resource);
     passedById.set("no-deny-tricks", s.noNotTricks);
+  } else if (mission.kind === "doctor") {
+    const review = (labResult as { review?: TemplateReview | null })?.review;
+    passedById.set("lint", (labResult as LintLike)?.counts?.errors === 0);
+    // Deleting the broken resource is not a fix: every required type must still be there.
+    passedById.set("keeps", Boolean(review) && (mission.keeps || []).every((t) => review!.resourceTypes.includes(t)));
+    for (const c of mission.checks) if (c.id !== "lint" && c.id !== "keeps") passedById.set(c.id, rulePassed(review, c.id));
   } else {
     const s = templateStructureChecks(submission);
     passedById.set("lint", (labResult as LintLike)?.counts?.errors === 0);
@@ -141,14 +148,14 @@ export const xpForClear = (mission: Mission, submission: string): number =>
   mission.xp + (mission.par !== undefined && countFixSteps(submission) <= mission.par ? mission.parBonusXp || 0 : 0);
 
 /** Counts for the Labs screens, from the ids the learner has cleared. */
-export function labProgress(cleared: string[]): { incidents: { cleared: number; total: number }; missions: { cleared: number; total: number }; xpLeft: number } {
+export function labProgress(cleared: string[]): Record<"incidents" | "missions" | "doctor", { cleared: number; total: number }> & { xpLeft: number } {
   const done = new Set(cleared);
   const count = (kind: MissionKind) => {
     const pool = MISSIONS.filter((m) => missionKind(m) === kind);
     return { cleared: pool.filter((m) => done.has(m.id)).length, total: pool.length };
   };
   const xpLeft = MISSIONS.filter((m) => !done.has(m.id)).reduce((sum, m) => sum + m.xp + (m.parBonusXp || 0), 0);
-  return { incidents: count("incident"), missions: count("mission"), xpLeft };
+  return { incidents: count("incident"), missions: count("mission"), doctor: count("doctor"), xpLeft };
 }
 
 /** XP is paid once: only when this is the first passing attempt. */

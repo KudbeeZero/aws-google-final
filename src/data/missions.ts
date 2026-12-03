@@ -2,7 +2,7 @@
 // front) and the server (grading). Nothing here is random and no model ever decides the result.
 import type { AwsPillarId } from "../types/workforce";
 
-export type MissionKind = "mission" | "incident";
+export type MissionKind = "mission" | "incident" | "doctor";
 export type MissionLab = "s3" | "iam" | "template";
 
 export interface MissionCheckDef {
@@ -27,9 +27,12 @@ export interface Mission {
   checks: MissionCheckDef[];
   /** For S3 missions and incidents: the mock-S3 challenge that sets up and grades the bucket state. */
   s3ChallengeId?: string;
-  /** "incident": the sandbox starts broken and the learner repairs it. Unset means a build mission. */
+  /** "incident": the sandbox starts broken and the learner repairs it. "doctor": a sick CloudFormation template to
+   * heal. Unset means a build mission. */
   kind?: MissionKind;
-  /** Incidents only: what the learner is told is wrong. */
+  /** Doctor challenges only: resource types the healed template must still contain. */
+  keeps?: string[];
+  /** Incidents and doctor challenges: what the learner is told is wrong. */
   symptom?: string;
   /** Incidents only: a first clear using at most this many changing commands also pays parBonusXp. */
   par?: number;
@@ -201,6 +204,107 @@ Resources:
       { id: "lifecycle", label: "Objects expire after 30 days" },
       { id: "tag", label: "The bucket is tagged cost-center=analytics" },
       { id: "data", label: "logs/current.log is still there" },
+    ],
+  },
+  {
+    id: "d-open-website",
+    kind: "doctor",
+    title: "The wide-open website bucket",
+    lab: "template",
+    pillar: "security",
+    domainId: "security-compliance",
+    xp: 80,
+    symptom: "This template publishes a bucket that anyone can read, with nothing stopping it.",
+    scenario: "Heal the template: remove the public access, block it for good and declare default encryption. Keep the bucket, and finish with no cfn-lint errors.",
+    examTie: "Block Public Access and encryption at rest are core answers for protecting data in S3.",
+    hints: ["The AccessControl line makes the bucket public.", "PublicAccessBlockConfiguration has four settings.", "BucketEncryption takes ServerSideEncryptionConfiguration with SSEAlgorithm AES256 or aws:kms."],
+    starter: `AWSTemplateFormatVersion: "2010-09-09"
+Description: Website assets
+Resources:
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      AccessControl: PublicRead
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerPreferred
+`,
+    keeps: ["AWS::S3::Bucket"],
+    checks: [
+      { id: "lint", label: "cfn-lint reports no errors" },
+      { id: "keeps", label: "The bucket is still in the template" },
+      { id: "s3-public-acl", label: "The bucket ACL is not public" },
+      { id: "s3-public-access-block", label: "All four Block Public Access settings are on" },
+      { id: "s3-encryption", label: "Default encryption is declared" },
+    ],
+  },
+  {
+    id: "d-fragile-database",
+    kind: "doctor",
+    title: "The fragile database",
+    lab: "template",
+    pillar: "reliability",
+    domainId: "cloud-technology",
+    xp: 100,
+    symptom: "One failed Availability Zone or one bad query would lose this database, and it answers to the internet.",
+    scenario: "Heal the template: survive a zone failure, keep a week of backups, encrypt the storage and take it off the public internet. Keep the database, and finish with no cfn-lint errors.",
+    examTie: "Multi-AZ is for availability, backups are for recovery: the exam expects you to tell them apart.",
+    hints: ["Four settings under Properties need attention.", "MultiAZ and BackupRetentionPeriod are reliability settings.", "StorageEncrypted and PubliclyAccessible are security settings."],
+    starter: `AWSTemplateFormatVersion: "2010-09-09"
+Description: Orders database
+Resources:
+  OrdersDb:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: mysql
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: "20"
+      MasterUsername: admin
+      ManageMasterUserPassword: true
+      MultiAZ: false
+      BackupRetentionPeriod: 0
+      PubliclyAccessible: true
+`,
+    keeps: ["AWS::RDS::DBInstance"],
+    checks: [
+      { id: "lint", label: "cfn-lint reports no errors" },
+      { id: "keeps", label: "The database is still in the template" },
+      { id: "rds-multi-az", label: "Multi-AZ is on" },
+      { id: "rds-backups", label: "Backups are kept for at least 7 days" },
+      { id: "rds-encrypted", label: "Storage is encrypted" },
+      { id: "rds-private", label: "The database is not publicly accessible" },
+    ],
+  },
+  {
+    id: "d-forever-logs",
+    kind: "doctor",
+    title: "Logs kept forever",
+    lab: "template",
+    pillar: "cost_optimization",
+    domainId: "billing-pricing",
+    xp: 80,
+    symptom: "Nothing in this stack ever deletes old data, so the bill only grows.",
+    scenario: "Heal the template: give the log group a retention period and the archive bucket a lifecycle rule. Keep both resources, and finish with no cfn-lint errors.",
+    examTie: "Retention periods and lifecycle rules are the standard answers for controlling storage cost.",
+    hints: ["The log group needs one property.", "RetentionInDays accepts fixed values such as 7, 30 or 90.", "A lifecycle rule needs Status: Enabled and, for example, ExpirationInDays."],
+    starter: `AWSTemplateFormatVersion: "2010-09-09"
+Description: Application logs
+Resources:
+  AppLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /cm/app
+  ArchiveBucket:
+    Type: AWS::S3::Bucket
+`,
+    keeps: ["AWS::Logs::LogGroup", "AWS::S3::Bucket"],
+    checks: [
+      { id: "lint", label: "cfn-lint reports no errors" },
+      { id: "keeps", label: "The log group and the bucket are still there" },
+      { id: "logs-retention", label: "Logs have a retention period" },
+      { id: "s3-lifecycle", label: "A lifecycle rule manages old objects" },
     ],
   },
 ];

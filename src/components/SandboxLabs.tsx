@@ -1,5 +1,5 @@
 import React, { Suspense, useState } from "react";
-import { Database, FlaskConical, KeyRound, ShieldAlert, Target } from "lucide-react";
+import { Database, KeyRound, ShieldAlert, Stethoscope, Target } from "lucide-react";
 import { TemplateDoctor } from "./TemplateDoctor";
 import { S3Lab } from "./S3Lab";
 import { Skeleton } from "./Skeleton";
@@ -8,15 +8,16 @@ import { ProCard } from "./ProCard";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
 const ProfessorMissions = React.lazy(() => import("./ProfessorMissions"));
+const TemplateDoctorPro = React.lazy(() => import("./TemplateDoctorPro"));
 
 type LabId = "incidents" | "missions" | "s3" | "iam" | "cloudformation";
 
 const LABS: { id: LabId; label: string; icon: React.ElementType }[] = [
+  { id: "cloudformation", label: "Template Doctor", icon: Stethoscope },
   { id: "incidents", label: "Incidents", icon: ShieldAlert },
   { id: "missions", label: "Missions", icon: Target },
   { id: "s3", label: "S3 Lab", icon: Database },
   { id: "iam", label: "IAM Linter", icon: KeyRound },
-  { id: "cloudformation", label: "Template Doctor", icon: FlaskConical },
 ];
 
 const LAB_KEY = "aws_sandbox_lab_tab_v1";
@@ -86,8 +87,12 @@ export const SandboxLabs: React.FC<SandboxLabsProps> = ({ user, onLaunchProfesso
         </Suspense>
       ) : lab === "s3" ? (
         <S3Lab user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
+      ) : lab === "iam" ? (
+        <TemplateDoctor user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
       ) : (
-        <TemplateDoctor key={lab} kind={lab} user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
+        <Suspense fallback={<Skeleton className="h-96 w-full rounded-3xl" />}>
+          <TemplateDoctorPro user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
+        </Suspense>
       )}
     </div>
   );

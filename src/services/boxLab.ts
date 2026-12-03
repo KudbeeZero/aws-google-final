@@ -11,7 +11,8 @@ import { randomUUID } from "node:crypto";
 // require() and crashes at startup (ERR_PACKAGE_PATH_NOT_EXPORTED), so the runtime value is loaded lazily.
 const loadBox = async () => (await import("@upstash/box")).Box;
 import { findS3LabChallenge, S3_LAB_SEED_FILE } from "../data/s3Labs.js";
-import { IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "./labScripts.js";
+import { CFN_REHEARSAL_RUNNER_PY, CFN_REVIEW_RUNNER_PY, IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "./labScripts.js";
+import { reviewTemplate, type TemplateReview } from "../lib/templateReview.js";
 import { acquireLock, releaseLock } from "./rateStore.js";
 
 export const LAB_LABEL = "cloudmaster-lab";
@@ -333,6 +334,10 @@ function parseCfnLint(stdout: string): LintFinding[] {
   } catch {
     throw new LabError("sandbox_failed", "The checker returned an unreadable result.", 502);
   }
+  return toCfnFindings(raw);
+}
+
+function toCfnFindings(raw: any[]): LintFinding[] {
   return raw.map((f: any) => ({
     level: f?.Level === "Warning" || f?.Level === "Informational" ? f.Level : "Error",
     message: String(f?.Message ?? ""),
@@ -343,6 +348,97 @@ function parseCfnLint(stdout: string): LintFinding[] {
     column: Number(f?.Location?.Start?.ColumnNumber ?? 0),
     path: Array.isArray(f?.Location?.Path) ? f.Location.Path.join(".") : "",
   }));
+}
+
+/** The JSON after the last "@@RESULT@@" marker a lab runner printed. */
+function markedResult(stdout: string, who: string): any {
+  const marker = stdout.lastIndexOf("@@RESULT@@");
+  if (marker < 0) throw new LabError("sandbox_failed", `${who} returned no result. Please try again.`, 502);
+  try {
+    return JSON.parse(stdout.slice(marker + "@@RESULT@@".length).trim().split("\n")[0]);
+  } catch {
+    throw new LabError("sandbox_failed", `${who} returned an unreadable result.`, 502);
+  }
+}
+
+const templateText = (template: unknown) =>
+  requireText(template, MAX_TEMPLATE_BYTES, "Paste a CloudFormation template (YAML or JSON) to check.", "Template");
+
+export interface TemplateCheckup extends LintResult {
+  /** Fixed rules applied to the parsed template; null when it could not be parsed. */
+  review: TemplateReview | null;
+}
+
+export function parseCheckup(stdout: string, durationMs: number): TemplateCheckup {
+  const parsed = markedResult(stdout, "The checker");
+  const findings = toCfnFindings(Array.isArray(parsed?.lint) ? parsed.lint : []);
+  return { ...summarize(findings, durationMs), review: parsed?.template ? reviewTemplate(parsed.template) : null };
+}
+
+/** Template Doctor checkup: cfn-lint plus the fixed rules, in one sandbox run. */
+export async function checkupTemplate(template: unknown, opts: LabRunOptions = {}): Promise<TemplateCheckup> {
+  if (!isBoxLabConfigured()) {
+    throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
+  }
+  const { stdout, durationMs, ranIn } = await runLab(
+    [
+      { path: "template.txt", content: templateText(template) },
+      { path: "cfn_review.py", content: CFN_REVIEW_RUNNER_PY },
+    ],
+    "timeout 40 python3 cfn_review.py 2>/dev/null; true",
+    opts,
+  );
+  return { ...parseCheckup(stdout, durationMs), ranIn };
+}
+
+export interface RehearsalResource {
+  logicalId: string;
+  type: string;
+  physicalId: string;
+  /** true or false when the mock was asked whether it exists; null when there is no probe for this type. */
+  verified: boolean | null;
+}
+
+export interface RehearsalResult {
+  created: boolean;
+  status: string;
+  reason: string;
+  resources: RehearsalResource[];
+  durationMs: number;
+  ranIn?: LabRunner;
+}
+
+export function parseRehearsal(stdout: string, durationMs: number): RehearsalResult {
+  const parsed = markedResult(stdout, "The practice deploy");
+  const status = String(parsed?.status ?? "FAILED").slice(0, 60);
+  return {
+    created: status === "CREATE_COMPLETE",
+    status,
+    reason: String(parsed?.reason ?? "").slice(0, 400),
+    resources: (Array.isArray(parsed?.resources) ? parsed.resources : []).slice(0, 30).map((r: any) => ({
+      logicalId: String(r?.logicalId ?? "").slice(0, 120),
+      type: String(r?.type ?? "").slice(0, 120),
+      physicalId: String(r?.physicalId ?? "").slice(0, 120),
+      verified: typeof r?.verified === "boolean" ? r.verified : null,
+    })),
+    durationMs,
+  };
+}
+
+/** Creates the template as a stack in a mock AWS inside the offline sandbox. Nothing touches a real account. */
+export async function rehearseTemplate(template: unknown, opts: LabRunOptions = {}): Promise<RehearsalResult> {
+  if (!labAvailability().s3Lab) {
+    throw new LabError("not_configured", "The practice deploy is not configured on this server.", 503);
+  }
+  const { stdout, durationMs, ranIn } = await runLab(
+    [
+      { path: "template.txt", content: templateText(template) },
+      { path: "cfn_rehearse.py", content: CFN_REHEARSAL_RUNNER_PY },
+    ],
+    "timeout 50 python3 cfn_rehearse.py 2>/dev/null; true",
+    opts,
+  );
+  return { ...parseRehearsal(stdout, durationMs), ranIn };
 }
 
 /** Lints an IAM policy document with parliament (plus its community auditors) inside a throwaway Box. */

@@ -25,8 +25,8 @@ import { sanitizeEvent } from "../../src/services/analyticsEvents";
 const mission = (id: string) => findMission(id)!;
 
 describe("mission data", () => {
-  it("has three fixed missions and three incidents with rewards shown up front", () => {
-    expect(MISSIONS.map((m) => m.id)).toEqual(["m-audit-bucket", "m-least-reader", "m-encrypted-template", "i-open-bucket", "i-no-undo", "i-storage-bill"]);
+  it("has three each of missions, incidents and template challenges, with rewards shown up front", () => {
+    expect(MISSIONS.map((m) => m.id)).toEqual(["m-audit-bucket", "m-least-reader", "m-encrypted-template", "i-open-bucket", "i-no-undo", "i-storage-bill", "d-open-website", "d-fragile-database", "d-forever-logs"]);
     for (const m of MISSIONS) {
       expect(m.xp).toBeGreaterThan(0);
       expect(m.checks.length).toBeGreaterThan(0);
@@ -78,7 +78,7 @@ describe("break-and-fix incidents", () => {
   });
 
   it("counts progress and the XP still on offer", () => {
-    expect(labProgress([])).toEqual({ incidents: { cleared: 0, total: 3 }, missions: { cleared: 0, total: 3 }, xpLeft: 660 });
+    expect(labProgress([])).toEqual({ incidents: { cleared: 0, total: 3 }, missions: { cleared: 0, total: 3 }, doctor: { cleared: 0, total: 3 }, xpLeft: 920 });
     expect(labProgress(MISSIONS.map((m) => m.id)).xpLeft).toBe(0);
   });
 });

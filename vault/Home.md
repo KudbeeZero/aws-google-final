@@ -7,6 +7,8 @@ Project memory for CloudMaster, the AWS Certified Cloud Practitioner (CLF-C02) s
 - [[NEXT]]: what to work on next, in order
 - [[memory]]: durable facts and rules learned the hard way
 - [[decisions]]: the owner's decisions, with dates
+- [[cloud-labs]]: the Cloud Labs flagship plan and ten ideas
+- [[box-capabilities]]: what can be changed on Upstash Box
 - [[architecture]]: how the app is built, including Upstash, Box, Missions and Live Box
 - [[prs]]: the PR stack and what each PR does
 - [[ideas]]: the ten product ideas, and which are built
