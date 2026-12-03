@@ -1,5 +1,5 @@
 /**
- * Browser test of Professor Cloud Missions (Sandbox Labs > Missions, and "Mission for you" in the tutor).
+ * Browser test of Professor Cloud Missions (Labs > Missions, and "Mission for you" in the tutor).
  * Never runs the sandbox: it only submits input the server refuses before any box starts.
  * Needs the app running with the Auth Emulator (npm run dev:emulator). Usage:
  *   BASE_URL=http://localhost:3011 node tests/smoke/missions.mjs
@@ -57,9 +57,8 @@ for (const [label, options] of [
       if (!isDark) await page.keyboard.press("Control+Shift+D");
     }
 
-    // Sandbox Labs > Missions
-    await page.getByRole("button", { name: /^Learn$/ }).first().click();
-    await page.getByRole("button", { name: /Sandbox Labs/ }).first().click();
+    // Labs > Missions
+    await page.locator(`nav[aria-label^="Primary"] button:visible`).filter({ hasText: "Labs" }).first().click();
     const section = page.locator('section[aria-label="Professor Cloud Missions"]');
     await section.waitFor({ timeout: 30000 });
     t(`${label}/${scheme}: the Missions tab opens`, true);

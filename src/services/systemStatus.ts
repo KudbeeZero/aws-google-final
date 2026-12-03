@@ -160,6 +160,7 @@ export function buildProbes(deps: ProbeDeps): Probe[] {
             const state = await deps.readAgentBox!();
             if (state === "not_configured") return { status: "degraded", note: "agent box not configured; labs use throwaway boxes" };
             if (state === "missing" || state === "error" || state === "deleted") return { status: "degraded", note: "agent box unavailable; labs use throwaway boxes" };
+            if (state === "dirty") return { status: "degraded", note: "agent box could not be proved clean; labs use throwaway boxes" };
             return { status: "ok", note: state === "paused" ? "agent box paused; wakes on the next run" : "agent box ready" };
           }),
         ]

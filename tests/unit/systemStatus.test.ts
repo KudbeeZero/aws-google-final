@@ -116,3 +116,11 @@ describe("sync wording", () => {
     expect(syncMessage({ ...base, signedIn: false })).toContain("Guest");
   });
 });
+
+describe("kept sandbox box", () => {
+  it("is not reported as ready when it could not be proved clean", async () => {
+    const probes = buildProbes(deps({ readAgentBox: async () => "dirty" })).filter((p) => p.id === "sandbox");
+    const results = await createStatusChecker(probes)();
+    expect(results.at(-1)).toMatchObject({ status: "degraded", note: expect.stringContaining("proved clean") });
+  });
+});

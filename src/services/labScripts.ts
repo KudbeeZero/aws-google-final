@@ -24,37 +24,42 @@ print("@@RESULT@@" + json.dumps(out, default=str))
 `;
 
 /**
- * S3 lab runner. Reads lab.json ({ commands, checks }), starts a local moto S3 server, runs each
- * command WITHOUT a shell (shlex + argv), then grades the bucket state with boto3.
+ * S3 lab runner. Reads lab.json ({ commands, checks }), starts a local moto S3 server, runs each command's
+ * argument list WITHOUT a shell, then grades the bucket state with boto3. The server (lib/s3Guard.ts) parses and
+ * checks every line; this script never splits one itself.
  * Prints one line: "@@RESULT@@" + JSON { baseline, steps, checks }; baseline and each step list the passing check ids.
  */
 export const S3_LAB_RUNNER_PY = String.raw`
-import json, os, shlex, socket, subprocess, time
+import json, os, socket, subprocess, sys, time
+
+# Learner commands can create files in this folder: Python must never import code from it.
+sys.path = [p for p in sys.path if p not in ("", os.getcwd(), os.path.dirname(os.path.abspath(__file__)))]
 
 ENDPOINT = "http://127.0.0.1:5000"
 env = dict(os.environ, AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing",
            AWS_DEFAULT_REGION="us-east-1", AWS_PAGER="", AWS_EC2_METADATA_DISABLED="true")
 lab = json.load(open("lab.json"))
 
-srv = subprocess.Popen(["moto_server", "-p", "5000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-for _ in range(150):
+def listening():
     try:
         socket.create_connection(("127.0.0.1", 5000), 0.2).close()
-        break
+        return True
     except OSError:
-        time.sleep(0.1)
-
-BLOCKED_FLAGS = ("--endpoint-url", "--profile", "--debug")
-
-def outside_lab_folder(arg):
-    # Local paths must stay inside this run's folder: no absolute paths, home paths or parent directories.
-    v = arg.split("=", 1)[-1] if arg.startswith("--") else arg
-    for prefix in ("fileb://", "file://"):
-        if v.startswith(prefix):
-            v = v[len(prefix):]
-    if v.startswith("s3://"):
         return False
-    return v.startswith("/") or v.startswith("~") or v.startswith("\\") or ".." in v.replace("\\", "/").split("/")
+
+# A server already on the port holds someone else's account: never grade against it. No result means no grade.
+if listening():
+    raise SystemExit(1)
+srv = subprocess.Popen(["moto_server", "-p", "5000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(150):
+    if srv.poll() is not None:
+        raise SystemExit(1)
+    if listening():
+        break
+    time.sleep(0.1)
+else:
+    srv.terminate()
+    raise SystemExit(1)
 
 # Incident labs: fixed server commands leave the account broken before the learner's first line. If any of them
 # fails, print no result at all so the attempt is reported as a sandbox failure, never graded.
@@ -108,17 +113,10 @@ def check(c):
         return False
     return False
 
-def run_line(line):
-    try:
-        argv = shlex.split(line)
-    except ValueError as e:
-        return ({"command": line, "ok": False, "output": "Could not parse this line: %s" % e})
-    if len(argv) < 3 or argv[0] != "aws" or argv[1] not in ("s3", "s3api"):
-        return ({"command": line, "ok": False, "output": "Only 'aws s3 ...' and 'aws s3api ...' commands run in this lab."})
-    if any(a.split("=")[0] in BLOCKED_FLAGS for a in argv):
-        return ({"command": line, "ok": False, "output": "That flag is managed by the lab."})
-    if any(outside_lab_folder(a) for a in argv[2:]):
-        return ({"command": line, "ok": False, "output": "Use file names in the lab folder only (no absolute paths, ~ or ..)."})
+def run_step(step):
+    line, argv = step["line"], step.get("argv")
+    if not argv:
+        return {"command": line, "ok": False, "output": step.get("error") or "This line did not run."}
     try:
         p = subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, text=True, timeout=20, env=env)
         out = (p.stdout + p.stderr).strip()
@@ -132,8 +130,8 @@ def passing():
 
 baseline = passing()
 steps = []
-for line in lab["commands"]:
-    step = run_line(line)
+for planned in lab["commands"]:
+    step = run_step(planned)
     step["passing"] = passing()
     steps.append(step)
 
@@ -182,13 +180,26 @@ import json, socket, subprocess, time, warnings
 warnings.filterwarnings("ignore")
 
 ENDPOINT = "http://127.0.0.1:5000"
-srv = subprocess.Popen(["moto_server", "-p", "5000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-for _ in range(150):
+def listening():
     try:
         socket.create_connection(("127.0.0.1", 5000), 0.2).close()
-        break
+        return True
     except OSError:
-        time.sleep(0.1)
+        return False
+
+# A server already on the port holds someone else's account: never grade against it. No result means no grade.
+if listening():
+    raise SystemExit(1)
+srv = subprocess.Popen(["moto_server", "-p", "5000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(150):
+    if srv.poll() is not None:
+        raise SystemExit(1)
+    if listening():
+        break
+    time.sleep(0.1)
+else:
+    srv.terminate()
+    raise SystemExit(1)
 
 import boto3
 
