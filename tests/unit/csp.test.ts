@@ -3,11 +3,16 @@ import { describe, expect, it } from "vitest";
 import { buildCsp, cspHeader, cspMode, summariseCspReport } from "../../src/middleware/csp";
 
 describe("rollout mode", () => {
-  it("is report-only unless enforcement is asked for explicitly", () => {
+  it("enforces in production and only reports elsewhere", () => {
+    expect(cspHeader({ NODE_ENV: "production" })![0]).toBe("Content-Security-Policy");
     expect(cspHeader({})![0]).toBe("Content-Security-Policy-Report-Only");
+    expect(cspMode("true", true)).toBe("enforce");
     expect(cspMode("true")).toBe("report");
+  });
+  it("can be overridden, including rolling production back", () => {
+    expect(cspHeader({ NODE_ENV: "production", CSP_MODE: "report" })![0]).toBe("Content-Security-Policy-Report-Only");
     expect(cspHeader({ CSP_MODE: "enforce" })![0]).toBe("Content-Security-Policy");
-    expect(cspHeader({ CSP_MODE: "off" })).toBeNull();
+    expect(cspHeader({ NODE_ENV: "production", CSP_MODE: "off" })).toBeNull();
   });
 });
 
@@ -17,6 +22,11 @@ describe("policy", () => {
     for (const needed of ["https://apis.google.com", "https://*.firebaseapp.com", "https://accounts.google.com", "https://*.googleapis.com"]) {
       expect(policy).toContain(needed);
     }
+  });
+  it("lets the service worker re-fetch both font hosts", () => {
+    const connect = policy.split("; ").find((d) => d.startsWith("connect-src "))!;
+    expect(connect).toContain("https://*.googleapis.com");
+    expect(connect).toContain("https://fonts.gstatic.com");
   });
   it("blocks plugins and framing, and never allows eval", () => {
     expect(policy).toContain("object-src 'none'");
@@ -29,7 +39,7 @@ describe("policy", () => {
   });
   it("matches the headers file for the static front end", () => {
     const file = readFileSync("public/_headers", "utf8");
-    expect(file).toContain(`Content-Security-Policy-Report-Only: ${policy}`);
+    expect(file).toContain(`  Content-Security-Policy: ${policy}`);
   });
 });
 

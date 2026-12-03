@@ -17,3 +17,4 @@ Live list: `docs/HANDOFF.md` in the repo, or `gh pr list`. See [[memory]] and [[
 ## Open drafts
 
 - **#19** `test/live-integrations` → main: the live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, `missionExplainPrompt` with a unit test. Low risk.
+- **#20** `sec/csp-enforce` → `test/live-integrations`: enforce the CSP, font host fix, browser test. **HIGH RISK** (sign-in and assets; a merge publishes it).

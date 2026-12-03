@@ -1,6 +1,6 @@
-// Content Security Policy. Rolled out in REPORT-ONLY mode first: browsers report what the policy would block but
-// block nothing. Enforce (CSP_MODE=enforce) only after Google sign-in has been tested with a real account and the
-// reports are quiet. public/_headers carries the same policy for the static front end on Cloudflare Pages.
+// Content Security Policy. Enforced in production; report-only elsewhere, because the Vite dev server opens its own
+// websocket that the policy does not list. CSP_MODE=report rolls production back without a code change.
+// public/_headers carries the same policy, enforced, for the static front end on Cloudflare Pages.
 
 /** Directives needed by the app, Google sign-in and Firebase (Auth, Firestore). */
 const DIRECTIVES: Record<string, string[]> = {
@@ -20,6 +20,8 @@ const DIRECTIVES: Record<string, string[]> = {
     "wss://*.firebaseio.com",
     "https://testnet-api.algonode.cloud",
     "https://api.coingecko.com",
+    // The service worker caches the web fonts, and its own fetches are checked against connect-src.
+    "https://fonts.gstatic.com",
   ],
   // The Firebase auth handler iframe and the Google account chooser.
   "frame-src": ["'self'", "https://*.firebaseapp.com", "https://accounts.google.com", "https://apis.google.com"],
@@ -44,13 +46,14 @@ export function buildCsp(options: { reportPath?: string; extraConnect?: string[]
 
 export type CspMode = "report" | "enforce" | "off";
 
-/** Anything other than an explicit "enforce" or "off" stays in report-only mode. */
-export function cspMode(value: string | undefined): CspMode {
-  return value === "enforce" || value === "off" ? value : "report";
+/** An explicit "enforce", "report" or "off" wins; anything else enforces in production and only reports elsewhere. */
+export function cspMode(value: string | undefined, production = false): CspMode {
+  if (value === "enforce" || value === "report" || value === "off") return value;
+  return production ? "enforce" : "report";
 }
 
 export function cspHeader(env: { CSP_MODE?: string; NODE_ENV?: string; FIREBASE_AUTH_EMULATOR_HOST?: string }): [string, string] | null {
-  const mode = cspMode(env.CSP_MODE);
+  const mode = cspMode(env.CSP_MODE, env.NODE_ENV === "production");
   if (mode === "off") return null;
   // The local Auth Emulator is plain HTTP on another port; allow it outside production only.
   const emulator = env.NODE_ENV !== "production" && env.FIREBASE_AUTH_EMULATOR_HOST ? [`http://${env.FIREBASE_AUTH_EMULATOR_HOST}`] : [];
