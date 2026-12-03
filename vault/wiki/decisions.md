@@ -4,6 +4,9 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 
 ## 2026-12-02
 
+- **Labs become a top feature:** own main tab plus a Today card; first upgrade is Break-and-Fix incidents (chosen from options).
+- **Live test the new labs in Upstash boxes** ("verify this works live"): done with 5 agent-box runs (4 through the local QStash dev server, 1 through the screen).
+- **Asked for next:** Agent Workforce upgrade, a master feature on QStash and Upstash Box, and a Service Glossary upgrade.
 - **Mobile and Google sign-in work** (owner tested; reported in chat). This unblocks preparing CSP enforcement.
 - **The pasted dev-box SSH key will not be rotated until production.** The owner accepts that until then anyone who has that key can reach the dev box. Do not raise it again before the production step.
 - **Merge #16 and #18, then move forward** ("you can merge the pr's and move forward"). Done bottom-up after a scratch integration with main passed (check, 68 rules tests, production bundle start); #17 closed as superseded.
