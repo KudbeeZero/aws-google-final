@@ -54,7 +54,7 @@ for (const [label, options, navLabel] of [
     }
     if (url.pathname.endsWith("/run")) return json(route, { outcome: "done" });
     if (url.pathname.endsWith("/events")) {
-      return json(route, { status: "final", events: [{ seq: 0, type: "step", text: "$ aws s3api delete-bucket-policy", ok: true }, { seq: 1, type: "done", ok: true, text: "Mission cleared" }] });
+      return json(route, { status: "final", events: [{ seq: 0, type: "step", text: "$ aws s3api get-bucket-policy --bucket cm-incident-files", ok: true, before: ["data"], passing: ["data"] }, { seq: 1, type: "step", text: "{ \"Policy\": \"public\" }" }, { seq: 2, type: "step", text: "$ aws s3api delete-bucket-policy --bucket cm-incident-files", ok: true, passing: ["data", "policy"] }, { seq: 3, type: "step", text: "(no output)" }, { seq: 4, type: "done", ok: true, text: "Mission cleared" }] });
     }
     if (/attempts\/[0-9a-f-]+$/.test(url.pathname)) {
       const fixed = submitted.includes("delete-bucket-policy --bucket");
@@ -145,6 +145,13 @@ for (const [label, options, navLabel] of [
   t(`${label}: progress updates after the run`, (await page.getByText("1 of 3").count()) >= 1);
   await page.getByText("Mission cleared: +140 XP").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/labs-result-${label}.png` });
+  const replay = page.getByRole("region", { name: "Run replay" });
+  t(`${label}: the replay opens on the first command that changed a check`, /Command 2 of 2/.test(await replay.innerText()) && (await replay.getByText("Turned green here").count()) === 1);
+  await replay.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-replay-${label}.png` });
+  await replay.getByRole("button", { name: "Previous command" }).click();
+  t(`${label}: stepping back shows the earlier command and its reply`, /changed no check/.test(await replay.innerText()) && /public/.test(await replay.innerText()));
+  t(`${label}: the replay has no sideways scroll`, await noSideways());
 
   // Template Doctor: two checkups (the second one healed a problem), then a practice deploy.
   await page.getByRole("tab", { name: "Template Doctor" }).click();

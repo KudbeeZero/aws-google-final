@@ -6,12 +6,15 @@ import { triggerHaptic } from "../utils/haptics";
 import { S3_LAB_CHALLENGES, S3_LAB_SEED_FILE } from "../data/s3Labs";
 import { CheckList } from "./CheckLesson";
 import { CommandCoach } from "./CommandCoach";
+import { RunReplay } from "./RunReplay";
+import { replayFromResult } from "../lib/runReplay";
 import { labBucket, s3Lesson } from "../data/labLessons";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
 interface S3LabResult {
   challengeId: string;
-  steps: { command: string; ok: boolean; output: string }[];
+  baseline?: string[];
+  steps: { command: string; ok: boolean; output: string; passing?: string[] }[];
   checks: { id: string; label: string; passed: boolean }[];
   passed: boolean;
   durationMs: number;
@@ -269,6 +272,8 @@ export const S3Lab: React.FC<S3LabProps> = ({ user, onLaunchProfessorDrill }) =>
               </li>
             ))}
           </ul>
+
+          {replayFromResult(result) && <RunReplay replay={replayFromResult(result)!} checks={result.checks} />}
 
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Terminal</p>

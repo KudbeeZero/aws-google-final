@@ -26,7 +26,7 @@ print("@@RESULT@@" + json.dumps(out, default=str))
 /**
  * S3 lab runner. Reads lab.json ({ commands, checks }), starts a local moto S3 server, runs each
  * command WITHOUT a shell (shlex + argv), then grades the bucket state with boto3.
- * Prints one line: "@@RESULT@@" + JSON { steps, checks }.
+ * Prints one line: "@@RESULT@@" + JSON { baseline, steps, checks }; baseline and each step list the passing check ids.
  */
 export const S3_LAB_RUNNER_PY = String.raw`
 import json, os, shlex, socket, subprocess, time
@@ -62,29 +62,6 @@ for argv in lab.get("setup", []):
     if subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, timeout=20, env=env).returncode != 0:
         srv.terminate()
         raise SystemExit(1)
-
-steps = []
-for line in lab["commands"]:
-    try:
-        argv = shlex.split(line)
-    except ValueError as e:
-        steps.append({"command": line, "ok": False, "output": "Could not parse this line: %s" % e})
-        continue
-    if len(argv) < 3 or argv[0] != "aws" or argv[1] not in ("s3", "s3api"):
-        steps.append({"command": line, "ok": False, "output": "Only 'aws s3 ...' and 'aws s3api ...' commands run in this lab."})
-        continue
-    if any(a.split("=")[0] in BLOCKED_FLAGS for a in argv):
-        steps.append({"command": line, "ok": False, "output": "That flag is managed by the lab."})
-        continue
-    if any(outside_lab_folder(a) for a in argv[2:]):
-        steps.append({"command": line, "ok": False, "output": "Use file names in the lab folder only (no absolute paths, ~ or ..)."})
-        continue
-    try:
-        p = subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, text=True, timeout=20, env=env)
-        out = (p.stdout + p.stderr).strip()
-        steps.append({"command": line, "ok": p.returncode == 0, "output": out[-1500:]})
-    except subprocess.TimeoutExpired:
-        steps.append({"command": line, "ok": False, "output": "Command timed out."})
 
 import boto3
 s3 = boto3.client("s3", endpoint_url=ENDPOINT, region_name="us-east-1",
@@ -131,9 +108,38 @@ def check(c):
         return False
     return False
 
+def run_line(line):
+    try:
+        argv = shlex.split(line)
+    except ValueError as e:
+        return ({"command": line, "ok": False, "output": "Could not parse this line: %s" % e})
+    if len(argv) < 3 or argv[0] != "aws" or argv[1] not in ("s3", "s3api"):
+        return ({"command": line, "ok": False, "output": "Only 'aws s3 ...' and 'aws s3api ...' commands run in this lab."})
+    if any(a.split("=")[0] in BLOCKED_FLAGS for a in argv):
+        return ({"command": line, "ok": False, "output": "That flag is managed by the lab."})
+    if any(outside_lab_folder(a) for a in argv[2:]):
+        return ({"command": line, "ok": False, "output": "Use file names in the lab folder only (no absolute paths, ~ or ..)."})
+    try:
+        p = subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, text=True, timeout=20, env=env)
+        out = (p.stdout + p.stderr).strip()
+        return ({"command": line, "ok": p.returncode == 0, "output": out[-1500:]})
+    except subprocess.TimeoutExpired:
+        return ({"command": line, "ok": False, "output": "Command timed out."})
+
+# The ids of the checks that pass right now. Recorded for the replay only: the grade below reads the final state.
+def passing():
+    return [c["id"] for c in lab["checks"] if check(c)]
+
+baseline = passing()
+steps = []
+for line in lab["commands"]:
+    step = run_line(line)
+    step["passing"] = passing()
+    steps.append(step)
+
 checks = [{"id": c["id"], "passed": check(c)} for c in lab["checks"]]
 srv.terminate()
-print("@@RESULT@@" + json.dumps({"steps": steps, "checks": checks}))
+print("@@RESULT@@" + json.dumps({"baseline": baseline, "steps": steps, "checks": checks}))
 `;
 
 /**

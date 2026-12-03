@@ -56,10 +56,14 @@ export interface S3LabStep {
   command: string;
   ok: boolean;
   output: string;
+  /** Check ids that passed right after this command (for the replay; never used to grade). */
+  passing?: string[];
 }
 
 export interface S3LabResult {
   challengeId: string;
+  /** Check ids that passed before the first command. */
+  baseline?: string[];
   steps: S3LabStep[];
   checks: { id: string; label: string; passed: boolean }[];
   passed: boolean;
@@ -549,6 +553,10 @@ function leastPrivilegeFindings(policy: any): LintFinding[] {
  * Runs a learner's `aws s3` / `aws s3api` commands against a fresh mock S3 (moto) inside a
  * throwaway Box and grades the resulting bucket state against the challenge.
  */
+function knownCheckIds(raw: unknown, checks: { id: string }[]): string[] | undefined {
+  return Array.isArray(raw) ? checks.map((c) => c.id).filter((id) => raw.includes(id)) : undefined;
+}
+
 export async function runS3Lab(challengeId: unknown, commands: unknown, opts: LabRunOptions = {}): Promise<S3LabResult> {
   if (!labAvailability().s3Lab) {
     throw new LabError("not_configured", "The S3 lab is not configured on this server.", 503);
@@ -584,7 +592,7 @@ export async function runS3Lab(challengeId: unknown, commands: unknown, opts: La
   if (marker < 0) {
     throw new LabError("sandbox_failed", "The S3 lab returned no result. Please try again.", 502);
   }
-  let parsed: { steps: S3LabStep[]; checks: { id: string; passed: boolean }[] };
+  let parsed: { baseline?: unknown; steps: S3LabStep[]; checks: { id: string; passed: boolean }[] };
   try {
     parsed = JSON.parse(stdout.slice(marker + "@@RESULT@@".length).trim().split("\n")[0]);
   } catch {
@@ -594,7 +602,8 @@ export async function runS3Lab(challengeId: unknown, commands: unknown, opts: La
   const checks = challenge.checks.map((c) => ({ id: c.id, label: c.label, passed: passedById.get(c.id) === true }));
   return {
     challengeId: challenge.id,
-    steps: (parsed.steps || []).map((s) => ({ command: String(s.command), ok: Boolean(s.ok), output: String(s.output ?? "") })),
+    baseline: knownCheckIds(parsed.baseline, challenge.checks),
+    steps: (parsed.steps || []).map((s) => ({ command: String(s.command), ok: Boolean(s.ok), output: String(s.output ?? ""), passing: knownCheckIds(s.passing, challenge.checks) })),
     checks,
     passed: checks.every((c) => c.passed),
     durationMs,

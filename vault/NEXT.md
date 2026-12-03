@@ -19,7 +19,7 @@ Updated 2026-12-03 (after #19 to #23 merged). The newest session note in `sessio
 
 ## Asked for by the owner, not built yet (in this order)
 
-1. **Lab teaching layer** ([[cloud-labs]]): help is built (draft PR on `feat/labs-coach`); replay and tour are next. One live box run needs a yes.
+1. **Lab teaching layer** ([[cloud-labs]]): help (#26) and run replay (draft on `feat/labs-replay`) are built. Needs a yes: one live box run (`npx tsx --env-file=.env scripts/replay-live-test.mjs out.json`) to prove the new sandbox script and record the guest tour. Do not merge the replay before it passes.
 1. **War Room** (the Agent Workforce upgrade): built, draft PR on `feat/war-room`, see [[prs]]. Waiting for the owner to try it and decide the merge. One live "Ask the agent why" call needs a yes.
 2. **Service Glossary upgrade** (see [[master-feature]], "Also queued").
 3. Master feature phases 3 to 5.

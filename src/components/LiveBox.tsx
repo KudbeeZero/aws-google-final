@@ -9,6 +9,8 @@ export interface LiveBoxEvent {
   text?: string;
   ok?: boolean;
   id?: string;
+  passing?: string[];
+  before?: string[];
 }
 
 const STAGES: { key: LiveBoxEvent["type"][]; label: string }[] = [

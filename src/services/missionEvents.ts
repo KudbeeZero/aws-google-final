@@ -22,7 +22,11 @@ export interface MissionEvent {
   text?: string; // a command, a status line or output (already cleaned)
   ok?: boolean; // for step and check
   id?: string; // check id
+  passing?: string[]; // on a command step: check ids that passed right after it
+  before?: string[]; // on the first command step: check ids that passed before it
 }
+
+const cleanIds = (ids: unknown[]) => ids.slice(0, 12).map((i) => cleanLine(i).slice(0, 64));
 
 export const MAX_EVENTS = 200;
 export const EVENT_TTL_MS = 10 * 60_000;
@@ -106,6 +110,8 @@ export async function emitMissionEvent(attemptId: string, event: Omit<MissionEve
     if (event.text !== undefined) body.text = cleanLine(event.text);
     if (event.ok !== undefined) body.ok = Boolean(event.ok);
     if (event.id !== undefined) body.id = cleanLine(event.id).slice(0, 64);
+    if (Array.isArray(event.passing)) body.passing = cleanIds(event.passing);
+    if (Array.isArray(event.before)) body.before = cleanIds(event.before);
     const value = JSON.stringify(body);
     const store = activeStore();
     const idx = await store.append(attemptId, value);
@@ -157,8 +163,12 @@ export async function waitForMissionEvents(
 export function stepEventsFor(lab: "s3" | "iam" | "template", labResult: any): Omit<MissionEvent, "seq" | "at">[] {
   const out: Omit<MissionEvent, "seq" | "at">[] = [];
   if (lab === "s3") {
-    for (const s of Array.isArray(labResult?.steps) ? labResult.steps.slice(0, 20) : []) {
-      out.push({ type: "step", text: `$ ${String(s?.command ?? "")}`, ok: Boolean(s?.ok) });
+    const steps = Array.isArray(labResult?.steps) ? labResult.steps.slice(0, 20) : [];
+    for (const [i, s] of steps.entries()) {
+      const command: Omit<MissionEvent, "seq" | "at"> = { type: "step", text: `$ ${String(s?.command ?? "")}`, ok: Boolean(s?.ok) };
+      if (Array.isArray(s?.passing)) command.passing = s.passing;
+      if (i === 0 && Array.isArray(labResult?.baseline)) command.before = labResult.baseline;
+      out.push(command);
       const lines = outputLines(s?.output);
       // A silent command (a setting that was never set, or a successful change) must not look like a stall.
       for (const line of lines.length ? lines : ["(no output)"]) out.push({ type: "step", text: line });
