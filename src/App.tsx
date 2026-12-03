@@ -1789,9 +1789,9 @@ export default function App() {
             {/* Step Progress Bar */}
             <div className="grid grid-cols-4 gap-2">
               {[
-                { step: 1, title: "1. Swarm Council", time: "Min 1-3" },
+                { step: 1, title: "1. War Room", time: "Min 1-3" },
                 { step: 2, title: "2. Real Scenarios", time: "Min 4-6" },
-                { step: 3, title: "3. Security Audit", time: "Min 7-8" },
+                { step: 3, title: "3. Cloud Labs", time: "Min 7-8" },
                 { step: 4, title: "4. ASA Credential", time: "Min 9-10" }
               ].map(s => (
                 <button
@@ -1814,10 +1814,10 @@ export default function App() {
               {quickStartStep === 1 && (
                 <div className="space-y-2">
                   <span className="text-xs font-black text-amber-500 uppercase tracking-wider block">
-                    Step 1: Consult Your AI Swarm Council (3 mins)
+                    Step 1: Open the War Room (3 mins)
                   </span>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Meet <strong>Archie</strong> (Solutions Architect), <strong>PennyWise</strong> (FinOps), <strong>Guardian</strong> (Security), and <strong>Trap Master</strong> (Exam Traps). Ask any CLF-C02 question or spawn your own custom AI agent!
+                    Six pillar agents show what your own answers and labs have proven, and what to do next. You can also ask <strong>Archie</strong>, <strong>Guardian</strong> or <strong>PennyWise</strong> a question.
                   </p>
                   <button
                     onClick={() => {
@@ -1826,7 +1826,7 @@ export default function App() {
                     }}
                     className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <span>Launch AI Swarm Platform</span>
+                    <span>Open the War Room</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1856,19 +1856,19 @@ export default function App() {
               {quickStartStep === 3 && (
                 <div className="space-y-2">
                   <span className="text-xs font-black text-amber-500 uppercase tracking-wider block">
-                    Step 3: Run Zero-Trust Security Pen-Test (2 mins)
+                    Step 3: Fix a broken account (2 mins)
                   </span>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Verify application security posture. The Guardian Shield runs rate limiters (120 req/min/IP), anti-XSS filters, and prompt injection guards.
+                    Cloud Labs gives you a broken mock AWS account to repair. Fixed checks grade your own commands.
                   </p>
                   <button
                     onClick={() => {
                       setShowQuickStartGuide(false);
-                      handleTabChange("agents");
+                      handleTabChange("labs");
                     }}
                     className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <span>Run Security Pen-Test Audit</span>
+                    <span>Open Cloud Labs</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>

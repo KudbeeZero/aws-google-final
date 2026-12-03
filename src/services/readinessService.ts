@@ -601,7 +601,7 @@ export const calculateComprehensiveReadiness = (
     },
     {
       id: "tool-agent-swarm",
-      name: "Cross-Aware AI Agent Workforce",
+      name: "Agent War Room",
       tabKey: "agents",
       category: "advanced",
       iconName: "Bot",
@@ -609,7 +609,7 @@ export const calculateComprehensiveReadiness = (
       statusLabel: `${completedBountiesCount}/5 Council Bounties`,
       completed: completedBountiesCount >= 3,
       scoreBonus: 10,
-      description: "Coordinated 7-agent AWS Well-Architected specialist council with shared learner memory.",
+      description: "Six pillar agents over your own answers and labs, with shared learner memory.",
     },
     {
       id: "tool-lightning-rush",

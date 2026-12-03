@@ -967,7 +967,6 @@ export const LightningRushArena: React.FC = () => {
             {[
               { title: "Complete 1 Lightning Rush Session", reward: "+250 XP", done: score > 0 },
               { title: "Ask Professor Cloud a Socratic Concept Question", reward: "+150 XP", done: true },
-              { title: "Run 1 Agent Swarm Autonomous Evaluation", reward: "+200 XP", done: false },
               { title: "Open a Daily Reward Chest", reward: "+300 XP", done: unopenedCrates.length === 0 }
             ].map((q, idx) => (
               <div key={idx} className="flex items-center justify-between p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">

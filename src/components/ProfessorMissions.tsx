@@ -7,7 +7,8 @@ import { addXP } from "../services/gamificationService";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { countFixSteps, pickMission, weakestPillarOf } from "../services/missions";
 import { MISSIONS, missionKind, type Mission, type MissionKind } from "../data/missions";
-import { readLocalMissions, writeLocalMissions } from "../lib/missionLocal";
+import { readLocalMissions, writeLocalMissions, fetchServerCleared } from "../lib/missionLocal";
+import { peekLabRequest, clearLabRequest } from "../lib/openRequests";
 import { Skeleton } from "./Skeleton";
 import { enterFocusMode } from "../lib/focusMode";
 import type { LiveBoxEvent } from "./LiveBox";
@@ -77,7 +78,23 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
   const [available, setAvailable] = useState<boolean | null>(null);
   const [cleared, setCleared] = useState<string[]>(() => readLocalMissions().cleared);
   const recommended = useMemo(() => pickMission({ weakestPillar: weakestPillarOf(memory?.pillarScores as any), cleared, kind }), [memory?.pillarScores, cleared, kind]);
-  const [missionId, setMissionId] = useState<string>(recommended.id);
+  // A lab another screen asked for (the War Room) opens selected; the request is used once.
+  const [missionId, setMissionId] = useState<string>(() => {
+    const asked = peekLabRequest();
+    return asked && list.some((m) => m.id === asked) ? asked : recommended.id;
+  });
+  const rootRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const asked = peekLabRequest();
+    if (!asked || !list.some((m) => m.id === asked)) return;
+    // Wait so the page's own scroll-to-top on a tab change has run first. The request is dropped only once it has
+    // been shown (development mode runs this effect twice).
+    const timer = setTimeout(() => {
+      rootRef.current?.scrollIntoView({ block: "start" });
+      clearLabRequest();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, []);
   const mission = MISSIONS.find((m) => m.id === missionId) || recommended;
   const [input, setInput] = useState<string>(mission.starter);
   const [showHints, setShowHints] = useState(false);
@@ -106,14 +123,11 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
       .catch(() => {});
     // The server's record wins over this browser's copy (another device may have cleared a mission).
     (async () => {
+      const serverCleared = await fetchServerCleared();
+      if (cancelled.current || !serverCleared) return;
+      setCleared(serverCleared);
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) return;
-      const res = await fetch("/api/labs/missions/progress", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
-      const data = res && res.ok ? await res.json().catch(() => null) : null;
-      if (cancelled.current || !Array.isArray(data?.progress)) return;
-      const serverCleared = data.progress.filter((p: any) => p.cleared).map((p: any) => String(p.missionId));
-      setCleared(serverCleared);
-      writeLocalMissions({ ...readLocalMissions(), cleared: serverCleared });
       // Pick up a result that finished after the learner left, so its XP and study record are not lost.
       const pending = readLocalMissions().pending;
       const target = pending && list.find((m) => m.id === pending.missionId);
@@ -276,7 +290,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
   const pad = compact ? "p-4" : "p-5 sm:p-7";
 
   return (
-    <section className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs`} aria-label={words.title}>
+    <section ref={rootRef} className={`rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${pad} space-y-4 shadow-xs scroll-mt-4`} aria-label={words.title}>
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className={`font-display ${compact ? "text-lg" : "text-2xl sm:text-3xl"} font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2`}>

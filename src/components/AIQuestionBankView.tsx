@@ -25,6 +25,7 @@ import {
 } from "../types/workforce";
 import { SEED_VERIFIED_QUESTIONS } from "../data/saaAndPillarQuestions";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
+import { peekDrillPillar, clearDrillPillar } from "../lib/openRequests";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { triggerHaptic } from "../utils/haptics";
 
@@ -57,7 +58,9 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
   const [loadingBank, setLoadingBank] = useState(false);
 
   // Filters
-  const [selectedPillar, setSelectedPillar] = useState<AwsPillarId | "all">("all");
+  // The War Room can ask for one pillar; the request is used once.
+  const [selectedPillar, setSelectedPillar] = useState<AwsPillarId | "all">(() => peekDrillPillar() || "all");
+  useEffect(() => clearDrillPillar(), []);
   const [selectedDifficulty, setSelectedDifficulty] = useState<"all" | "foundation" | "associate" | "challenge">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -454,6 +457,7 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
               <button
                 key={pillar.id}
                 type="button"
+                aria-pressed={selectedPillar === pillar.id}
                 onClick={() => {
                   setSelectedPillar(pillar.id);
                   setActiveQuestionIdx(0);

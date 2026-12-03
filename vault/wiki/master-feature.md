@@ -20,7 +20,7 @@ You are on call for a small company's AWS account. Real incidents happen in a re
 | # | Phase | What the learner gets | Needs | Status |
 | :-- | :-- | :-- | :-- | :-- |
 | 1 | **Incidents** | Labs tab, Today card, three broken accounts to repair, bonus for a tight fix | Box, QStash or inline | **Built**, tested live in the agent box |
-| 2 | **War Room** | The Agent Workforce screen becomes a live system map: six pillars, each with its agent, open incidents and weak topics. Tapping a pillar starts the matching incident or drill | No new cloud action | Next |
+| 2 | **War Room** | The Agent Workforce screen becomes a live system map: six pillars, each with its agent, open incidents and weak topics. Tapping a pillar starts the matching incident or drill | No new cloud action | **Built** (A64), draft PR |
 | 3 | **Regression pages** | Days after you resolve an incident, it can "regress" and reappear for a quick re-fix (spaced repetition on real tasks). In-app only | QStash delayed messages; real delivery needs a deployed URL | Planned |
 | 4 | **Daily on-call** | One incident a day picked from the weakest pillar, with an on-call streak | A QStash schedule (a cloud action) | Planned |
 | 5 | **Postmortem** | Professor Cloud walks through your run check by check; race your own best fix | Check data only | Planned |

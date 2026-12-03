@@ -64,7 +64,9 @@ import { AnalyticsToggle } from "./AnalyticsToggle";
 import { ProCard } from "./ProCard";
 
 // Heavy, rarely-first views load on demand (the Algorand SDK alone is several hundred KB).
-const AgentSwarmHub = lazy(() => import("./AgentSwarmHub").then((m) => ({ default: m.AgentSwarmHub })));
+const WarRoom = lazy(() => import("./WarRoom"));
+const AgentDesk = lazy(() => import("./AgentDesk").then((m) => ({ default: m.AgentDesk })));
+const RewardChests = lazy(() => import("./RewardChests").then((m) => ({ default: m.RewardChests })));
 const SystemStatus = lazy(() => import("./SystemStatus"));
 const AlgorandPortal = lazy(() => import("./AlgorandPortal").then((m) => ({ default: m.AlgorandPortal })));
 const LazyFallback = () => <Skeleton className="h-72 w-full rounded-3xl" />;
@@ -445,7 +447,7 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
           {[
             { id: "professor" as const, label: "Professor Cloud AI", icon: Bot },
-            { id: "swarm" as const, label: "Swarm Council", icon: Cpu },
+            { id: "swarm" as const, label: "War Room", icon: Cpu },
           ].map((item) => {
             const Icon = item.icon;
             const active = subTab === item.id;
@@ -496,7 +498,11 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
 
       {subTab === "swarm" ? (
         <Suspense fallback={<LazyFallback />}>
-          <AgentSwarmHub user={user} aiModelMode={aiModelMode} />
+          <div className="space-y-4">
+            <WarRoom onNavigateToTab={onNavigateToTab} />
+            <AgentDesk />
+            <RewardChests />
+          </div>
         </Suspense>
       ) : (
         <InteractiveProfessor

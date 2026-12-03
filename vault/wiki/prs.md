@@ -23,3 +23,8 @@ Owner's yes: "yes merge". Checked first on the top of the stack (check with 156 
 ## Closed
 
 - #17 `docs/memory-sync`: superseded by #18 (its vault named the agent box in a public file).
+
+## Open drafts
+
+- **War Room** `feat/war-room` → `docs/merged-19-23`: replaces the Swarm Council screen. Medium risk (removes screens).
+- **#24** `docs/merged-19-23` → main: records of the #19 to #23 merge.
