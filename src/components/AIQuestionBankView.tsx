@@ -25,7 +25,9 @@ import {
 } from "../types/workforce";
 import { SEED_VERIFIED_QUESTIONS } from "../data/saaAndPillarQuestions";
 import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
-import { peekDrillPillar, clearDrillPillar } from "../lib/openRequests";
+import { peekDrillPillar, clearDrillPillar, peekQuestionRequest, clearQuestionRequest } from "../lib/openRequests";
+import { ProofOffer } from "./ProofOffer";
+import { scrollInMain } from "../lib/scrollInMain";
 import { useAudioLesson } from "../contexts/AudioLessonContext";
 import { triggerHaptic } from "../utils/haptics";
 
@@ -69,6 +71,18 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [sessionStats, setSessionStats] = useState({ attempted: 0, correct: 0 });
   const questionStartRef = useRef<number>(Date.now());
+  // Coming back from a lab: show the missed question again, whatever order the bank is in. Used once.
+  const [pinnedKey, setPinnedKey] = useState<string | null>(() => peekQuestionRequest());
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!peekQuestionRequest()) return;
+    // After the page's own scroll-to-top on a tab change. Dropped only once shown (effects run twice in development).
+    const timer = setTimeout(() => {
+      scrollInMain(cardRef.current);
+      clearQuestionRequest();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Gemini 4 Generator + Peer Review panel state
   const [showGenerator, setShowGenerator] = useState(false);
@@ -127,7 +141,9 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
     });
   }, [questions, activeCertTrack, selectedPillar, selectedDifficulty, searchQuery]);
 
-  const currentQuestion = filteredQuestions[activeQuestionIdx] || filteredQuestions[0] || null;
+  const pinnedIdx = pinnedKey ? filteredQuestions.findIndex((q) => String(q.externalKey || q.id) === pinnedKey) : -1;
+  const shownIdx = pinnedIdx >= 0 ? pinnedIdx : filteredQuestions[activeQuestionIdx] ? activeQuestionIdx : 0;
+  const currentQuestion = filteredQuestions[shownIdx] || null;
   const currentPillarDef = currentQuestion
     ? AWS_SIX_PILLARS.find((p) => p.id === currentQuestion.pillar)
     : null;
@@ -182,9 +198,10 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
   const handleNextQuestion = () => {
     triggerHaptic("light");
     setSelectedOption(null);
+    setPinnedKey(null);
     questionStartRef.current = Date.now();
     if (filteredQuestions.length > 0) {
-      setActiveQuestionIdx((prev) => (prev + 1) % filteredQuestions.length);
+      setActiveQuestionIdx((shownIdx + 1) % filteredQuestions.length);
     }
   };
 
@@ -521,12 +538,12 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
 
       {/* Active Scenario Drill Stage */}
       {currentQuestion ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-7 space-y-5">
+        <div ref={cardRef} className="scroll-mt-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-7 space-y-5">
           {/* Unboxed Metadata Line */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
               <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                Question {activeQuestionIdx + 1} / {filteredQuestions.length}
+                Question {shownIdx + 1} / {filteredQuestions.length}
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-slate-700 dark:text-slate-200">
@@ -646,6 +663,15 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {selectedOption !== currentQuestion.correctIndex && (
+                <ProofOffer
+                  questionKey={String(currentQuestion.externalKey || currentQuestion.id)}
+                  scenario={currentQuestion.scenario}
+                  answer={currentQuestion.options[currentQuestion.correctIndex]}
+                  from="question-bank"
+                />
+              )}
 
               <div className="space-y-3 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                 <p>{currentQuestion.explanation}</p>

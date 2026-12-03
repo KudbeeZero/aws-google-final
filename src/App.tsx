@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { registerNavigator } from "./lib/openRequests";
 import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { domainsData, initialFlashcards, trickQuestions, distractorVault } from "./data";
 import { Flashcard } from "./types";
@@ -589,6 +590,8 @@ export default function App() {
       mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
+
+  useEffect(() => registerNavigator(handleTabChange), []);
 
   useEffect(() => {
     registerTourNavigation({

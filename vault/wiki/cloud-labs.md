@@ -19,7 +19,7 @@ Approved by the owner 2026-12-02. **The proprietary rule: AI proposes, the sandb
 
 ## Teaching layer (approved 2026-12-03)
 
-Command Coach, tap-to-build, check lessons, run replay and the guest tour are built and proven live (2026-12-03, three box runs). Later, each with its own yes: miss to proof, mistakes come back, attack replay, proof card.
+Command Coach, tap-to-build, check lessons, run replay and the guest tour are built and proven live (2026-12-03, three box runs). Miss to proof is built (draft PR; 7 hand-checked questions, 5 labs). Later, each with its own yes: mistakes come back, attack replay, proof card.
 
 ## Phases
 
