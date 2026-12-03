@@ -1,3 +1,5 @@
+import { LAB_EXAMPLE } from "../../src/data/labExample";
+import { findS3LabChallenge } from "../../src/data/s3Labs";
 import { describe, expect, it } from "vitest";
 import { firstTurn, replayFromEvents, replayFromResult } from "../../src/lib/runReplay";
 import { stepEventsFor } from "../../src/services/missionEvents";
@@ -35,5 +37,16 @@ describe("run replay", () => {
     expect(replayFromResult({ steps: [{ command: "aws s3 ls", ok: true, output: "" }] })).toBeNull();
     expect(replayFromResult({ baseline: [], steps: [] })).toBeNull();
     expect(replayFromEvents([{ seq: 0, at: 0, type: "step", text: "$ aws s3 ls", ok: true }])).toBeNull();
+  });
+});
+
+describe("lab tour recording", () => {
+  it("matches the incident it shows and ends fixed", () => {
+    const challenge = findS3LabChallenge(LAB_EXAMPLE.challengeId)!;
+    expect(LAB_EXAMPLE.checks).toEqual(challenge.checks.map((c) => ({ id: c.id, label: c.label })));
+    const replay = replayFromResult(LAB_EXAMPLE)!;
+    expect(replay.before).toEqual(["data"]);
+    expect(replay.steps.map((s) => s.turnedGreen)).toEqual([[], ["policy"], ["bpa"]]);
+    expect(replay.steps.every((s) => s.turnedRed.length === 0)).toBe(true);
   });
 });

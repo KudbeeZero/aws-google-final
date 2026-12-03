@@ -203,6 +203,39 @@ for (const [label, options, navLabel] of [
   await ctx.close();
 }
 
+// A guest can watch the recorded example: no sign-in, no lab call.
+for (const [label, options, navLabel] of [
+  ["desktop", { viewport: { width: 1440, height: 900 } }, "Primary desktop navigation"],
+  ["phone-dark", { ...devices["iPhone 15"], defaultBrowserType: undefined, colorScheme: "dark" }, "Primary mobile navigation"],
+]) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  await page.addInitScript((dark) => {
+    try {
+      localStorage.setItem("cm_sfx_v1", JSON.stringify({ muted: true, volume: 0 }));
+      localStorage.setItem("cm_first_win_v1", "1");
+      if (dark) localStorage.setItem("aws_theme_dark_v1", "true");
+    } catch {}
+  }, label.includes("dark"));
+  let writes = 0;
+  page.on("request", (r) => { if (r.url().includes("/api/labs/") && r.method() === "POST") writes++; });
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Start Daily Run|Run again/ }).first().waitFor({ timeout: 90000 });
+  await page.locator(`nav[aria-label="${navLabel}"] button`).filter({ hasText: "Labs" }).click();
+  await page.getByRole("button", { name: "Show me how it works" }).click();
+  const tour = page.getByRole("region", { name: "Lab tour" });
+  t(`${label}: a guest gets the tour, labelled as recorded, from the first command`, (await tour.getByText("Recorded example", { exact: true }).isVisible()) && /Command 1 of 3/.test(await tour.innerText()) && /changed no check/.test(await tour.innerText()));
+  const next = tour.getByRole("button", { name: "Next command" });
+  await next.click();
+  t(`${label}: the tour shows the command that closed the policy`, (await tour.getByText("Turned green here").count()) === 1 && /delete-bucket-policy/.test(await tour.innerText()));
+  await tour.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-tour-${label}.png` });
+  await next.click();
+  t(`${label}: the tour ends on the third command`, /Command 3 of 3/.test(await tour.innerText()) && (await next.isDisabled()));
+  t(`${label}: the tour fits the screen and sends nothing`, (await page.evaluate(() => { const m = document.querySelector("main") || document.documentElement; return m.scrollWidth <= m.clientWidth + 1; })) && writes === 0);
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

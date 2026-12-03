@@ -24,9 +24,16 @@ Owner's yes: "yes merge". Checked first on the top of the stack (check with 156 
 
 - #17 `docs/memory-sync`: superseded by #18 (its vault named the agent box in a public file).
 
+## Merged into main (2026-12-03, second batch)
+
+Owner's yes: "you can merge what is needed", after live proof (three throwaway box runs, one Gemini call). Bottom-up with retarget.
+
+- #24: record of the #19 to #23 merge.
+- #25: War Room (**HIGH RISK**).
+- #26: Command Coach, tap-to-build, check lessons.
+- #27: run replay and guest tour.
+
 ## Open drafts
 
-- **Run replay** `feat/labs-replay` → `feat/labs-coach` (**#26**): per-command check states. Not proven in a real box yet.
-- **#26 Lab help** `feat/labs-coach` → `feat/war-room`: Command Coach, tap-to-build, check lessons. Front end only.
-- **War Room** `feat/war-room` → `docs/merged-19-23`: replaces the Swarm Council screen. Medium risk (removes screens).
-- **#24** `docs/merged-19-23` → main: records of the #19 to #23 merge.
+None.
+

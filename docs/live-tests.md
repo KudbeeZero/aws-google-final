@@ -12,6 +12,8 @@ Tests that use real services: Upstash Redis, QStash, the agent box, and the paid
 | Postman Live folder | `npm run api:test:live -- --env-var idToken=<emulator token>` | Agent box | 1 agent-box run |
 | Enforced CSP on the production build | `npm run build`, start `node dist/server.cjs` with `NODE_ENV=production`, then `node tests/smoke/csp.mjs` | Local server; loads Google's sign-in page | Free |
 | Break-and-fix incidents | `node tests/smoke/incidents-live.mjs` against `npm run dev:emulator` | Agent box, maybe one explainer call | 4 agent-box runs |
+| Run replay (per-command check states) | `npx tsx --env-file=.env scripts/replay-live-test.mjs` | Throwaway lab box | 1 box run |
+| Labs screens against the real sandbox | `BASE_URL=... npx tsx tests/smoke/labs-live.mjs` against `npm run dev:emulator` | Throwaway lab boxes | 2 box runs |
 | Postman Contract folder | `npm run api:test` (add `--env-var idToken=...` for the signed-in requests) | Local server only | Free |
 
 ### Queue mode on this machine

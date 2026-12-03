@@ -7,8 +7,8 @@ import { triggerHaptic } from "../utils/haptics";
 const nav = "min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-slate-700 inline-flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
 
 /** Step through a graded run: each command, what AWS replied and which checks it turned green or red. */
-export const RunReplay: React.FC<{ replay: Replay; checks: { id: string; label: string }[] }> = ({ replay, checks }) => {
-  const [at, setAt] = useState(() => firstTurn(replay));
+export const RunReplay: React.FC<{ replay: Replay; checks: { id: string; label: string }[]; startAt?: number }> = ({ replay, checks, startAt }) => {
+  const [at, setAt] = useState(() => startAt ?? firstTurn(replay));
   const index = Math.min(at, replay.steps.length - 1);
   const step = replay.steps[index];
   const said = explainCommand(step.command);

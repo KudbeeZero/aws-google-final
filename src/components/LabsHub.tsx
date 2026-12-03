@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { FlaskConical, ShieldAlert, Stethoscope, Target, Zap } from "lucide-react";
 import { SandboxLabs } from "./SandboxLabs";
+import { LabTour } from "./LabTour";
 import { useClearedLabs } from "../lib/missionLocal";
 import { labProgress } from "../services/missions";
 import { enterFocusMode } from "../lib/focusMode";
@@ -44,6 +45,7 @@ export const LabsHub: React.FC<LabsHubProps> = ({ user, onLaunchProfessorDrill }
             </div>
           ))}
         </dl>
+        <LabTour />
       </header>
       <SandboxLabs user={user} onLaunchProfessorDrill={onLaunchProfessorDrill} />
     </div>

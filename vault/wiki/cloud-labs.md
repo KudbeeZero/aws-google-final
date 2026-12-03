@@ -19,7 +19,7 @@ Approved by the owner 2026-12-02. **The proprietary rule: AI proposes, the sandb
 
 ## Teaching layer (approved 2026-12-03)
 
-Command Coach, tap-to-build and check lessons are built. Run replay is built (draft, not proven in a real box). Next: one live run (`scripts/replay-live-test.mjs`, needs a yes), then the guest tour from its recording. Later, each with its own yes: miss to proof, mistakes come back, attack replay, proof card.
+Command Coach, tap-to-build, check lessons, run replay and the guest tour are built and proven live (2026-12-03, three box runs). Later, each with its own yes: miss to proof, mistakes come back, attack replay, proof card.
 
 ## Phases
 
