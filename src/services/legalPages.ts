@@ -9,7 +9,7 @@ export interface LegalConfig {
   entity: string; // LEGAL_ENTITY_NAME
 }
 
-export const UPDATED = "2 December 2026";
+export const UPDATED = "3 December 2026";
 
 export const AWS_DISCLAIMER =
   "CloudMaster is an independent study aid. It is not affiliated with, endorsed by or sponsored by Amazon Web Services, Inc. " +
@@ -67,10 +67,10 @@ function privacy(c: LegalConfig): string {
 <ul>
   <li>To run the app: save and restore your progress, compute your readiness, run the leaderboard.</li>
   <li>To power AI features: the questions you type to the tutor, and the study context needed to answer them, are sent to Google's Gemini API. Text we turn into audio is sent to ElevenLabs. These providers process it under their own terms and privacy policies.</li>
-  <li>To run sandbox labs: a template or policy you submit is written to a temporary, network-isolated container (Upstash Box) that is deleted after the run.</li>
+  <li>To run sandbox labs: what you submit (a template, a policy or lab commands) is written to a network-isolated container (Upstash Box). The labs you start yourself, including Template Doctor, use a temporary container that is deleted after the run. Professor Cloud Missions and Professor Cloud's own lab runs use one container that we keep and reuse, or a temporary one when it is busy or unavailable. In the kept container each run gets its own folder, which we delete after the run; if that deletion fails, the files can stay in that container until a later cleanup.</li>
   <li>In the War Room, only when you press <em>Send to Google Gemini</em>: the text shown on screen (a pillar name, your counts of correct answers and cleared labs, and the names of topics you missed) is sent to Google's Gemini API. A question you type to an agent is sent the same way. Answers may be cached on our server by the content of the request.</li>
   <li>Optional AI help in Template Doctor, only where it is switched on and only when you press <em>Fix it with AI</em> or <em>Get a hint</em>: the template you pasted and the check results are sent to DeepSeek, a provider based in China (your template may be processed there), or to xAI. Do not include secrets or personal data. We do not store the template or the answer; we keep a daily count of your requests.</li>
-  <li>To grade Professor Cloud Missions: your answer is held in our database only until it is graded, then cleared; we keep the results of the checks. So you can watch a mission run live, the sandbox's progress (including your commands and short pieces of their output) is kept for up to 10 minutes, visible only to you, and then deleted. Grading may be queued through Upstash QStash, which receives only an attempt ID. If a mission does not pass, the mission text and which checks passed (never your answer) are sent to Google Gemini to write an explanation, or to Inception or xAI if Gemini is unavailable.</li>
+  <li>To grade Professor Cloud Missions: your answer is held in our database until it is graded, then cleared (if grading is interrupted, it can stay there longer); we keep the results of the checks. So you can watch a mission run live, the sandbox's progress (including your commands and short pieces of their output) is kept for up to 10 minutes, visible only to you, and then deleted. Grading may be queued through Upstash QStash, which receives only an attempt ID. If a mission does not pass, the mission text and which checks passed (never your answer) are sent to Google Gemini to write an explanation, or to Inception or xAI if Gemini is unavailable.</li>
   <li>To prevent abuse and keep costs bounded (rate limits and daily quotas).</li>
 </ul>
 <p>We use no advertising trackers and we do not track you across other companies' apps or websites.</p>
