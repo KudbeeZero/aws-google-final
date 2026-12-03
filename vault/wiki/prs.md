@@ -37,4 +37,5 @@ Owner's yes: "you can merge what is needed", after live proof (three throwaway b
 
 - #28 `fix/blueprint-phone-header` → main: Blueprint page header and menus on phones. Front end only.
 - `feat/miss-to-proof` → #28 (stacked): a wrong answer opens the lab that proves it; Daily Run double-tap fix. Front end only.
+- `fix/practice-phone-menu` → `feat/miss-to-proof` (stacked): section menus and filter rows show every choice on phones. Front end only.
 

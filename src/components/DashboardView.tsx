@@ -1873,14 +1873,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Dynamic Diagnostic Health Check Card */}
       {widgetVisibility.diagnostics && (strongestDomain || weakestDomain) ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-sm shadow-sm p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-4.5 h-4.5 text-[#FF9900]" />
               <h3 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-widest">
                 AI Study Diagnostics & Weakness Analysis
               </h3>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={handlePlayVoiceSummary}
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-[10px] font-bold uppercase tracking-wider transition-colors border cursor-pointer ${

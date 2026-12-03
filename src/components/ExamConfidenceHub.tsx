@@ -890,7 +890,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
       )}
 
       {/* Navigation Tabs */}
-      <div className="px-5 sm:px-7 py-2.5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 flex items-center gap-2 overflow-x-auto shrink-0">
+      <div className="px-3 sm:px-7 py-2.5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 shrink-0">
         {(
           [
             { id: "overview", label: "Pass Gauge & What-If Simulator", icon: TrendingUp },
@@ -908,7 +908,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
                 triggerHaptic("light");
                 setActiveTab(tab.id);
               }}
-              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 text-left leading-tight sm:whitespace-nowrap transition-colors cursor-pointer ${
                 active
                   ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
                   : "text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
@@ -1786,7 +1786,7 @@ export const ExamConfidenceHub: React.FC<ExamConfidenceHubProps> = ({
         {activeTab === "matrix16" && (
           <div className="space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
                     { id: "all", label: `All 16 (${report.dimensions16.length})` },

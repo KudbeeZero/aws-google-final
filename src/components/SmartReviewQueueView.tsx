@@ -260,7 +260,7 @@ export const SmartReviewQueueView: React.FC<SmartReviewQueueViewProps> = ({
 
         {/* Scope Filter Segmented Control + Daily Review Progress */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-xl overflow-x-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-xl">
             {[
               { id: "due" as const, label: `All Due (${queueData.dueNowCount})` },
               { id: "overdue" as const, label: `Overdue (${queueData.overdueCount})` },
@@ -275,7 +275,7 @@ export const SmartReviewQueueView: React.FC<SmartReviewQueueViewProps> = ({
                   triggerHaptic("light");
                   setScope(tab.id);
                 }}
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold leading-tight sm:whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
                   scope === tab.id
                     ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs"
                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"

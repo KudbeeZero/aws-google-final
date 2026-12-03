@@ -454,7 +454,7 @@ export const AIQuestionBankView: React.FC<AIQuestionBankViewProps> = ({
 
         {/* Filter Bar: 6 AWS Well-Architected Pillars + Search */}
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {

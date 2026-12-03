@@ -622,7 +622,7 @@ export const HonePathwayView: React.FC<HonePathwayViewProps> = ({
         <div className="lg:col-span-8 space-y-6">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
             {/* Level Select Tabs */}
-            <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 overflow-x-auto">
+            <div className="flex flex-wrap border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70">
               {milestoneLevels.map((lvl) => {
                 const isUnlocked = bypassLocks || readinessScore >= lvl.requiredScore;
                 const isActive = activeLevelTab === lvl.id;
