@@ -45,3 +45,4 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 - **2026-12-03, miss to proof:** offered as an alternative to the backend deploy; the owner answered "miss to proof". #28 is not yet approved for merge.
 - **2026-12-03, phone layout:** the owner asked to "use the phone layout in the entire app" and to fix the Practice menu, then Professor Cloud's answer layout and menus, then the Service Glossary. Planned as three stacked drafts in that order; no merge approved.
 - **2026-12-03, exam simulator:** while the Professor Cloud work was running, the owner reported that dark mode did not work on the "Deep Analysis Vault Locked" panel. Fixed in the Professor Cloud draft.
+- **2026-12-03, merge #28 to #32:** the owner said "I want you to merge and get the main current so we can move to the next phase". All five merged, then the records were brought up to date.

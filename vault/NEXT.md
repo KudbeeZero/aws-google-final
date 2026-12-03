@@ -1,6 +1,6 @@
 # NEXT: what to work on, in order
 
-Updated 2026-12-03 (after #24 to #27: War Room and the lab teaching layer). The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
+Updated 2026-12-03 (after #28 to #32 merged: phone layout, miss to proof, Professor Cloud, Service Glossary). No drafts are waiting. The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
 
 **Heads-up: merging to `main` publishes the web front end** to the public Cloudflare Pages site (no backend there). Treat a merge as a front-end release.
 
@@ -19,8 +19,8 @@ Updated 2026-12-03 (after #24 to #27: War Room and the lab teaching layer). The 
 
 ## Asked for by the owner, not built yet (in this order)
 
-1. **Lab teaching layer** ([[cloud-labs]]): help, run replay and guest tour merged and proven live. Miss to proof, the Blueprint phone fix (#28) and the phone menus are in draft PRs waiting for a merge yes; covering more labs needs new or newly matched questions. Next ideas, each needs a yes: mistakes come back, attack replay, proof card.
-2. **Merge the five stacked drafts** (#28 to #31 and the Service Glossary), bottom-up, each needs a yes; no more stacking until then (see [[master-feature]], "Also queued").
+1. **Lab teaching layer** ([[cloud-labs]]): help, run replay, guest tour and miss to proof are merged; covering more labs needs new or newly matched questions. Next ideas, each needs a yes: mistakes come back, attack replay, proof card.
+2. **Next phase:** not chosen yet. The agent recommends the backend deploy (item 7 above).
 3. Master feature phases 3 to 5.
 
 ## Ready for an agent (no owner decision needed)
