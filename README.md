@@ -13,7 +13,9 @@ Runs fully on a developer laptop; **not yet deployed and not yet submitted to th
 | File | What it is |
 | :--- | :--- |
 | [ROADMAP.md](ROADMAP.md) | Single source of truth for status, next steps and every phase (A to H) |
-| [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents |
+| [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents ([CLAUDE.md](CLAUDE.md) points here) |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Current state: open PRs, merge order, the owner's waiting decisions, known gaps |
+| [vault/](vault/Home.md) | Obsidian vault of durable project memory: decisions, architecture (incl. how Upstash and Box are used), PR map |
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
 | [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
 | [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md) | Runbook for deploying the backend to Cloud Run and Cloud SQL |
