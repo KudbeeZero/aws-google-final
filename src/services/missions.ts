@@ -4,6 +4,7 @@ import { isLookCommand } from "../lib/commandCoach.js";
 import { MISSIONS, MISSION_BUCKET, findMission, missionKind, type Mission, type MissionKind } from "../data/missions.js";
 import type { AwsPillarId } from "../types/workforce.js";
 import { rulePassed, type TemplateReview } from "../lib/templateReview.js";
+import { s3LineRefusal } from "../lib/s3Guard.js";
 
 export interface MissionCheckResult {
   id: string;
@@ -54,6 +55,8 @@ export function checkMissionInput(mission: Mission, input: unknown): MissionInpu
     if (lines.some((l) => l.length > MISSION_INPUT_LIMITS.s3CommandChars)) {
       return { ok: false, error: `Each command must be under ${MISSION_INPUT_LIMITS.s3CommandChars} characters.`, status: 400 };
     }
+    const refused = lines.map(s3LineRefusal).find(Boolean);
+    if (refused) return { ok: false, error: refused, status: 400 };
     return { ok: true, value: lines.join("\n") };
   }
   if (new TextEncoder().encode(input).length > MISSION_INPUT_LIMITS.documentBytes) {

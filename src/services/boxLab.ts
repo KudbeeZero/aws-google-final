@@ -13,7 +13,8 @@ const loadBox = async () => (await import("@upstash/box")).Box;
 import { findS3LabChallenge, S3_LAB_SEED_FILE } from "../data/s3Labs.js";
 import { CFN_REHEARSAL_RUNNER_PY, CFN_REVIEW_RUNNER_PY, IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "./labScripts.js";
 import { reviewTemplate, type TemplateReview } from "../lib/templateReview.js";
-import { acquireLock, releaseLock } from "./rateStore.js";
+import { acquireLock, releaseLock, isRedisRateStoreConfigured } from "./rateStore.js";
+import { s3LineRefusal } from "../lib/s3Guard.js";
 
 export const LAB_LABEL = "cloudmaster-lab";
 const MAX_TEMPLATE_BYTES = 40_000;
@@ -22,6 +23,8 @@ const MAX_S3_COMMANDS = 15;
 const MAX_S3_COMMAND_CHARS = 800;
 const MAX_FINDINGS = 50;
 const RUN_TIMEOUT_MS = 60_000;
+const AGENT_GET_TIMEOUT_MS = 20_000;
+const CLEANUP_TIMEOUT_MS = 15_000;
 const MAX_CONCURRENT = Number(process.env.BOX_LAB_MAX_CONCURRENT) || 3;
 let activeRuns = 0;
 
@@ -152,7 +155,10 @@ const report = (opts: LabRunOptions | undefined, stage: "box_ready" | "running",
 // Redis lock covers several instances. Without Redis there is only one usable instance (deploy with
 // max-instances=1, see the launch checklist), so the in-process flag alone is enough there.
 export const AGENT_LOCK_KEY = "lock:agentbox";
-const AGENT_LOCK_TTL_MS = RUN_TIMEOUT_MS + 25_000; // run + cleanup, so a crashed run frees the box on its own
+export const AGENT_LOCK_TTL_MS = AGENT_GET_TIMEOUT_MS + RUN_TIMEOUT_MS + CLEANUP_TIMEOUT_MS + 25_000; // a crashed run still frees the box on its own
+
+/** Without a working shared lock another instance may be in the box. Only a server with no Redis at all goes alone. */
+const lockIsUnsafe = (lock: string) => lock === "busy" || (lock === "unavailable" && isRedisRateStoreConfigured());
 
 async function runInAgentBox(
   files: { path: string; content: string }[],
@@ -163,21 +169,26 @@ async function runInAgentBox(
   agentBusy = true;
   const lockToken = randomUUID();
   const lock = await acquireLock(AGENT_LOCK_KEY, lockToken, AGENT_LOCK_TTL_MS);
-  if (lock === "busy") {
+  if (lockIsUnsafe(lock)) {
     agentBusy = false;
-    return null; // another instance is using the box: run in a throwaway box instead
+    return null; // the box may be in use elsewhere: run in a throwaway box instead
   }
   const started = Date.now();
   const dir = `${AGENT_ROOT}/${randomUUID()}`; // server-generated, never from input
   let box: Box | null = null;
+  let abandoned = false;
   try {
-    box = await withTimeout(getAgentBox(), 20_000, () => new Error("agent box unreachable"));
+    box = await withTimeout(getAgentBox(), AGENT_GET_TIMEOUT_MS, () => new Error("agent box unreachable"));
     const b = box;
     return await withTimeout(
       (async () => {
         await b.exec.command(`mkdir -p ${dir}`);
         report(opts, "box_ready", "Professor Cloud's sandbox is awake");
-        for (const f of files) await b.files.write({ path: `${dir}/${f.path}`, content: f.content });
+        for (const f of files) {
+          if (abandoned) throw new Error("run abandoned");
+          await b.files.write({ path: `${dir}/${f.path}`, content: f.content });
+        }
+        if (abandoned) throw new Error("run abandoned"); // timed out: never start work after cleanup
         report(opts, "running", "Running your work in the sandbox");
         const run = await b.exec.command(`cd ${dir} && ${command}`);
         return { stdout: stdoutOf(run), durationMs: Date.now() - started };
@@ -191,10 +202,11 @@ async function runInAgentBox(
     agentBoxPromise = null;
     return null;
   } finally {
+    abandoned = true;
     if (box) {
       // Nothing of this run may reach the next learner: remove its folder and any mock server it started.
       try {
-        await withTimeout((box as Box).exec.command(`rm -rf ${dir}; pkill -f moto_server; true`), 15_000, () => new Error("cleanup timed out"));
+        await withTimeout((box as Box).exec.command(`rm -rf ${dir}; pkill -f moto_server; true`), CLEANUP_TIMEOUT_MS, () => new Error("cleanup timed out"));
       } catch (cleanErr: any) {
         console.warn("[boxLab] agent box cleanup failed:", cleanErr?.message || cleanErr);
       }
@@ -213,11 +225,11 @@ export async function cleanAgentBox(): Promise<"cleaned" | "busy" | "not_configu
   if (agentBusy) return "busy";
   agentBusy = true;
   const token = randomUUID();
-  const lock = await acquireLock(AGENT_LOCK_KEY, token, 30_000);
+  const lock = await acquireLock(AGENT_LOCK_KEY, token, AGENT_GET_TIMEOUT_MS + CLEANUP_TIMEOUT_MS + 10_000);
   try {
-    if (lock === "busy") return "busy";
-    const box = await withTimeout(getAgentBox(), 20_000, () => new Error("agent box unreachable"));
-    await withTimeout(box.exec.command(`rm -rf ${AGENT_ROOT}/*; pkill -f moto_server; true`), 15_000, () => new Error("cleanup timed out"));
+    if (lockIsUnsafe(lock)) return "busy";
+    const box = await withTimeout(getAgentBox(), AGENT_GET_TIMEOUT_MS, () => new Error("agent box unreachable"));
+    await withTimeout(box.exec.command(`rm -rf ${AGENT_ROOT}/*; pkill -f moto_server; true`), CLEANUP_TIMEOUT_MS, () => new Error("cleanup timed out"));
     return "cleaned";
   } catch (err: any) {
     console.warn("[boxLab] agent box hygiene failed:", err?.message || err);
@@ -260,20 +272,34 @@ async function runInLabBox(files: { path: string; content: string }[], command: 
   activeRuns += 1;
   const started = Date.now();
   let box: Box | null = null;
+  let creating: Promise<Box> | null = null;
+  let abandoned = false;
+  const remove = async (b: Box) => {
+    try {
+      await withTimeout(b.delete(), CLEANUP_TIMEOUT_MS, () => new Error("delete timed out"));
+    } catch (delErr: any) {
+      console.warn("[boxLab] box delete failed (the reaper will retry):", delErr?.message || delErr);
+    }
+  };
   try {
     return await withTimeout(
       (async () => {
         // deny-all: the input is untrusted, and the sandbox needs no network once restored.
-        box = await (await loadBox()).fromSnapshot(snapshotId()!, {
+        const BoxClass = await loadBox();
+        creating = BoxClass.fromSnapshot(snapshotId()!, {
           apiKey: apiKey(),
           name: "cm-lab",
           labels: [LAB_LABEL],
           networkPolicy: { mode: "deny-all" },
         });
+        const b = await creating;
+        if (abandoned) throw new Error("run abandoned"); // the finally block below owns the late box
+        box = b;
         report(opts, "box_ready", "A fresh sandbox is ready");
-        for (const f of files) await box.files.write(f);
+        for (const f of files) await b.files.write(f);
+        if (abandoned) throw new Error("run abandoned");
         report(opts, "running", "Running your work in the sandbox");
-        const run = await box.exec.command(command);
+        const run = await b.exec.command(command);
         return { stdout: stdoutOf(run), durationMs: Date.now() - started };
       })(),
       RUN_TIMEOUT_MS,
@@ -284,13 +310,16 @@ async function runInLabBox(files: { path: string; content: string }[], command: 
     console.error("[boxLab] sandbox failure:", err?.message || err);
     throw new LabError("sandbox_failed", "The sandbox could not run the check. Please try again.", 502);
   } finally {
-    activeRuns -= 1;
-    if (box) {
-      try {
-        await withTimeout((box as Box).delete(), 15_000, () => new Error("delete timed out"));
-      } catch (delErr: any) {
-        console.warn("[boxLab] box delete failed (the reaper will retry):", delErr?.message || delErr);
-      }
+    abandoned = true;
+    const late = box ? null : (creating as Promise<Box> | null);
+    if (late) {
+      // Still being created (or created just now): delete it when it arrives, and keep its slot until then.
+      void late.then(remove, () => {}).finally(() => {
+        activeRuns -= 1;
+      });
+    } else {
+      activeRuns -= 1;
+      if (box) await remove(box);
     }
   }
 }
@@ -576,6 +605,10 @@ export async function runS3Lab(challengeId: unknown, commands: unknown, opts: La
   }
   if (lines.some((c) => c.length > MAX_S3_COMMAND_CHARS)) {
     throw new LabError("invalid_input", `Each command must be under ${MAX_S3_COMMAND_CHARS} characters.`, 400);
+  }
+  const refused = lines.map(s3LineRefusal).find(Boolean);
+  if (refused) {
+    throw new LabError("invalid_input", refused, 400);
   }
 
   const { stdout, durationMs, ranIn } = await runLab(

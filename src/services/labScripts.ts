@@ -29,7 +29,10 @@ print("@@RESULT@@" + json.dumps(out, default=str))
  * Prints one line: "@@RESULT@@" + JSON { baseline, steps, checks }; baseline and each step list the passing check ids.
  */
 export const S3_LAB_RUNNER_PY = String.raw`
-import json, os, shlex, socket, subprocess, time
+import json, os, re, shlex, socket, subprocess, sys, time
+
+# Learner commands can create files in this folder: Python must never import code from it.
+sys.path = [p for p in sys.path if p not in ("", os.getcwd(), os.path.dirname(os.path.abspath(__file__)))]
 
 ENDPOINT = "http://127.0.0.1:5000"
 env = dict(os.environ, AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing",
@@ -44,17 +47,25 @@ for _ in range(150):
     except OSError:
         time.sleep(0.1)
 
-BLOCKED_FLAGS = ("--endpoint-url", "--profile", "--debug")
+# --- path guard (same rules as src/lib/s3Guard.ts)
+# Flags the lab controls, or that load arguments from somewhere the path rules cannot see. Abbreviations count.
+BLOCKED_FLAGS = ("--endpoint-url", "--profile", "--debug", "--cli-input-json", "--cli-input-yaml")
+
+def blocked_flag(arg):
+    name = arg.split("=", 1)[0]
+    return name.startswith("--") and len(name) > 2 and any(f.startswith(name) for f in BLOCKED_FLAGS)
+
+def escapes(path):
+    return path.startswith(("/", "~", "\\")) or ".." in re.split(r"[/\\]", path)
 
 def outside_lab_folder(arg):
-    # Local paths must stay inside this run's folder: no absolute paths, home paths or parent directories.
-    v = arg.split("=", 1)[-1] if arg.startswith("--") else arg
-    for prefix in ("fileb://", "file://"):
-        if v.startswith(prefix):
-            v = v[len(prefix):]
-    if v.startswith("s3://"):
-        return False
-    return v.startswith("/") or v.startswith("~") or v.startswith("\\") or ".." in v.replace("\\", "/").split("/")
+    # Local paths must stay inside this run's folder. No prefix is exempt: "s3://.." is an ordinary relative path
+    # wherever the CLI expects a local file. file:// can sit inside shorthand, and the CLI expands ~ and $ in it.
+    v = arg.split("=", 1)[1] if arg.startswith("--") and "=" in arg else arg
+    if escapes(v):
+        return True
+    return any("$" in rest or escapes(re.split(r"[,\]}\s]", rest)[0]) for rest in re.split(r"fileb?://", v)[1:])
+# --- end of path guard
 
 # Incident labs: fixed server commands leave the account broken before the learner's first line. If any of them
 # fails, print no result at all so the attempt is reported as a sandbox failure, never graded.
@@ -115,10 +126,10 @@ def run_line(line):
         return ({"command": line, "ok": False, "output": "Could not parse this line: %s" % e})
     if len(argv) < 3 or argv[0] != "aws" or argv[1] not in ("s3", "s3api"):
         return ({"command": line, "ok": False, "output": "Only 'aws s3 ...' and 'aws s3api ...' commands run in this lab."})
-    if any(a.split("=")[0] in BLOCKED_FLAGS for a in argv):
+    if any(blocked_flag(a) for a in argv):
         return ({"command": line, "ok": False, "output": "That flag is managed by the lab."})
     if any(outside_lab_folder(a) for a in argv[2:]):
-        return ({"command": line, "ok": False, "output": "Use file names in the lab folder only (no absolute paths, ~ or ..)."})
+        return ({"command": line, "ok": False, "output": "Use file names in the lab folder only (no absolute paths, ~, $ or ..)."})
     try:
         p = subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, text=True, timeout=20, env=env)
         out = (p.stdout + p.stderr).strip()

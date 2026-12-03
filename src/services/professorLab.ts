@@ -2,6 +2,7 @@
 // aws s3 commands, an IAM policy, or a CloudFormation template). It never chooses a shell command: the lab
 // functions in boxLab.ts run fixed commands, and everything here is re-checked before anything reaches a box.
 import { S3_LAB_CHALLENGES, findS3LabChallenge } from "../data/s3Labs.js";
+import { s3LineRefusal } from "../lib/s3Guard.js";
 
 export type ProfessorLabKind = "s3" | "iam" | "template";
 
@@ -30,7 +31,7 @@ export function toLabPlan(raw: unknown): ProfessorLabPlan | null {
     // adds "echo ... > file") is dropped, never run; a plan with no valid command left is rejected.
     const commands = r.commands
       .map((c: unknown) => (typeof c === "string" ? c.trim() : ""))
-      .filter((c: string) => c && c.length <= MAX_COMMAND_CHARS && !/[\r\n]/.test(c) && /^aws\s+(s3|s3api)\s/.test(c));
+      .filter((c: string) => c && c.length <= MAX_COMMAND_CHARS && !/[\r\n]/.test(c) && /^aws\s+(s3|s3api)\s/.test(c) && !s3LineRefusal(c));
     if (commands.length === 0) return null;
     return { lab: "s3", challengeId: challenge.id, commands, intro };
   }
