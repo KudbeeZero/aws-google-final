@@ -10,14 +10,16 @@ Live list: `docs/HANDOFF.md` in the repo, or `gh pr list`. See [[memory]] and [[
   - #16: Professor Cloud runs labs in the kept agent box.
   - #18: Missions, Live Box, the Redis box lock, Postman, the Inception/xAI explainers, this vault.
 
+## Merged into main (2026-12-03)
+
+Owner's yes: "yes merge". Checked first on the top of the stack (check with 156 unit tests, 68 rules tests, the enforced-CSP browser test 12/12 on a local production build, a secret scan of added lines). Merged bottom-up; after each merge `main` matched the PR's tree.
+
+- #19: live tests (Redis, QStash dev server, Inception/xAI, Postman Live).
+- #20: enforced CSP (**HIGH RISK**).
+- #21: Labs tab, Today card, break-and-fix incidents.
+- #22: Template Doctor Pro: pillar checkup, practice deploy, three template challenges.
+- #23: Template Doctor AI help, off by default (**HIGH RISK**).
+
 ## Closed
 
 - #17 `docs/memory-sync`: superseded by #18 (its vault named the agent box in a public file).
-
-## Open drafts
-
-- **Template Doctor AI help** `feat/doctor-verified-fix` → `feat/template-doctor-pro`: Fix it with AI and hints (DeepSeek, xAI), off by default. **HIGH RISK** (data to a new provider, paid calls).
-- **Template Doctor Pro** `feat/template-doctor-pro` → `feat/incident-labs`: pillar checkup, practice deploy, three template challenges. Medium risk (new sandbox runners).
-- **#19** `test/live-integrations` → main: the live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, `missionExplainPrompt` with a unit test. Low risk.
-- **#21** `feat/incident-labs` → `sec/csp-enforce`: Labs tab, Today card, break-and-fix incidents. Medium risk (new grading setup in the sandbox).
-- **#20** `sec/csp-enforce` → `test/live-integrations`: enforce the CSP, font host fix, browser test. **HIGH RISK** (sign-in and assets; a merge publishes it).
