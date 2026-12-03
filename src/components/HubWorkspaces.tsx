@@ -159,6 +159,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
 
       {subTab === "glossary" && (
         <FirstTimeTools
+          glossaryFirst
           onNavigateToTab={onNavigateToTab}
           onSelectDomain={(domainId) => onNavigateToTab("flashcards", domainId)}
         />
