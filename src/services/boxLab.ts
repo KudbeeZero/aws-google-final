@@ -5,6 +5,7 @@
 // Restored boxes are not auto-expiring, so they carry a label and a reaper removes any that outlive a
 // crashed request.
 import type { Box } from "@upstash/box";
+import { randomUUID } from "node:crypto";
 
 // @upstash/box is ESM-only. The production bundle is CommonJS (dist/server.cjs), where a static import becomes
 // require() and crashes at startup (ERR_PACKAGE_PATH_NOT_EXPORTED), so the runtime value is loaded lazily.
@@ -46,6 +47,7 @@ export interface LintResult {
   counts: { errors: number; warnings: number; informational: number };
   truncated: boolean;
   durationMs: number;
+  ranIn?: LabRunner;
 }
 
 export interface S3LabStep {
@@ -60,6 +62,7 @@ export interface S3LabResult {
   checks: { id: string; label: string; passed: boolean }[];
   passed: boolean;
   durationMs: number;
+  ranIn?: LabRunner;
 }
 
 const clean = (v: string | undefined) => v?.replace(/^"|"$/g, "") || undefined;
@@ -87,6 +90,103 @@ const withTimeout = <T>(promise: Promise<T>, ms: number, onTimeout: () => Error)
   });
 
 const stdoutOf = (run: unknown): string => String((run as any)?._stdout ?? (run as any)?.output ?? "");
+
+// ---------------------------------------------------------------- the long-lived agent box
+// One box (AGENT_BOX_ID) that Professor Cloud's lab runs use instead of a throwaway box. It is restored from the
+// same snapshot with deny-all networking and labelled AGENT_LABEL, so the lab reaper never deletes it. Runs are
+// serialized (the S3 lab binds a fixed port) and each run gets its own folder that is removed afterwards. It
+// auto-pauses when idle and resumes when work arrives; it is billed on active CPU only.
+export const AGENT_LABEL = "cloudmaster-agent";
+const AGENT_ROOT = "/workspace/home/work";
+const agentBoxId = () => clean(process.env.AGENT_BOX_ID);
+let agentBusy = false;
+let agentBoxPromise: Promise<Box> | null = null;
+
+export const isAgentBoxConfigured = (): boolean => Boolean(apiKey() && agentBoxId());
+
+const getAgentBox = (): Promise<Box> => {
+  if (!agentBoxPromise) {
+    agentBoxPromise = loadBox().then((B) => B.get(agentBoxId()!, { apiKey: apiKey() }));
+    agentBoxPromise.catch(() => {
+      agentBoxPromise = null;
+    });
+  }
+  return agentBoxPromise;
+};
+
+/** Read-only state of the agent box, for System Status and the setup script. Never wakes it. */
+export async function agentBoxState(): Promise<"not_configured" | "missing" | string> {
+  if (!isAgentBoxConfigured()) return "not_configured";
+  try {
+    const boxes = await (await loadBox()).list({ apiKey: apiKey(), label: AGENT_LABEL });
+    const mine = boxes.find((b) => b.id === agentBoxId());
+    return mine ? String(mine.status) : "missing";
+  } catch {
+    return "missing";
+  }
+}
+
+export type LabRunner = "throwaway" | "agent";
+export interface LabRunOptions {
+  /** Prefer the long-lived agent box; falls back to a throwaway box when it is busy or unavailable. */
+  runner?: LabRunner;
+}
+
+async function runInAgentBox(
+  files: { path: string; content: string }[],
+  command: string,
+): Promise<{ stdout: string; durationMs: number } | null> {
+  if (!isAgentBoxConfigured() || agentBusy) return null;
+  agentBusy = true;
+  const started = Date.now();
+  const dir = `${AGENT_ROOT}/${randomUUID()}`; // server-generated, never from input
+  let box: Box | null = null;
+  try {
+    box = await withTimeout(getAgentBox(), 20_000, () => new Error("agent box unreachable"));
+    const b = box;
+    return await withTimeout(
+      (async () => {
+        await b.exec.command(`mkdir -p ${dir}`);
+        for (const f of files) await b.files.write({ path: `${dir}/${f.path}`, content: f.content });
+        const run = await b.exec.command(`cd ${dir} && ${command}`);
+        return { stdout: stdoutOf(run), durationMs: Date.now() - started };
+      })(),
+      RUN_TIMEOUT_MS,
+      () => new LabError("timeout", "The sandbox took too long and was stopped.", 504),
+    );
+  } catch (err: any) {
+    if (err instanceof LabError) throw err;
+    console.warn("[boxLab] agent box unavailable, using a throwaway box:", err?.message || err);
+    agentBoxPromise = null;
+    return null;
+  } finally {
+    if (box) {
+      // Nothing of this run may reach the next learner: remove its folder and any mock server it started.
+      try {
+        await withTimeout((box as Box).exec.command(`rm -rf ${dir}; pkill -f moto_server; true`), 15_000, () => new Error("cleanup timed out"));
+      } catch (cleanErr: any) {
+        console.warn("[boxLab] agent box cleanup failed:", cleanErr?.message || cleanErr);
+      }
+    }
+    agentBusy = false;
+  }
+}
+
+/** Runs in the agent box when asked and possible, otherwise in a throwaway box. Reports where it ran. */
+async function runLab(
+  files: { path: string; content: string }[],
+  command: string,
+  opts: LabRunOptions = {},
+): Promise<{ stdout: string; durationMs: number; ranIn: LabRunner }> {
+  if (!isBoxLabConfigured()) {
+    throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
+  }
+  if (opts.runner === "agent") {
+    const result = await runInAgentBox(files, command);
+    if (result) return { ...result, ranIn: "agent" };
+  }
+  return { ...(await runInLabBox(files, command)), ranIn: "throwaway" };
+}
 
 /**
  * Restores the lab snapshot into a fresh deny-all Box, writes `files`, runs the fixed `command`,
@@ -157,16 +257,17 @@ const summarize = (all: LintFinding[], durationMs: number): LintResult => {
 };
 
 /** Lints a CloudFormation template (YAML or JSON) with cfn-lint inside an isolated, throwaway Box. */
-export async function lintCloudFormation(template: unknown): Promise<LintResult> {
+export async function lintCloudFormation(template: unknown, opts: LabRunOptions = {}): Promise<LintResult> {
   if (!isBoxLabConfigured()) {
     throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
   }
   const text = requireText(template, MAX_TEMPLATE_BYTES, "Paste a CloudFormation template (YAML or JSON) to check.", "Template");
-  const { stdout, durationMs } = await runInLabBox(
+  const { stdout, durationMs, ranIn } = await runLab(
     [{ path: "template.txt", content: text }],
     "timeout 25 cfn-lint --format json template.txt; true",
+    opts,
   );
-  return summarize(parseCfnLint(stdout), durationMs);
+  return { ...summarize(parseCfnLint(stdout), durationMs), ranIn };
 }
 
 function parseCfnLint(stdout: string): LintFinding[] {
@@ -191,7 +292,7 @@ function parseCfnLint(stdout: string): LintFinding[] {
 }
 
 /** Lints an IAM policy document with parliament (plus its community auditors) inside a throwaway Box. */
-export async function lintIamPolicy(policy: unknown): Promise<LintResult> {
+export async function lintIamPolicy(policy: unknown, opts: LabRunOptions = {}): Promise<LintResult> {
   if (!labAvailability().iamPolicy) {
     throw new LabError("not_configured", "The IAM policy lab is not configured on this server.", 503);
   }
@@ -214,15 +315,16 @@ export async function lintIamPolicy(policy: unknown): Promise<LintResult> {
       0,
     );
   }
-  const { stdout, durationMs } = await runInLabBox(
+  const { stdout, durationMs, ranIn } = await runLab(
     [
       { path: "policy.json", content: text },
       { path: "iam_runner.py", content: IAM_LINT_RUNNER_PY },
     ],
     // stderr is merged on purpose: only the @@RESULT@@ line is parsed.
     "timeout 25 python3 iam_runner.py 2>&1; true",
+    opts,
   );
-  return summarize([...parseParliament(stdout), ...leastPrivilegeFindings(JSON.parse(text))], durationMs);
+  return { ...summarize([...parseParliament(stdout), ...leastPrivilegeFindings(JSON.parse(text))], durationMs), ranIn };
 }
 
 const PARLIAMENT_LEVEL: Record<string, LintFinding["level"]> = {
@@ -297,7 +399,7 @@ function leastPrivilegeFindings(policy: any): LintFinding[] {
  * Runs a learner's `aws s3` / `aws s3api` commands against a fresh mock S3 (moto) inside a
  * throwaway Box and grades the resulting bucket state against the challenge.
  */
-export async function runS3Lab(challengeId: unknown, commands: unknown): Promise<S3LabResult> {
+export async function runS3Lab(challengeId: unknown, commands: unknown, opts: LabRunOptions = {}): Promise<S3LabResult> {
   if (!labAvailability().s3Lab) {
     throw new LabError("not_configured", "The S3 lab is not configured on this server.", 503);
   }
@@ -318,13 +420,14 @@ export async function runS3Lab(challengeId: unknown, commands: unknown): Promise
     throw new LabError("invalid_input", `Each command must be under ${MAX_S3_COMMAND_CHARS} characters.`, 400);
   }
 
-  const { stdout, durationMs } = await runInLabBox(
+  const { stdout, durationMs, ranIn } = await runLab(
     [
       { path: "lab.json", content: JSON.stringify({ commands: lines, checks: challenge.checks }) },
       { path: "lab_runner.py", content: S3_LAB_RUNNER_PY },
       { path: S3_LAB_SEED_FILE, content: "CloudMaster S3 lab sample report\n" },
     ],
     "timeout 50 python3 lab_runner.py 2>/dev/null; true",
+    opts,
   );
 
   const marker = stdout.lastIndexOf("@@RESULT@@");
@@ -345,8 +448,16 @@ export async function runS3Lab(challengeId: unknown, commands: unknown): Promise
     checks,
     passed: checks.every((c) => c.passed),
     durationMs,
+    ranIn,
   };
 }
+
+/** Only throwaway lab boxes may be reaped: never the agent box or anything without the lab label. */
+export const isReapable = (b: { id?: string; labels?: string[] }): boolean =>
+  Array.isArray(b.labels) &&
+  b.labels.includes(LAB_LABEL) &&
+  !b.labels.includes(AGENT_LABEL) &&
+  b.id !== process.env.AGENT_BOX_ID;
 
 /**
  * Deletes lab boxes that outlived their request (crash, timeout, failed delete).
@@ -361,6 +472,9 @@ export async function reapStaleLabBoxes(maxAgeMs = 10 * 60_000): Promise<number>
     const now = Date.now();
     let reaped = 0;
     for (const b of boxes) {
+      // Never touch anything not labelled as a lab box (in particular the long-lived agent box), even if the
+      // label filter were ignored by the API.
+      if (!isReapable(b)) continue;
       // created_at is unix seconds (tolerate milliseconds)
       const createdMs = b.created_at > 1e12 ? b.created_at : b.created_at * 1000;
       if (now - createdMs < maxAgeMs) continue;

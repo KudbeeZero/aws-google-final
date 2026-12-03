@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Markdown from "react-markdown";
+const ProfessorSandbox = React.lazy(() => import("./ProfessorSandbox"));
 import {
   checkProfessorBackendHealth,
   CloudFetchResult,
@@ -345,6 +346,20 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
     setVolume: setGlobalVolume,
   } = useAudioLesson();
   const { dispatchStudyEvent, memory: workforceMemory, setIsMeshSheetOpen } = useAgentWorkforce();
+
+  // The sandbox button appears only when this server can run labs.
+  const [sandboxAvailable, setSandboxAvailable] = useState(false);
+  const [showSandbox, setShowSandbox] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/labs/status")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: Record<string, unknown>) => !cancelled && setSandboxAvailable(Boolean(d.professor)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Cross-aware context: what the other agents/modules have already learned about this student.
   const crossAware = useMemo(() => {
@@ -1265,6 +1280,24 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
             </label>
           </div>
         </div>
+      )}
+
+      {/* PROFESSOR CLOUD SANDBOX: the tutor runs a real lab for the learner (server-side, isolated) */}
+      {sandboxAvailable && !showSandbox && (
+        <div className="border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowSandbox(true)}
+            className="min-h-[36px] px-3 rounded-full bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-700 cursor-pointer"
+          >
+            Try it in the sandbox
+          </button>
+        </div>
+      )}
+      {showSandbox && (
+        <React.Suspense fallback={<div className="px-5 py-3 text-xs text-slate-500">Opening the sandbox...</div>}>
+          <ProfessorSandbox onClose={() => setShowSandbox(false)} />
+        </React.Suspense>
       )}
 
       {/* CROSS-AWARE AGENT WORKFORCE CONTEXT: shared memory the tutor is using right now */}

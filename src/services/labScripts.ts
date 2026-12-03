@@ -45,6 +45,17 @@ for _ in range(150):
         time.sleep(0.1)
 
 BLOCKED_FLAGS = ("--endpoint-url", "--profile", "--debug")
+
+def outside_lab_folder(arg):
+    # Local paths must stay inside this run's folder: no absolute paths, home paths or parent directories.
+    v = arg.split("=", 1)[-1] if arg.startswith("--") else arg
+    for prefix in ("fileb://", "file://"):
+        if v.startswith(prefix):
+            v = v[len(prefix):]
+    if v.startswith("s3://"):
+        return False
+    return v.startswith("/") or v.startswith("~") or v.startswith("\\") or ".." in v.replace("\\", "/").split("/")
+
 steps = []
 for line in lab["commands"]:
     try:
@@ -57,6 +68,9 @@ for line in lab["commands"]:
         continue
     if any(a.split("=")[0] in BLOCKED_FLAGS for a in argv):
         steps.append({"command": line, "ok": False, "output": "That flag is managed by the lab."})
+        continue
+    if any(outside_lab_folder(a) for a in argv[2:]):
+        steps.append({"command": line, "ok": False, "output": "Use file names in the lab folder only (no absolute paths, ~ or ..)."})
         continue
     try:
         p = subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, text=True, timeout=20, env=env)
