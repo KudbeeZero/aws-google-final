@@ -12,6 +12,8 @@ import { peekLabRequest, clearLabRequest } from "../lib/openRequests";
 import { Skeleton } from "./Skeleton";
 import { CheckList } from "./CheckLesson";
 import { CommandCoach } from "./CommandCoach";
+import { RunReplay } from "./RunReplay";
+import { replayFromEvents } from "../lib/runReplay";
 import { labBucket, lessonFor } from "../data/labLessons";
 import { enterFocusMode } from "../lib/focusMode";
 import type { LiveBoxEvent } from "./LiveBox";
@@ -110,6 +112,8 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
   // True when the graded run changed nothing (only look-around commands), so the result can say so.
   const [lookedOnly, setLookedOnly] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
+  // What was actually submitted, so the replay can show whole commands (event lines are cut short).
+  const [ranInput, setRanInput] = useState("");
   // The result sits below the terminal: bring it into view so a finished run never looks like it just stopped.
   useEffect(() => {
     if (attempt?.status === "done") resultRef.current?.scrollIntoView({ block: "nearest" });
@@ -255,6 +259,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
     setError("");
     setAttempt(null);
     setLiveEvents([]);
+    setRanInput(input);
     setLookedOnly(mission.lab === "s3" && countFixSteps(input) === 0);
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
@@ -290,6 +295,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
   };
 
   const isCleared = cleared.includes(mission.id);
+  const replay = attempt?.status === "done" && mission.lab === "s3" ? replayFromEvents(liveEvents, ranInput) : null;
   const pad = compact ? "p-4" : "p-5 sm:p-7";
 
   return (
@@ -450,6 +456,8 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
           )}
         </div>
       )}
+
+      {replay && <RunReplay key={attempt!.attemptId} replay={replay} checks={mission.checks} />}
     </section>
   );
 };

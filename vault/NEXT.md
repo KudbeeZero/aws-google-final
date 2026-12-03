@@ -1,6 +1,6 @@
 # NEXT: what to work on, in order
 
-Updated 2026-12-03 (after #19 to #23 merged). The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
+Updated 2026-12-03 (after #24 to #27: War Room and the lab teaching layer). The newest session note in `sessions/` has the details. Rules: `AGENTS.md`. Decisions: [[decisions]]. Live tests: `docs/live-tests.md`.
 
 **Heads-up: merging to `main` publishes the web front end** to the public Cloudflare Pages site (no backend there). Treat a merge as a front-end release.
 
@@ -19,8 +19,7 @@ Updated 2026-12-03 (after #19 to #23 merged). The newest session note in `sessio
 
 ## Asked for by the owner, not built yet (in this order)
 
-1. **Lab teaching layer** ([[cloud-labs]]): help is built (draft PR on `feat/labs-coach`); replay and tour are next. One live box run needs a yes.
-1. **War Room** (the Agent Workforce upgrade): built, draft PR on `feat/war-room`, see [[prs]]. Waiting for the owner to try it and decide the merge. One live "Ask the agent why" call needs a yes.
+1. **Lab teaching layer** ([[cloud-labs]]): help, run replay and guest tour merged and proven live. Next ideas, each needs a yes: miss to proof, mistakes come back, attack replay, proof card.
 2. **Service Glossary upgrade** (see [[master-feature]], "Also queued").
 3. Master feature phases 3 to 5.
 

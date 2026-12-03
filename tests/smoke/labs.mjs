@@ -54,7 +54,7 @@ for (const [label, options, navLabel] of [
     }
     if (url.pathname.endsWith("/run")) return json(route, { outcome: "done" });
     if (url.pathname.endsWith("/events")) {
-      return json(route, { status: "final", events: [{ seq: 0, type: "step", text: "$ aws s3api delete-bucket-policy", ok: true }, { seq: 1, type: "done", ok: true, text: "Mission cleared" }] });
+      return json(route, { status: "final", events: [{ seq: 0, type: "step", text: "$ aws s3api get-bucket-policy --bucket cm-incident-files", ok: true, before: ["data"], passing: ["data"] }, { seq: 1, type: "step", text: "{ \"Policy\": \"public\" }" }, { seq: 2, type: "step", text: "$ aws s3api delete-bucket-policy --bucket cm-incident-files", ok: true, passing: ["data", "policy"] }, { seq: 3, type: "step", text: "(no output)" }, { seq: 4, type: "done", ok: true, text: "Mission cleared" }] });
     }
     if (/attempts\/[0-9a-f-]+$/.test(url.pathname)) {
       const fixed = submitted.includes("delete-bucket-policy --bucket");
@@ -145,6 +145,13 @@ for (const [label, options, navLabel] of [
   t(`${label}: progress updates after the run`, (await page.getByText("1 of 3").count()) >= 1);
   await page.getByText("Mission cleared: +140 XP").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/labs-result-${label}.png` });
+  const replay = page.getByRole("region", { name: "Run replay" });
+  t(`${label}: the replay opens on the first command that changed a check`, /Command 2 of 2/.test(await replay.innerText()) && (await replay.getByText("Turned green here").count()) === 1);
+  await replay.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-replay-${label}.png` });
+  await replay.getByRole("button", { name: "Previous command" }).click();
+  t(`${label}: stepping back shows the earlier command and its reply`, /changed no check/.test(await replay.innerText()) && /public/.test(await replay.innerText()));
+  t(`${label}: the replay has no sideways scroll`, await noSideways());
 
   // Template Doctor: two checkups (the second one healed a problem), then a practice deploy.
   await page.getByRole("tab", { name: "Template Doctor" }).click();
@@ -193,6 +200,39 @@ for (const [label, options, navLabel] of [
   await page.getByText("Service Glossary").first().waitFor({ timeout: 30000 });
   t(`${label}: Learn no longer carries Sandbox Labs`, (await page.getByRole("button", { name: "Sandbox Labs" }).count()) === 0);
   t(`${label}: no unexpected lab calls and no page errors`, realCalls === 0 && errors.length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
+// A guest can watch the recorded example: no sign-in, no lab call.
+for (const [label, options, navLabel] of [
+  ["desktop", { viewport: { width: 1440, height: 900 } }, "Primary desktop navigation"],
+  ["phone-dark", { ...devices["iPhone 15"], defaultBrowserType: undefined, colorScheme: "dark" }, "Primary mobile navigation"],
+]) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  await page.addInitScript((dark) => {
+    try {
+      localStorage.setItem("cm_sfx_v1", JSON.stringify({ muted: true, volume: 0 }));
+      localStorage.setItem("cm_first_win_v1", "1");
+      if (dark) localStorage.setItem("aws_theme_dark_v1", "true");
+    } catch {}
+  }, label.includes("dark"));
+  let writes = 0;
+  page.on("request", (r) => { if (r.url().includes("/api/labs/") && r.method() === "POST") writes++; });
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Start Daily Run|Run again/ }).first().waitFor({ timeout: 90000 });
+  await page.locator(`nav[aria-label="${navLabel}"] button`).filter({ hasText: "Labs" }).click();
+  await page.getByRole("button", { name: "Show me how it works" }).click();
+  const tour = page.getByRole("region", { name: "Lab tour" });
+  t(`${label}: a guest gets the tour, labelled as recorded, from the first command`, (await tour.getByText("Recorded example", { exact: true }).isVisible()) && /Command 1 of 3/.test(await tour.innerText()) && /changed no check/.test(await tour.innerText()));
+  const next = tour.getByRole("button", { name: "Next command" });
+  await next.click();
+  t(`${label}: the tour shows the command that closed the policy`, (await tour.getByText("Turned green here").count()) === 1 && /delete-bucket-policy/.test(await tour.innerText()));
+  await tour.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-tour-${label}.png` });
+  await next.click();
+  t(`${label}: the tour ends on the third command`, /Command 3 of 3/.test(await tour.innerText()) && (await next.isDisabled()));
+  t(`${label}: the tour fits the screen and sends nothing`, (await page.evaluate(() => { const m = document.querySelector("main") || document.documentElement; return m.scrollWidth <= m.clientWidth + 1; })) && writes === 0);
   await ctx.close();
 }
 
