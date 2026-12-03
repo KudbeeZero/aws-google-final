@@ -32,6 +32,8 @@ export interface Mission {
   kind?: MissionKind;
   /** Doctor challenges only: resource types the healed template must still contain. */
   keeps?: string[];
+  /** Logical ids of a doctor challenge's resources, used to refuse AI fixes for a copy of the challenge. */
+  resourceIds?: string[];
   /** Incidents and doctor challenges: what the learner is told is wrong. */
   symptom?: string;
   /** Incidents only: a first clear using at most this many changing commands also pays parBonusXp. */
@@ -230,6 +232,7 @@ Resources:
           - ObjectOwnership: BucketOwnerPreferred
 `,
     keeps: ["AWS::S3::Bucket"],
+    resourceIds: ["SiteBucket"],
     checks: [
       { id: "lint", label: "cfn-lint reports no errors" },
       { id: "keeps", label: "The bucket is still in the template" },
@@ -268,6 +271,7 @@ Resources:
       PubliclyAccessible: true
 `,
     keeps: ["AWS::RDS::DBInstance"],
+    resourceIds: ["OrdersDb"],
     checks: [
       { id: "lint", label: "cfn-lint reports no errors" },
       { id: "keeps", label: "The database is still in the template" },
@@ -300,6 +304,7 @@ Resources:
     Type: AWS::S3::Bucket
 `,
     keeps: ["AWS::Logs::LogGroup", "AWS::S3::Bucket"],
+    resourceIds: ["AppLogs", "ArchiveBucket"],
     checks: [
       { id: "lint", label: "cfn-lint reports no errors" },
       { id: "keeps", label: "The log group and the bucket are still there" },

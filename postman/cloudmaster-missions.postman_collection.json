@@ -156,6 +156,62 @@
           ]
         },
         {
+          "name": "Guest AI fix is refused (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/template-fix",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"template\":\"Resources: {}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Guest AI hint is refused (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/labs/template-hint",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"template\":\"Resources: {}\",\"tier\":1}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Guest progress is refused (401)",
           "request": {
             "method": "GET",

@@ -29,6 +29,10 @@ export interface TemplateReview {
   results: RuleResult[];
   pillars: PillarScore[];
   resourceTypes: string[];
+  /** Every resource in the template, so a proposed fix cannot pass by deleting or switching off a resource. */
+  resources: { id: string; type: string; condition: string }[];
+  /** Any cfn-lint settings written inside the template (they can silence findings). */
+  lintSettings: string;
 }
 
 export const PILLAR_IDS: AwsPillarId[] = ["security", "reliability", "operational_excellence", "cost_optimization", "performance_efficiency", "sustainability"];
@@ -301,13 +305,28 @@ export const TEMPLATE_RULES: Rule[] = [
   },
 ];
 
+/** Every Metadata entry that configures cfn-lint, top level and per resource, as one comparable string. */
+function lintSettingsOf(template: unknown): string {
+  if (!isObject(template)) return "";
+  const found: string[] = [];
+  const look = (where: string, holder: unknown) => {
+    if (!isObject(holder) || !isObject(holder.Metadata)) return;
+    for (const [key, value] of Object.entries(holder.Metadata)) if (/cfn.?lint/i.test(key)) found.push(`${where}:${key}:${JSON.stringify(value)}`);
+  };
+  look("", template);
+  if (isObject(template.Resources)) for (const [name, resource] of Object.entries(template.Resources)) look(name, resource);
+  return found.sort().join("\n").slice(0, 4000);
+}
+
 export function reviewTemplate(template: unknown): TemplateReview {
   const resources = isObject(template) && isObject(template.Resources) ? template.Resources : {};
   const results: RuleResult[] = [];
   const types: string[] = [];
+  const listed: TemplateReview["resources"] = [];
   for (const [name, resource] of Object.entries(resources).slice(0, 200)) {
     if (!isObject(resource) || typeof resource.Type !== "string") continue;
     types.push(resource.Type);
+    listed.push({ id: name.slice(0, 80), type: resource.Type.slice(0, 120), condition: typeof resource.Condition === "string" ? resource.Condition.slice(0, 80) : "" });
     const props = isObject(resource.Properties) ? resource.Properties : {};
     for (const rule of TEMPLATE_RULES) {
       if (!rule.types.includes(resource.Type)) continue;
@@ -321,7 +340,7 @@ export function reviewTemplate(template: unknown): TemplateReview {
     const failed = mine.filter((r) => r.status === "fail").length;
     return { pillar, passed, failed, score: passed + failed ? Math.round((passed / (passed + failed)) * 100) : null };
   });
-  return { results, pillars, resourceTypes: types };
+  return { results, pillars, resourceTypes: types, resources: listed, lintSettings: lintSettingsOf(template) };
 }
 
 /** True when the template has at least one resource the rule applies to and every such resource passes. */

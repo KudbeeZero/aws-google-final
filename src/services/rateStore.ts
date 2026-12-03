@@ -83,7 +83,7 @@ export async function readList(key: string, from: number): Promise<string[] | nu
  * Atomically increments `key` and makes sure it expires after `ttlSeconds`.
  * Returns the new count, or null when Redis is unavailable (caller must fall back).
  */
-export async function incrementCounter(key: string, ttlSeconds: number): Promise<number | null> {
+export async function incrementCounter(key: string, ttlSeconds: number, by = 1): Promise<number | null> {
   const cfg = redisConfig();
   if (!cfg) return null;
 
@@ -94,7 +94,7 @@ export async function incrementCounter(key: string, ttlSeconds: number): Promise
       method: "POST",
       headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
       body: JSON.stringify([
-        ["INCR", key],
+        ["INCRBY", key, String(Math.max(1, Math.ceil(by)))],
         ["EXPIRE", key, String(ttlSeconds), "NX"],
       ]),
       signal: controller.signal,

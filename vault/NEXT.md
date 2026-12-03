@@ -20,7 +20,7 @@ Updated 2026-12-02 (after #16 and #18 merged). The newest session note in `sessi
 
 ## Asked for by the owner, not built yet (in this order)
 
-0. **Template Doctor Pro, phase 2** ([[cloud-labs]]): Verified Fix and Pair Doctor on DeepSeek and xAI. Needs a yes for one tiny paid call to each provider first. Phase 1 is built (draft PR); its one live sandbox run also needs a yes.
+0. **Template Doctor AI help** ([[cloud-labs]]): built, off, in a HIGH RISK draft PR. Needs a yes for the live test in `docs/live-tests.md` (tiny paid calls to DeepSeek and xAI, and sandbox runs). Phase 1's live practice deploy is part of it.
 1. **Agent Workforce upgrade**, smarter and visual ("make it the best app feature"): phase 2 of [[master-feature]].
 2. **Service Glossary upgrade** (see [[master-feature]], "Also queued").
 3. Master feature phases 3 to 5.

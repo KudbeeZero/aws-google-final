@@ -68,6 +68,7 @@ function privacy(c: LegalConfig): string {
   <li>To run the app: save and restore your progress, compute your readiness, run the leaderboard.</li>
   <li>To power AI features: the questions you type to the tutor, and the study context needed to answer them, are sent to Google's Gemini API. Text we turn into audio is sent to ElevenLabs. These providers process it under their own terms and privacy policies.</li>
   <li>To run sandbox labs: a template or policy you submit is written to a temporary, network-isolated container (Upstash Box) that is deleted after the run.</li>
+  <li>Optional AI help in Template Doctor, only where it is switched on and only when you press <em>Fix it with AI</em> or <em>Get a hint</em>: the template you pasted and the check results are sent to DeepSeek, a provider based in China (your template may be processed there), or to xAI. Do not include secrets or personal data. We do not store the template or the answer; we keep a daily count of your requests.</li>
   <li>To grade Professor Cloud Missions: your answer is held in our database only until it is graded, then cleared; we keep the results of the checks. So you can watch a mission run live, the sandbox's progress (including your commands and short pieces of their output) is kept for up to 10 minutes, visible only to you, and then deleted. Grading may be queued through Upstash QStash, which receives only an attempt ID. If a mission does not pass, the mission text and which checks passed (never your answer) are sent to Google Gemini to write an explanation, or to Inception or xAI if Gemini is unavailable.</li>
   <li>To prevent abuse and keep costs bounded (rate limits and daily quotas).</li>
 </ul>
@@ -79,6 +80,7 @@ function privacy(c: LegalConfig): string {
   <li>Google Gemini (AI tutor answers)</li>
   <li>ElevenLabs (text-to-speech)</li>
   <li>Inception and xAI (backup explanations of mission check results)</li>
+  <li>DeepSeek (China) and xAI (optional AI help in Template Doctor)</li>
   <li>Upstash (rate limits, cached audio, search index of our own study notes, sandbox containers, job queue)</li>
 </ul>
 

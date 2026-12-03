@@ -66,7 +66,13 @@ for (const [label, options, navLabel] of [
 
   // The checkup and the practice deploy are answered with the real rules over a tiny parsed template.
   let checkups = 0;
-  await ctx.route("**/api/labs/status", (route) => json(route, { templateDoctor: true, iamPolicy: true, s3Lab: true, professor: true }));
+  await ctx.route("**/api/labs/status", (route) => json(route, { templateDoctor: true, iamPolicy: true, s3Lab: true, professor: true, doctorAi: { enabled: true, providers: ["DeepSeek (based in China)", "xAI"] } }));
+  // The AI routes are simulated too: no model is called by this test.
+  await ctx.route("**/api/labs/template-hint", (route) => json(route, { tier: route.request().postDataJSON().tier, hint: "Which setting keeps stored objects unreadable on disk?", provider: "DeepSeek (based in China)" }));
+  await ctx.route("**/api/labs/template-fix", (route) => {
+    const original = route.request().postDataJSON().template;
+    return json(route, { proven: true, attempts: 1, provider: "xAI", fixed: ["AdminRole: IAM policies avoid wildcards"], added: [], template: original.replace('Action: "*"', "Action: s3:GetObject") });
+  });
   await ctx.route("**/api/labs/template-doctor", (route) => {
     const encrypted = checkups++ > 0;
     const review = reviewTemplate({ Resources: { SiteBucket: { Type: "AWS::S3::Bucket", Properties: encrypted ? { BucketEncryption: {} } : {} } } });
@@ -130,6 +136,20 @@ for (const [label, options, navLabel] of [
   t(`${label}: checkup has no sideways scroll`, await noSideways());
   await page.getByRole("region", { name: "Checkup results" }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/labs-doctor-checkup-${label}.png` });
+  const ai = page.getByRole("region", { name: "AI help" });
+  await ai.waitFor({ timeout: 30000 });
+  t(`${label}: AI help says who receives the template`, /sends your template .* DeepSeek \(based in China\) or xAI/.test(await ai.innerText()));
+  await ai.getByRole("button", { name: "Get a hint" }).click();
+  await ai.getByText("Which setting keeps stored objects").waitFor({ timeout: 30000 });
+  t(`${label}: a hint is labelled as unchecked AI text`, await ai.getByText("AI text, not checked by the sandbox.").isVisible());
+  await ai.getByRole("button", { name: "Fix it with AI" }).click();
+  await ai.getByText("Proven in the sandbox").waitFor({ timeout: 30000 });
+  t(`${label}: the proven fix is shown as a diff`, /\+\s+Action: s3:GetObject/.test(await ai.locator("pre").innerText()));
+  t(`${label}: AI help has no sideways scroll`, await noSideways());
+  await ai.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-doctor-ai-${label}.png` });
+  await ai.getByRole("button", { name: "Put this template in the editor" }).click();
+  t(`${label}: using the fix fills the editor and clears the old proof`, (await page.locator("#lint-lab-input-cloudformation").inputValue()).includes("Action: s3:GetObject") && (await ai.getByText("Proven in the sandbox").count()) === 0);
   await page.getByRole("button", { name: "Practice deploy" }).click();
   await page.getByText("The mock AWS created your stack").waitFor({ timeout: 30000 });
   await page.getByRole("region", { name: "Practice deploy" }).scrollIntoViewIfNeeded();

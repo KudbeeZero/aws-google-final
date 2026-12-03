@@ -109,3 +109,21 @@ The iOS app has never been built in Xcode. For now, test the web app on a phone 
 3. Note the phone model, the browser and anything that looks wrong, with a screenshot.
 
 A native build (haptics, Sign in with Apple, the privacy manifest) needs a Mac with Xcode and the Apple Developer account.
+
+## Template Doctor AI help (not yet run live; paid, needs the owner's yes)
+
+Start the app with the switch on for this run only, so nothing is saved to `.env`:
+
+```sh
+DOCTOR_AI=on DOCTOR_AI_DAILY_USD=0.25 PORT=3015 npm run dev
+```
+
+It also needs the Upstash Redis, Box, DeepSeek and xAI settings already in `.env`.
+
+1. Labs, Template Doctor, sign in, **Load a sick example**, **Run checkup**.
+2. **Practice deploy** (first real run of the phase 1 runner inside a box).
+3. **Get a hint** once, then **Fix it with AI** once.
+4. Repeat step 3 with `DOCTOR_PROVIDERS=xai` to check the second provider.
+5. Confirm no lab boxes are left over.
+
+Worst case reserved per fix call is about 1 cent on `deepseek-flash` and 2 to 3 cents on `grok-4.3` (published prices, not measured). Sandbox compute is billed separately.
