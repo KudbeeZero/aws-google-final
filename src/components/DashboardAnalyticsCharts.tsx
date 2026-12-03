@@ -1,3 +1,4 @@
+import { dayKey } from "../lib/studyDays";
 import React, { useState, useMemo } from "react";
 import {
   ResponsiveContainer,
@@ -63,18 +64,6 @@ export const DashboardAnalyticsCharts: React.FC<DashboardAnalyticsChartsProps> =
 
   // 2. Weekly Study Rhythm Dataset
   const rhythmData = useMemo(() => {
-    let base: { [key: string]: number } = {};
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("aws_weekly_study_minutes_v3");
-      if (saved) {
-        try {
-          base = JSON.parse(saved);
-        } catch {
-          // fallback
-        }
-      }
-    }
-
     const daysAbbr = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const now = new Date();
     const result = [];
@@ -82,18 +71,10 @@ export const DashboardAnalyticsCharts: React.FC<DashboardAnalyticsChartsProps> =
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(now.getDate() - i);
-      const dateStr = d.toISOString().split("T")[0];
+      const dateStr = dayKey(d);
       const dayLabel = daysAbbr[d.getDay()];
 
-      let mins = 0;
-      if (dailyMinutesLog && dailyMinutesLog[dateStr] !== undefined) {
-        mins = dailyMinutesLog[dateStr];
-      } else if (base[dateStr] !== undefined) {
-        mins = base[dateStr];
-      } else {
-        mins = [20, 35, 25, 45, 30, 60, 40][(d.getDate() + i) % 7];
-        base[dateStr] = mins;
-      }
+      let mins = dailyMinutesLog?.[dateStr] || 0;
 
       if (i === 0) {
         mins = todayStudyMinutes;

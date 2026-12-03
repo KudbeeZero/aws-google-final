@@ -595,6 +595,8 @@ service cloud.firestore {
 
       match /profile/{docId} {
         allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        // Listing is how account deletion finds these documents.
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidUserProfile(incoming());
         allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isVerifiedOrAnonymous() && isValidUserProfile(incoming()) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['totalStudyMinutes', 'todayStudyMinutes', 'dailyStudyGoal', 'dailyMinutesLog', 'updatedAt']);
