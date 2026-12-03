@@ -33,6 +33,10 @@ You are on call for a small company's AWS account. Real incidents happen in a re
 - The board never shows invented health, learners or activity: no evidence means "not assessed".
 - A regression or page can never take XP away.
 
+## Template Doctor and AI features
+
+See [[cloud-labs]].
+
 ## Also queued
 
 - **Service Glossary upgrade:** each service links to the incident or lab that proves it, shows its pillar and exam domain, and can start a three-question drill.
