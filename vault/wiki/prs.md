@@ -9,8 +9,8 @@ Live list: `docs/HANDOFF.md` in the repo, or `gh pr list`. See [[memory]] and [[
 
 ## Open drafts
 
-- **#16** `feat/professor-sandbox` → main. Professor Cloud runs labs in the kept agent box. HIGH RISK. Held: its in-process lock was not safe across server instances. The Redis lock that fixes this is in the Missions PR below.
-- **#17** `docs/memory-sync` → main. The first vault, handoff and CLAUDE.md. Held: it named the agent box in a public file. Superseded by the Missions PR, which carries the vault without box ids; close #17 once that lands.
-- **Missions PR** `feat/professor-missions` → `feat/professor-sandbox` (stacked on #16). Professor Cloud Missions, Live Box, the Redis box lock, Postman tests, Inception/xAI explainers, this vault and the session routine. HIGH RISK (new tables, account deletion, privacy text). PR number: see `docs/HANDOFF.md`.
+- **#16** `feat/professor-sandbox` → main. Professor Cloud runs labs in the kept agent box. HIGH RISK. Held: its in-process lock was not safe across server instances. The Redis lock that fixes this is in #18.
+- **#17** `docs/memory-sync` → main. The first vault, handoff and CLAUDE.md. Held: it named the agent box in a public file. Superseded by #18, which carries the vault without box ids; close #17 once that lands.
+- **#18** `feat/professor-missions` → `feat/professor-sandbox` (stacked on #16). Professor Cloud Missions, Live Box, the Redis box lock, Postman tests, Inception/xAI explainers, this vault and the session routine. HIGH RISK (new tables, account deletion, privacy text).
 
-Merge order when the owner says yes: #16, then the Missions PR (retarget it to main after #16 merges), then close #17.
+Merge order when the owner says yes: #16, then #18 (retarget it to main after #16 merges), then close #17.

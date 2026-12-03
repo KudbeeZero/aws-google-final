@@ -13,14 +13,14 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 | PR | Branch | Base | What | Risk |
 | :--- | :--- | :--- | :--- | :--- |
 | #16 | `feat/professor-sandbox` | main | Professor Cloud runs labs in the kept agent box | HIGH |
-| Missions | `feat/professor-missions` | `feat/professor-sandbox` | Professor Cloud Missions, Live Box, Redis box lock, Postman tests, Inception/xAI explainers, the vault and session routine | HIGH |
-| #17 | `docs/memory-sync` | main | First vault and handoff. Superseded by the Missions PR; close it after that lands | docs |
+| #18 | `feat/professor-missions` | `feat/professor-sandbox` | Professor Cloud Missions, Live Box, Redis box lock, Postman tests, Inception/xAI explainers, the vault and session routine | HIGH |
+| #17 | `docs/memory-sync` | main | First vault and handoff. Superseded by #18; close it after that lands | docs |
 
-Merge order: #16, then retarget the Missions PR to main and merge it, then close #17. The Missions PR adds migration `drizzle/0002_professor_missions.sql` (two tables); production runs it with `node dist/migrate.cjs`.
+Merge order: #16, then retarget #18 to main and merge it, then close #17. #18 adds migration `drizzle/0002_professor_missions.sql` (two tables); production runs it with `node dist/migrate.cjs`.
 
 ## Owner decisions waiting
 
-1. Merge #16 and the Missions PR (both HIGH RISK: new tables, account deletion, privacy text, a cloud sandbox).
+1. Merge #16 and #18 (both HIGH RISK: new tables, account deletion, privacy text, a cloud sandbox).
 2. Read the Missions and Live Box privacy text in `src/services/legalPages.ts`.
 3. Rotate the SSH key pasted in chat (dev box) and the older exposed keys.
 4. Pick the next idea from [vault/wiki/ideas.md](../vault/wiki/ideas.md).

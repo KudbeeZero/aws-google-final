@@ -4,7 +4,7 @@ Updated 2026-12-02. The newest session note in `sessions/` has the details. Rule
 
 ## Waiting on the owner (do not start without a yes)
 
-1. **Review and merge** #16, then the Missions PR (see [[prs]]). Both are HIGH RISK. Close #17 after.
+1. **Review and merge** #16, then #18 (see [[prs]]). Both are HIGH RISK. Close #17 after.
 2. **Read the privacy text** for Missions and Live Box (`src/services/legalPages.ts`). `PrivacyInfo.xcprivacy` was not changed (no new data types); confirm.
 3. **Rotate** the SSH key that was pasted in chat (dev box `aws_testing`), and the older exposed keys.
 4. **Pick the next idea** from [[ideas]]. Recommended: #2 Break-and-Fix Incidents or #3 Miss → Prove (they reuse missions and Live Box).
