@@ -35,6 +35,7 @@ import { DailyRun } from "./DailyRun";
 import { FirstWinCard, readFirstWinSeen } from "./FirstWinCard";
 import { shouldOfferFirstWin } from "../lib/firstWin";
 import { DailyRunBanner } from "./DailyRunBanner";
+import { LabsSpotlight } from "./LabsSpotlight";
 const BossFight = React.lazy(() => import("./BossFight").then((m) => ({ default: m.BossFight })));
 import { trickQuestions } from "../data";
 import { DailySmartSprint } from "./DailySmartSprint";
@@ -212,6 +213,8 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
 
       {/* Daily Run: the one-tap core loop */}
       <DailyRunBanner streak={streak} runOpen={showDailyRun} onStart={() => setShowDailyRun(true)} />
+
+      <LabsSpotlight onOpen={() => onNavigateToTab("labs")} />
       {showDailyRun && (
         <DailyRun
           flashcards={flashcards}

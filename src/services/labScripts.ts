@@ -56,6 +56,13 @@ def outside_lab_folder(arg):
         return False
     return v.startswith("/") or v.startswith("~") or v.startswith("\\") or ".." in v.replace("\\", "/").split("/")
 
+# Incident labs: fixed server commands leave the account broken before the learner's first line. If any of them
+# fails, print no result at all so the attempt is reported as a sandbox failure, never graded.
+for argv in lab.get("setup", []):
+    if subprocess.run(argv + ["--endpoint-url", ENDPOINT], capture_output=True, timeout=20, env=env).returncode != 0:
+        srv.terminate()
+        raise SystemExit(1)
+
 steps = []
 for line in lab["commands"]:
     try:
@@ -97,6 +104,20 @@ def check(c):
         if t == "public_access_block":
             cfg = s3.get_public_access_block(Bucket=b)["PublicAccessBlockConfiguration"]
             return all(cfg.get(k) for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"))
+        if t == "no_public_policy":
+            s3.head_bucket(Bucket=b)
+            try:
+                doc = json.loads(s3.get_bucket_policy(Bucket=b)["Policy"])
+            except Exception as e:
+                return getattr(e, "response", {}).get("Error", {}).get("Code") == "NoSuchBucketPolicy"
+            statements = doc.get("Statement", [])
+            for st in statements if isinstance(statements, list) else [statements]:
+                who = st.get("Principal")
+                if isinstance(who, dict):
+                    who = [v for x in who.values() for v in (x if isinstance(x, list) else [x])]
+                if st.get("Effect") == "Allow" and ("NotPrincipal" in st or who == "*" or (isinstance(who, list) and "*" in who)):
+                    return False
+            return True
         if t == "kms_encryption":
             rules = s3.get_bucket_encryption(Bucket=b)["ServerSideEncryptionConfiguration"]["Rules"]
             return any(r["ApplyServerSideEncryptionByDefault"]["SSEAlgorithm"] == "aws:kms" for r in rules)

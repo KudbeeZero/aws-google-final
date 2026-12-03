@@ -476,7 +476,7 @@ export async function runS3Lab(challengeId: unknown, commands: unknown, opts: La
 
   const { stdout, durationMs, ranIn } = await runLab(
     [
-      { path: "lab.json", content: JSON.stringify({ commands: lines, checks: challenge.checks }) },
+      { path: "lab.json", content: JSON.stringify({ commands: lines, checks: challenge.checks, setup: challenge.setup || [] }) },
       { path: "lab_runner.py", content: S3_LAB_RUNNER_PY },
       { path: S3_LAB_SEED_FILE, content: "CloudMaster S3 lab sample report\n" },
     ],

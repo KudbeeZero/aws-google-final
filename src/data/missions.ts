@@ -2,6 +2,7 @@
 // front) and the server (grading). Nothing here is random and no model ever decides the result.
 import type { AwsPillarId } from "../types/workforce";
 
+export type MissionKind = "mission" | "incident";
 export type MissionLab = "s3" | "iam" | "template";
 
 export interface MissionCheckDef {
@@ -24,8 +25,15 @@ export interface Mission {
   starter: string;
   /** Every check the server runs, in display order. */
   checks: MissionCheckDef[];
-  /** For the S3 mission: the mock-S3 challenge that grades the bucket state. */
+  /** For S3 missions and incidents: the mock-S3 challenge that sets up and grades the bucket state. */
   s3ChallengeId?: string;
+  /** "incident": the sandbox starts broken and the learner repairs it. Unset means a build mission. */
+  kind?: MissionKind;
+  /** Incidents only: what the learner is told is wrong. */
+  symptom?: string;
+  /** Incidents only: a first clear using at most this many changing commands also pays parBonusXp. */
+  par?: number;
+  parBonusXp?: number;
 }
 
 export const MISSION_BUCKET = "cm-mission-reports";
@@ -117,7 +125,87 @@ Resources:
       { id: "versioning", label: "VersioningConfiguration Status is Enabled" },
     ],
   },
+  {
+    id: "i-open-bucket",
+    kind: "incident",
+    title: "Customer files are public",
+    lab: "s3",
+    pillar: "security",
+    domainId: "security-compliance",
+    xp: 100,
+    par: 2,
+    parBonusXp: 40,
+    symptom: "A researcher reports that anyone on the internet can download customers/export.csv from cm-incident-files.",
+    scenario: "Close the exposure on cm-incident-files without losing the data. Looking around (ls, get-..., list-..., head-...) is free; only commands that change something count.",
+    examTie: "S3 Block Public Access overrides public bucket policies and ACLs. It is the standard answer for stopping public exposure.",
+    hints: [
+      "Start by reading the bucket policy: aws s3api get-bucket-policy --bucket cm-incident-files",
+      "Two things are wrong: the policy itself, and the setting that should have blocked it.",
+      "Look at delete-bucket-policy and put-public-access-block.",
+    ],
+    starter: "aws s3api get-bucket-policy --bucket cm-incident-files\naws s3api get-public-access-block --bucket cm-incident-files\n",
+    s3ChallengeId: "incident-open-bucket",
+    checks: [
+      { id: "bpa", label: "All four Block Public Access settings are on" },
+      { id: "policy", label: "No bucket policy grants access to everyone" },
+      { id: "data", label: "customers/export.csv is still there" },
+    ],
+  },
+  {
+    id: "i-no-undo",
+    kind: "incident",
+    title: "Deletes cannot be undone",
+    lab: "s3",
+    pillar: "reliability",
+    domainId: "cloud-technology",
+    xp: 100,
+    par: 2,
+    parBonusXp: 40,
+    symptom: "Someone deleted orders/latest.csv from cm-incident-orders and nobody can get it back.",
+    scenario: "Make sure deletes and overwrites can be undone from now on, then put the file back: upload the local file report.txt to orders/latest.csv. Looking around is free; only commands that change something count.",
+    examTie: "S3 versioning keeps earlier versions, so an accidental delete or overwrite can be recovered (Reliability).",
+    hints: [
+      "Check the current setting: aws s3api get-bucket-versioning --bucket cm-incident-orders",
+      "Turn protection on before you upload.",
+      "put-bucket-versioning takes --versioning-configuration Status=Enabled; aws s3 cp uploads a file.",
+    ],
+    starter: "aws s3 ls s3://cm-incident-orders --recursive\naws s3api get-bucket-versioning --bucket cm-incident-orders\n",
+    s3ChallengeId: "incident-no-undo",
+    checks: [
+      { id: "versioning", label: "Versioning is enabled" },
+      { id: "restored", label: "orders/latest.csv is back" },
+      { id: "data", label: "orders/archive.csv is still there" },
+    ],
+  },
+  {
+    id: "i-storage-bill",
+    kind: "incident",
+    title: "The storage bill keeps growing",
+    lab: "s3",
+    pillar: "cost_optimization",
+    domainId: "billing-pricing",
+    xp: 100,
+    par: 2,
+    parBonusXp: 40,
+    symptom: "Finance says cm-incident-logs grows every month: old logs are never removed and nobody knows which team owns the bucket.",
+    scenario: "Expire objects after 30 days with a lifecycle rule and tag the bucket cost-center=analytics. Keep the current log file. Looking around is free; only commands that change something count.",
+    examTie: "Lifecycle rules remove or move old objects automatically, and cost allocation tags show who spends (Cost Optimization).",
+    hints: [
+      "See what is configured: aws s3api get-bucket-lifecycle-configuration --bucket cm-incident-logs",
+      "One command sets the lifecycle rule, another sets the tags.",
+      "A rule needs ID, Status Enabled, an empty Filter and Expiration Days 30.",
+    ],
+    starter: "aws s3 ls s3://cm-incident-logs --recursive\naws s3api get-bucket-lifecycle-configuration --bucket cm-incident-logs\n",
+    s3ChallengeId: "incident-storage-bill",
+    checks: [
+      { id: "lifecycle", label: "Objects expire after 30 days" },
+      { id: "tag", label: "The bucket is tagged cost-center=analytics" },
+      { id: "data", label: "logs/current.log is still there" },
+    ],
+  },
 ];
+
+export const missionKind = (m: Mission): MissionKind => m.kind || "mission";
 
 export const findMission = (id: unknown): Mission | undefined =>
   typeof id === "string" ? MISSIONS.find((m) => m.id === id) : undefined;

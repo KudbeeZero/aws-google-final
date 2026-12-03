@@ -6,8 +6,8 @@ import type { BlueprintChapter } from "../data/blueprintChapters";
 export const LEARNING_PATH_STORAGE_KEY = "aws_learning_path_profile_v1";
 export const LEARNING_PATH_UPDATED_EVENT = "aws_learning_path_updated";
 
-export type PrimaryAppTab = "today" | "learn" | "practice" | "tutor" | "progress";
-export type LearnSubTab = "blueprint" | "visual-architecture" | "template-doctor" | "vault" | "glossary";
+export type PrimaryAppTab = "today" | "learn" | "labs" | "practice" | "tutor" | "progress";
+export type LearnSubTab = "blueprint" | "visual-architecture" | "vault" | "glossary";
 export type PracticeSubTab = "smart-review" | "simulator" | "question-bank" | "arcade" | "interview";
 export type TutorSubTab = "professor" | "audio" | "swarm";
 export type ProgressSubTab = "confidence" | "readiness" | "backup" | "algorand" | "preferences";
@@ -410,6 +410,10 @@ export function resolveTabRoute(tabKey: string): {
       return { primaryTab: "learn", learnSubTab: "vault" };
     case "glossary":
       return { primaryTab: "learn", learnSubTab: "glossary" };
+
+    case "labs":
+    case "template-doctor":
+      return { primaryTab: "labs" };
 
     case "practice":
     case "smart-review":

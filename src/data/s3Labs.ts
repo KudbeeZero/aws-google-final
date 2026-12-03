@@ -7,6 +7,7 @@ export type S3LabCheck =
   | { id: string; label: string; type: "versioning"; bucket: string }
   | { id: string; label: string; type: "object_exists"; bucket: string; key: string }
   | { id: string; label: string; type: "public_access_block"; bucket: string }
+  | { id: string; label: string; type: "no_public_policy"; bucket: string }
   | { id: string; label: string; type: "kms_encryption"; bucket: string }
   | { id: string; label: string; type: "tag"; bucket: string; key: string; value: string }
   | { id: string; label: string; type: "lifecycle_expiration"; bucket: string; days: number };
@@ -19,6 +20,8 @@ export interface S3LabChallenge {
   brief: string;
   hints: string[];
   checks: S3LabCheck[];
+  /** Fixed commands (argv lists) the server runs first to leave the mock account broken. Never learner input. */
+  setup?: string[][];
 }
 
 export const S3_LAB_SEED_FILE = "report.txt";
@@ -101,7 +104,46 @@ export const MISSION_S3_CHALLENGES: S3LabChallenge[] = [
       { id: "kms", label: "Default encryption is SSE-KMS", type: "kms_encryption", bucket: "cm-mission-audit" },
     ],
   },
+  incident(
+    "incident-open-bucket",
+    "cm-incident-files",
+    [
+      ["aws", "s3", "cp", S3_LAB_SEED_FILE, "s3://cm-incident-files/customers/export.csv"],
+      ["aws", "s3api", "put-public-access-block", "--bucket", "cm-incident-files", "--public-access-block-configuration", "BlockPublicAcls=false,IgnorePublicAcls=false,BlockPublicPolicy=false,RestrictPublicBuckets=false"],
+      ["aws", "s3api", "put-bucket-policy", "--bucket", "cm-incident-files", "--policy", JSON.stringify({ Version: "2012-10-17", Statement: [{ Sid: "PublicRead", Effect: "Allow", Principal: "*", Action: "s3:GetObject", Resource: "arn:aws:s3:::cm-incident-files/*" }] })],
+    ],
+    [
+      { id: "bpa", label: "All four Block Public Access settings are on", type: "public_access_block", bucket: "cm-incident-files" },
+      { id: "policy", label: "No bucket policy grants access to everyone", type: "no_public_policy", bucket: "cm-incident-files" },
+      { id: "data", label: "customers/export.csv is still there", type: "object_exists", bucket: "cm-incident-files", key: "customers/export.csv" },
+    ],
+  ),
+  incident(
+    "incident-no-undo",
+    "cm-incident-orders",
+    [["aws", "s3", "cp", S3_LAB_SEED_FILE, "s3://cm-incident-orders/orders/archive.csv"]],
+    [
+      { id: "versioning", label: "Versioning is enabled", type: "versioning", bucket: "cm-incident-orders" },
+      { id: "restored", label: "orders/latest.csv is back", type: "object_exists", bucket: "cm-incident-orders", key: "orders/latest.csv" },
+      { id: "data", label: "orders/archive.csv is still there", type: "object_exists", bucket: "cm-incident-orders", key: "orders/archive.csv" },
+    ],
+  ),
+  incident(
+    "incident-storage-bill",
+    "cm-incident-logs",
+    [["aws", "s3", "cp", S3_LAB_SEED_FILE, "s3://cm-incident-logs/logs/current.log"]],
+    [
+      { id: "lifecycle", label: "Objects expire after 30 days", type: "lifecycle_expiration", bucket: "cm-incident-logs", days: 30 },
+      { id: "tag", label: "The bucket is tagged cost-center=analytics", type: "tag", bucket: "cm-incident-logs", key: "cost-center", value: "analytics" },
+      { id: "data", label: "logs/current.log is still there", type: "object_exists", bucket: "cm-incident-logs", key: "logs/current.log" },
+    ],
+  ),
 ];
+
+/** An incident challenge: creates the bucket, then breaks it with the given commands. The brief lives with the mission. */
+function incident(id: string, bucket: string, breakIt: string[][], checks: S3LabCheck[]): S3LabChallenge {
+  return { id, title: "Incident", level: "Core", examTie: "", brief: "", hints: [], checks, setup: [["aws", "s3api", "create-bucket", "--bucket", bucket], ...breakIt] };
+}
 
 export const findS3LabChallenge = (id: unknown): S3LabChallenge | undefined =>
   S3_LAB_CHALLENGES.find((c) => c.id === id) || MISSION_S3_CHALLENGES.find((c) => c.id === id);

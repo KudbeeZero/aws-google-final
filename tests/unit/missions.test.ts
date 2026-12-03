@@ -4,6 +4,9 @@ import { MISSIONS, MISSION_BUCKET, findMission } from "../../src/data/missions";
 import { findS3LabChallenge, S3_LAB_CHALLENGES } from "../../src/data/s3Labs";
 import {
   checkMissionInput,
+  countFixSteps,
+  labProgress,
+  xpForClear,
   fixedExplanation,
   gradeMission,
   iamStructureChecks,
@@ -22,8 +25,8 @@ import { sanitizeEvent } from "../../src/services/analyticsEvents";
 const mission = (id: string) => findMission(id)!;
 
 describe("mission data", () => {
-  it("has three fixed missions with rewards shown up front", () => {
-    expect(MISSIONS.map((m) => m.id)).toEqual(["m-audit-bucket", "m-least-reader", "m-encrypted-template"]);
+  it("has three fixed missions and three incidents with rewards shown up front", () => {
+    expect(MISSIONS.map((m) => m.id)).toEqual(["m-audit-bucket", "m-least-reader", "m-encrypted-template", "i-open-bucket", "i-no-undo", "i-storage-bill"]);
     for (const m of MISSIONS) {
       expect(m.xp).toBeGreaterThan(0);
       expect(m.checks.length).toBeGreaterThan(0);
@@ -34,6 +37,49 @@ describe("mission data", () => {
     const id = mission("m-audit-bucket").s3ChallengeId!;
     expect(findS3LabChallenge(id)?.checks.map((c) => c.id)).toEqual(mission("m-audit-bucket").checks.map((c) => c.id));
     expect(S3_LAB_CHALLENGES.some((c) => c.id === id)).toBe(false);
+  });
+});
+
+describe("break-and-fix incidents", () => {
+  const incidents = MISSIONS.filter((m) => m.kind === "incident");
+
+  it("each has a symptom, a par bonus and a challenge that breaks the account first", () => {
+    for (const m of incidents) {
+      const c = findS3LabChallenge(m.s3ChallengeId)!;
+      expect(m.symptom).toBeTruthy();
+      expect(m.par).toBeGreaterThan(0);
+      expect(m.parBonusXp).toBeGreaterThan(0);
+      expect(c.setup![0]).toContain("create-bucket");
+      expect(c.checks.map((x) => x.id)).toEqual(m.checks.map((x) => x.id));
+      expect(c.checks.some((x) => x.id === "data")).toBe(true); // deleting everything never passes
+      expect(S3_LAB_CHALLENGES.some((x) => x.id === c.id)).toBe(false);
+    }
+  });
+
+  it("looking around is free; only changing commands count", () => {
+    const input = "aws s3 ls s3://b\n# note\naws s3api get-bucket-policy --bucket b\naws s3api head-bucket --bucket b\naws s3api delete-bucket-policy --bucket b\n\naws s3 cp report.txt s3://b/k";
+    expect(countFixSteps(input)).toBe(2);
+    expect(countFixSteps("aws s3 rm s3://b/k")).toBe(1);
+  });
+
+  it("pays the bonus only within par, and only on the first clear", () => {
+    const m = mission("i-open-bucket");
+    const two = "aws s3api delete-bucket-policy --bucket b\naws s3api put-public-access-block --bucket b";
+    expect(xpForClear(m, two)).toBe(140);
+    expect(xpForClear(m, `${two}\naws s3 rm s3://b/x`)).toBe(100);
+    expect(xpForClear(mission("m-audit-bucket"), two)).toBe(60);
+    expect(xpForAttempt(m, true, true, two)).toBe(0);
+    expect(xpForAttempt(m, false, false, two)).toBe(0);
+  });
+
+  it("is picked separately from build missions", () => {
+    expect(pickMission({ weakestPillar: "cost_optimization", kind: "incident" }).id).toBe("i-storage-bill");
+    expect(pickMission({ weakestPillar: "security" }).kind).toBeUndefined();
+  });
+
+  it("counts progress and the XP still on offer", () => {
+    expect(labProgress([])).toEqual({ incidents: { cleared: 0, total: 3 }, missions: { cleared: 0, total: 3 }, xpLeft: 660 });
+    expect(labProgress(MISSIONS.map((m) => m.id)).xpLeft).toBe(0);
   });
 });
 
