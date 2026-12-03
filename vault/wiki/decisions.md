@@ -44,3 +44,4 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 - **2026-12-03, live proof and merge:** the owner said "yes live testing i need you to prove this works you can merge what is needed" for the lab work and the open stack (#24 to #27, including HIGH RISK #25). Done after the live runs passed.
 - **2026-12-03, miss to proof:** offered as an alternative to the backend deploy; the owner answered "miss to proof". #28 is not yet approved for merge.
 - **2026-12-03, phone layout:** the owner asked to "use the phone layout in the entire app" and to fix the Practice menu, then Professor Cloud's answer layout and menus, then the Service Glossary. Planned as three stacked drafts in that order; no merge approved.
+- **2026-12-03, exam simulator:** while the Professor Cloud work was running, the owner reported that dark mode did not work on the "Deep Analysis Vault Locked" panel. Fixed in the Professor Cloud draft.
