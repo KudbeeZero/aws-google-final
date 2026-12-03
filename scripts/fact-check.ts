@@ -3,6 +3,8 @@
  *   npm run content:factcheck -- --limit 5          first 5 flagged items (default)
  *   npm run content:factcheck -- --ids fc-1,q-3     specific items
  *   npm run content:factcheck -- --all              every flagged item (billable: ask first)
+ *   --max-usd 1        stop once the DeepSeek balance has dropped this much (default 1)
+ *   --max-tokens N     stop after this many tokens (default 1200000)
  * Writes docs/fact-check-report.md. Needs DEEPSEEK_API_KEY. Only public study content is sent; no learner data.
  */
 import "dotenv/config";
@@ -35,6 +37,26 @@ else if (!process.argv.includes("--all")) items = items.slice(0, Math.max(1, Num
 
 let searches = 0;
 let tokens = 0;
+
+// Spend cap read from the account balance, with a token ceiling as a backstop.
+const MAX_SPEND = Number(arg("--max-usd")) || 1;
+const MAX_TOKENS = Number(arg("--max-tokens")) || 1_200_000;
+async function balance(): Promise<{ amount: number; currency: string } | null> {
+  try {
+    const res = await fetch("https://api.deepseek.com/user/balance", { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) });
+    const info = ((await res.json()) as any)?.balance_infos?.[0];
+    return info ? { amount: Number(info.total_balance), currency: String(info.currency) } : null;
+  } catch {
+    return null;
+  }
+}
+const startBalance = await balance();
+let spent = 0;
+let skipped = 0;
+if (!startBalance && process.argv.includes("--all")) {
+  console.error("Cannot read the account balance, so the spend cap cannot be enforced. Not running --all.");
+  process.exit(1);
+}
 async function check(item: ReviewItem): Promise<FactCheckResult> {
   const response = await fetch("https://api.deepseek.com/anthropic/v1/messages", {
     method: "POST",
@@ -59,7 +81,14 @@ async function check(item: ReviewItem): Promise<FactCheckResult> {
 
 const results: FactCheckResult[] = [];
 console.log(`Checking ${items.length} item(s) with ${MODEL}...`);
-for (const item of items) {
+for (const [index, item] of items.entries()) {
+  const now = startBalance ? await balance() : null;
+  if (now && startBalance) spent = Math.max(spent, startBalance.amount - now.amount);
+  if (spent >= MAX_SPEND || tokens >= MAX_TOKENS || (startBalance && !now)) {
+    skipped = items.length - index;
+    console.log(`Stopping at the cap (spent ${spent.toFixed(2)}, ${tokens} tokens). ${skipped} item(s) not checked.`);
+    break;
+  }
   try {
     const r = await check(item);
     results.push(r);
@@ -69,5 +98,9 @@ for (const item of items) {
     console.log(`  failed    ${item.source} ${item.id}: ${err?.message || err}`);
   }
 }
-writeFileSync("docs/fact-check-report.md", renderReport(results, { date: new Date().toISOString().slice(0, 10), model: MODEL, searches, tokens }));
+const endBalance = startBalance ? await balance() : null;
+if (endBalance && startBalance) spent = Math.max(spent, startBalance.amount - endBalance.amount);
+const spend = startBalance ? `about ${spent.toFixed(2)} ${startBalance.currency} (cap ${MAX_SPEND})` : undefined;
+writeFileSync("docs/fact-check-report.md", renderReport(results, { date: new Date().toISOString().slice(0, 10), model: MODEL, searches, tokens, spend, skipped }));
+if (spend) console.log(`Spend: ${spend}`);
 console.log(`\nWrote docs/fact-check-report.md (${searches} searches, ${tokens} tokens). A human must verify before changing content.`);

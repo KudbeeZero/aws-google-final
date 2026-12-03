@@ -1,3 +1,4 @@
+import { cspHeader } from './csp.js';
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin.js';
 import { incrementCounter } from '../services/rateStore.js';
@@ -184,6 +185,11 @@ export const securityHeaders = (req: Request, res: Response, next: NextFunction)
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   // Permissions Policy (allow same-origin microphone for Hands-Free Voice Ask)
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+  // Nobody should embed the app in a frame (clickjacking).
+  res.setHeader('X-Frame-Options', 'DENY');
+  // Content Security Policy: report-only unless CSP_MODE=enforce (see csp.ts).
+  const csp = cspHeader(process.env);
+  if (csp) res.setHeader(csp[0], csp[1]);
   
   next();
 };
