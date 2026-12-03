@@ -73,6 +73,7 @@ const LazyFallback = () => <Skeleton className="h-72 w-full rounded-3xl" />;
 import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { triggerHaptic } from "../utils/haptics";
+import { SectionMenu } from "./SectionMenu";
 
 /* -------------------------------------------------------------------------- */
 /* 1. LEARN HUB                                                               */
@@ -120,30 +121,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
 
   return (
     <div className="space-y-5">
-      <nav aria-label="Learn sections" className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:overflow-x-auto shadow-2xs">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = subTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => {
-                triggerHaptic("light");
-                onChangeSubTab(item.id);
-              }}
-              aria-current={active ? "page" : undefined}
-              className={`min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 text-left leading-tight sm:whitespace-nowrap sm:shrink-0 transition-colors cursor-pointer ${
-                active
-                  ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF9900]" : "text-slate-400"}`} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <SectionMenu label="Learn sections" items={items} active={subTab} onSelect={onChangeSubTab} />
 
       {subTab === "blueprint" && (
         <BlueprintLessonView
@@ -262,32 +240,15 @@ export const PracticeHubWorkspace: React.FC<PracticeHubWorkspaceProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-x-auto shadow-2xs">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = subTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => {
-                triggerHaptic("light");
-                if (item.id === "smart-review") {
-                  setShowFullDeckView(false);
-                }
-                onChangeSubTab(item.id);
-              }}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
-                active
-                  ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF9900]" : "text-slate-400"}`} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <SectionMenu
+        label="Practice sections"
+        items={items}
+        active={subTab}
+        onSelect={(id) => {
+          if (id === "smart-review") setShowFullDeckView(false);
+          onChangeSubTab(id);
+        }}
+      />
 
       {subTab === "smart-review" &&
         (showFullDeckView ? (
@@ -352,7 +313,7 @@ export const PracticeHubWorkspace: React.FC<PracticeHubWorkspaceProps> = ({
 
       {subTab === "arcade" && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-xl w-fit max-w-full overflow-x-auto">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 p-1 bg-slate-100 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-xl sm:w-fit">
             {[
               { id: "lightning-rush" as const, label: "Lightning Blitz 60s", icon: Sparkles },
               { id: "matching" as const, label: "Scenario Matcher", icon: Zap },
@@ -367,7 +328,7 @@ export const PracticeHubWorkspace: React.FC<PracticeHubWorkspaceProps> = ({
                     triggerHaptic("light");
                     onChangeArcadeMode(mode.id);
                   }}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 leading-tight sm:whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs"
                       : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -472,13 +433,13 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
           <button
             onClick={() => {
               triggerHaptic("light");
               onOpenAudioTour();
             }}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 leading-tight cursor-pointer sm:whitespace-nowrap"
           >
             <Radio className="w-3.5 h-3.5 text-[#FF9900]" />
             <span>AI Audio Tour & Podcasts</span>
@@ -489,7 +450,7 @@ export const TutorHubWorkspace: React.FC<TutorHubWorkspaceProps> = ({
               triggerHaptic("light");
               onOpenAudioDrawer();
             }}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 leading-tight cursor-pointer sm:whitespace-nowrap"
           >
             <Headphones className="w-3.5 h-3.5" />
             <span>Audio Library</span>
@@ -642,29 +603,7 @@ export const ProgressHubWorkspace: React.FC<ProgressHubWorkspaceProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-x-auto shadow-2xs">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active = subTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => {
-                triggerHaptic("light");
-                onChangeSubTab(item.id);
-              }}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                active
-                  ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF9900]" : "text-slate-400"}`} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <SectionMenu label="Progress sections" items={items} active={subTab} onSelect={onChangeSubTab} />
 
       {subTab === "confidence" && (
         <ExamConfidenceHub

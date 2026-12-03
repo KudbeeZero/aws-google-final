@@ -464,7 +464,7 @@ export const FlashcardDeck: React.FC<FlashcardDeckProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleListenDeck}
               disabled={filteredCards.length === 0}
@@ -659,7 +659,7 @@ export const FlashcardDeck: React.FC<FlashcardDeckProps> = ({
       {/* Scope Controls & Search Bar */}
       <div className="bg-white dark:bg-slate-900 p-4 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs space-y-3">
         {/* Domain Scope Selector (Single-line horizontal scroller on mobile) */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSelectedDomain("all")}
             className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-all border whitespace-nowrap shrink-0 cursor-pointer ${

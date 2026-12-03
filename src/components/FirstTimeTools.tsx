@@ -441,7 +441,7 @@ export const FirstTimeTools: React.FC<FirstTimeToolsProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Category Filter Pills */}
             {["All", "Compute", "Storage", "Database", "Security", "Billing"].map((cat) => (
               <button

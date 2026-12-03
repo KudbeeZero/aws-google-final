@@ -1544,7 +1544,7 @@ export const AIAudioTourStudio: React.FC<AIAudioTourStudioProps> = ({
         </div>
 
         {/* Mobile Segmented Switcher (Now Playing | Episodes & Queue | Tour | Voice) */}
-        <div className="lg:hidden px-4 py-2.5 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 bg-slate-950/40">
+        <div className="lg:hidden px-4 py-2.5 border-b border-white/10 flex flex-wrap items-center gap-1.5 shrink-0 bg-slate-950/40">
           {(
             [
               { id: "now_playing", label: "Now Playing" },
