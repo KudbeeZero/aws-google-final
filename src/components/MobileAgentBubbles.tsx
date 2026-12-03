@@ -240,7 +240,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
             triggerHaptic("light");
             setIsMeshSheetOpen(true);
           }}
-          className="fixed right-3.5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 md:right-5 z-20 min-h-[44px] min-w-[44px] justify-center px-0 md:px-3.5 rounded-full md:rounded-2xl opacity-90 hover:opacity-100 bg-slate-900/92 dark:bg-slate-800/95 backdrop-blur-md text-white border border-slate-700/80 shadow-lg flex items-center gap-2 text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+          className={`${focusMode ? "max-md:hidden md:bottom-32" : "md:bottom-6"} fixed right-3.5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:right-5 z-20 min-h-[44px] min-w-[44px] justify-center px-0 md:px-3.5 rounded-full md:rounded-2xl opacity-90 hover:opacity-100 bg-slate-900/92 dark:bg-slate-800/95 backdrop-blur-md text-white border border-slate-700/80 shadow-lg flex items-center gap-2 text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer`}
           aria-label="Open Cross-Aware AI Agent Workforce"
           title="Open Cross-Aware AI Agent Workforce & 6-Pillar Mesh"
         >

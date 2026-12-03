@@ -1,6 +1,7 @@
 import { ProofOffer } from "./ProofOffer";
 import { peekQuestionRequest, clearQuestionRequest } from "../lib/openRequests";
 import React, { useState, useEffect, useRef } from "react";
+import { enterFocusMode } from "../lib/focusMode";
 import { 
   AlertCircle, 
   HelpCircle, 
@@ -92,6 +93,8 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
   }, []);
   const [selectedKey, setSelectedKey] = useState<"A" | "B" | "C" | "D" | null>(null);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  // An agent pop-up covered the analysis right after submitting.
+  useEffect(() => (isSubmitted ? enterFocusMode() : undefined), [isSubmitted]);
   const [particles, setParticles] = useState<{ id: string; x: number; y: number }[]>([]);
 
   // Hints State
@@ -600,19 +603,19 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
         </div>
 
         {/* Right Area: Deep Analysis / Distractor Breakdown (5 cols) */}
-        <div className="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-xl p-5 text-white flex flex-col justify-between min-h-[490px] overflow-hidden">
+        <div data-analysis className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 sm:p-5 text-slate-800 dark:text-slate-100 flex flex-col justify-between lg:min-h-[490px] overflow-hidden">
           
           {!isSubmitted ? (
-            <div className="flex flex-col items-center justify-center text-center py-20 px-6 h-full space-y-4">
-              <div className="w-14 h-14 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-amber-400">
+            <div className="flex flex-col items-center justify-center text-center py-4 sm:px-6 lg:py-20 h-full space-y-4">
+              <div className="w-14 h-14 rounded-full bg-amber-50 dark:bg-slate-800 border border-amber-200 dark:border-slate-700 flex items-center justify-center text-amber-600 dark:text-amber-400">
                 <HelpCircle className="w-7 h-7 animate-pulse" />
               </div>
-              <h5 className="font-bold text-slate-200 text-sm">Deep Analysis Vault Locked</h5>
-              <p className="text-[11px] text-slate-400 max-w-xs leading-relaxed">
+              <h5 className="font-bold text-slate-900 dark:text-white text-sm">Deep Analysis Vault Locked</h5>
+              <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xs leading-relaxed">
                 Choose an option and click <strong>Submit & Expose Trap</strong>. The analyzer will expose the distractor patterns and unlock the architectural justification.
               </p>
-              <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-lg text-[10px] text-slate-400 font-mono text-left w-full space-y-1">
-                <div className="text-amber-400 font-bold">⚡ Active Lifelines Ready:</div>
+              <div className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] text-slate-600 dark:text-slate-300 font-mono text-left w-full space-y-1">
+                <div className="text-amber-700 dark:text-amber-400 font-bold">⚡ Active Lifelines Ready:</div>
                 <div>• Tier 1: Constraint & Keyword Clue</div>
                 <div>• Tier 2: 50:50 Distractor Elimination</div>
                 <div>• Tier 3: AI Swarm Heuristic Whisper</div>
@@ -625,8 +628,8 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                 {/* Result Notification */}
                 <div className={`p-3 rounded-lg text-xs font-bold flex items-center gap-2 border ${
                   selectedKey === activeQuestion.correctAnswer
-                    ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300"
-                    : "bg-rose-950/60 border-rose-500/40 text-rose-300"
+                    ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300"
+                    : "bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-500/40 text-rose-800 dark:text-rose-300"
                 }`}>
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   {selectedKey === activeQuestion.correctAnswer ? (
@@ -637,17 +640,17 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                 </div>
 
                 {/* Trap Alert */}
-                <div className="bg-slate-900 p-3.5 border-l-4 border-l-orange-500 rounded-lg text-[11.5px] leading-relaxed">
-                  <span className="text-[#FF9900] font-bold block mb-1">
+                <div className="bg-orange-50 dark:bg-slate-950 p-3.5 border-l-4 border-l-orange-500 rounded-lg text-xs leading-relaxed">
+                  <span className="text-orange-700 dark:text-[#FF9900] font-bold block mb-1">
                     🛡️ THE EXAM TRAP:
                   </span>
                   {activeQuestion.trickAlert}
                 </div>
 
                 {/* Correct Explanation */}
-                <div className="bg-slate-900/70 p-3.5 border border-slate-800 rounded-lg">
+                <div className="bg-slate-50 dark:bg-slate-950 p-3.5 border border-slate-200 dark:border-slate-700 rounded-lg">
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-emerald-400 font-bold block text-xs">
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold block text-xs">
                       ✓ Why Answer {activeQuestion.correctAnswer} is Correct:
                     </span>
                     <button
@@ -666,7 +669,7 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                       className={`px-2 py-1 rounded border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                         isGlobalPlaying && currentLesson?.id === explainAudioId
                           ? "bg-amber-500 text-slate-950 border-amber-500"
-                          : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
+                          : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white"
                       }`}
                       title="Listen to trap breakdown"
                     >
@@ -678,7 +681,7 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                       <span>{isGlobalPlaying && currentLesson?.id === explainAudioId ? "Pause" : "Listen"}</span>
                     </button>
                   </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                     {activeQuestion.correctExplanation}
                   </p>
                 </div>
@@ -693,19 +696,19 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                 )}
 
                 {/* Distractors Exposed */}
-                <div className="space-y-2 pt-2 border-t border-slate-800">
-                  <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider">
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 dark:text-slate-400 font-bold block text-[11px] uppercase tracking-wider">
                     💀 Distractor Traps Exposed:
                   </span>
                   
                   {Object.entries(activeQuestion.distractorExplanations).map(([key, value]) => {
                     if (key === activeQuestion.correctAnswer) return null;
                     return (
-                      <div key={key} className="text-[10.5px] bg-slate-900/40 p-2.5 border border-slate-800/60 rounded-lg leading-normal">
-                        <span className="font-mono font-bold text-amber-400 mr-1 uppercase">
+                      <div key={key} className="text-xs bg-slate-50 dark:bg-slate-950 p-2.5 border border-slate-200 dark:border-slate-700 rounded-lg leading-normal">
+                        <span className="font-mono font-bold text-amber-700 dark:text-amber-400 mr-1 uppercase">
                           Option {key}:
                         </span>
-                        <span className="text-slate-300">{value}</span>
+                        <span className="text-slate-700 dark:text-slate-300">{value}</span>
                       </div>
                     );
                   })}
@@ -733,8 +736,8 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
               </div>
 
               {/* Tips block */}
-              <div className="text-[10px] text-slate-400 font-mono mt-4 pt-2 border-t border-slate-800 flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-4 pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>EXAM TIP: Watch for absolute constraints like 'least operational overhead' or 'multi-AZ self-healing'.</span>
               </div>
 

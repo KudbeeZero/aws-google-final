@@ -20,7 +20,7 @@ Updated 2026-12-03 (after #24 to #27: War Room and the lab teaching layer). The 
 ## Asked for by the owner, not built yet (in this order)
 
 1. **Lab teaching layer** ([[cloud-labs]]): help, run replay and guest tour merged and proven live. Miss to proof, the Blueprint phone fix (#28) and the phone menus are in draft PRs waiting for a merge yes; covering more labs needs new or newly matched questions. Next ideas, each needs a yes: mistakes come back, attack replay, proof card.
-2. **Professor Cloud** answer layout and menus (asked 2026-12-03, in progress), then **Service Glossary upgrade** (see [[master-feature]], "Also queued").
+2. **Service Glossary upgrade** (asked 2026-12-03, next; Professor Cloud is in a draft) (see [[master-feature]], "Also queued").
 3. Master feature phases 3 to 5.
 
 ## Ready for an agent (no owner decision needed)
