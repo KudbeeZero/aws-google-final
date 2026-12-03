@@ -13,3 +13,8 @@ coverage/
 .vscode/
 store-assets/
 tests/smoke/screenshots/
+
+# Obsidian: keep the notes, not per-machine state
+vault/.obsidian/workspace*.json
+vault/.obsidian/cache
+vault/.trash/
