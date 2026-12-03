@@ -10,6 +10,7 @@ Tests that use real services: Upstash Redis, QStash, the agent box, and the paid
 | Backup explainers (Inception, then xAI) | `npm run explainer:live-test` (or `-- xai`) | Inception and xAI APIs | 2 short paid calls, fixed mission data only |
 | Mission queue (signed jobs, flow control) | QStash dev server + `node tests/smoke/queue-live.mjs` | Local QStash, agent box | 2 agent-box runs |
 | Postman Live folder | `npm run api:test:live -- --env-var idToken=<emulator token>` | Agent box | 1 agent-box run |
+| Enforced CSP on the production build | `npm run build`, start `node dist/server.cjs` with `NODE_ENV=production`, then `node tests/smoke/csp.mjs` | Local server; loads Google's sign-in page | Free |
 | Postman Contract folder | `npm run api:test` (add `--env-var idToken=...` for the signed-in requests) | Local server only | Free |
 
 ### Queue mode on this machine
@@ -55,7 +56,14 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 
 ## Owner results
 
+- 2026-12-02 (agent check): on `aws-google-final.pages.dev` the Google pop-up closes with `auth/unauthorized-domain`. Sign-in works only on domains listed in Firebase.
 - 2026-12-02: the owner reports the app was tested on mobile and Google sign-in works. Device, browser, address used and CSP console output were not recorded.
+
+## Before merging the CSP enforcement PR (owner, about 2 minutes)
+
+1. On branch `sec/csp-enforce`, stop any running dev server, then in PowerShell: `$env:CSP_MODE='enforce'; npm run dev`.
+2. Open `http://localhost:3000`, sign in with Google, change something, reload, sign out.
+3. The browser console should show no "Content Security Policy" message. Then `Remove-Item Env:CSP_MODE`.
 
 ## Only the owner can do these
 

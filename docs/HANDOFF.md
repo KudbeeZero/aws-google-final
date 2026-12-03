@@ -24,11 +24,12 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 | PR | Branch | What | Risk |
 | :--- | :--- | :--- | :--- |
 | #19 | `test/live-integrations` | Live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, the explainer prompt moved into `missions.ts` with a unit test | low (tests and docs; one small refactor) |
+| #20 | `sec/csp-enforce` (stacked on #19) | Enforce the CSP, add `fonts.gstatic.com` to `connect-src`, `tests/smoke/csp.mjs` | **HIGH RISK**: can block sign-in or assets; merging publishes it to the public front end |
 
 ## Owner decisions waiting
 
 1. Review and merge the live-tests PR (#19).
-2. Done 2026-12-02: the owner reports mobile and Google sign-in work. Next for the CSP: one Google sign-in with enforcement on.
+2. Done 2026-12-02: the owner reports mobile and Google sign-in work. Before merging #20: one Google sign-in with enforcement on ([live-tests.md](live-tests.md)).
 3. Read the Missions and Live Box privacy text in `src/services/legalPages.ts`.
 4. Rotate the older exposed keys. The pasted dev-box SSH key is deferred to production (owner decision).
 5. Pick the next idea from [vault/wiki/ideas.md](../vault/wiki/ideas.md). Recommended: Break-and-Fix Incidents or Miss → Prove.
