@@ -44,6 +44,7 @@ export const PROGRESS_LOCAL_KEYS = [
   "aws_exam_checklist_state_v1",
   "aws_learning_path_profile_v1",
   "aws_s3_lab_passed_v1",
+  "cm_missions_v1",
   "aws_readiness_unlocked_milestones_v2",
   "aws_clf_c02_blueprint_lesson_v1",
   "aws_offline_quiz_history_v1",
@@ -51,6 +52,12 @@ export const PROGRESS_LOCAL_KEYS = [
   "aws_slot_credits_v2",
   "cloudmaster_agent_workforce_memory_v1",
 ] as const;
+
+/** Removes the learner's Professor Cloud Missions history on the server (Postgres). Throws on failure. */
+export const clearServerMissionProgress = async (idToken: string, fetchImpl: typeof fetch = fetch): Promise<void> => {
+  const res = await fetchImpl("/api/labs/missions/progress", { method: "DELETE", headers: { Authorization: `Bearer ${idToken}` } });
+  if (!res.ok) throw new Error(`mission reset HTTP ${res.status}`);
+};
 
 /**
  * Removes all progress from this browser: the keys above, the guest copies (`aws_guest_*_v1`) and the

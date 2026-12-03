@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 const loadBox = async () => (await import("@upstash/box")).Box;
 import { findS3LabChallenge, S3_LAB_SEED_FILE } from "../data/s3Labs.js";
 import { IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "./labScripts.js";
+import { acquireLock, releaseLock } from "./rateStore.js";
 
 export const LAB_LABEL = "cloudmaster-lab";
 const MAX_TEMPLATE_BYTES = 40_000;
@@ -130,14 +131,37 @@ export type LabRunner = "throwaway" | "agent";
 export interface LabRunOptions {
   /** Prefer the long-lived agent box; falls back to a throwaway box when it is busy or unavailable. */
   runner?: LabRunner;
+  /** Live Box: told when the sandbox is ready and the run starts. Reporting only; never changes the result. */
+  onProgress?: (stage: "box_ready" | "running", text: string) => void;
 }
+
+const report = (opts: LabRunOptions | undefined, stage: "box_ready" | "running", text: string) => {
+  try {
+    opts?.onProgress?.(stage, text);
+  } catch {
+    // a broken listener must not break the lab
+  }
+};
+
+// The agent box runs one lab at a time across ALL server instances. The in-process flag is the fast path; the
+// Redis lock covers several instances. Without Redis there is only one usable instance (deploy with
+// max-instances=1, see the launch checklist), so the in-process flag alone is enough there.
+export const AGENT_LOCK_KEY = "lock:agentbox";
+const AGENT_LOCK_TTL_MS = RUN_TIMEOUT_MS + 25_000; // run + cleanup, so a crashed run frees the box on its own
 
 async function runInAgentBox(
   files: { path: string; content: string }[],
   command: string,
+  opts: LabRunOptions = {},
 ): Promise<{ stdout: string; durationMs: number } | null> {
   if (!isAgentBoxConfigured() || agentBusy) return null;
   agentBusy = true;
+  const lockToken = randomUUID();
+  const lock = await acquireLock(AGENT_LOCK_KEY, lockToken, AGENT_LOCK_TTL_MS);
+  if (lock === "busy") {
+    agentBusy = false;
+    return null; // another instance is using the box: run in a throwaway box instead
+  }
   const started = Date.now();
   const dir = `${AGENT_ROOT}/${randomUUID()}`; // server-generated, never from input
   let box: Box | null = null;
@@ -147,7 +171,9 @@ async function runInAgentBox(
     return await withTimeout(
       (async () => {
         await b.exec.command(`mkdir -p ${dir}`);
+        report(opts, "box_ready", "Professor Cloud's sandbox is awake");
         for (const f of files) await b.files.write({ path: `${dir}/${f.path}`, content: f.content });
+        report(opts, "running", "Running your work in the sandbox");
         const run = await b.exec.command(`cd ${dir} && ${command}`);
         return { stdout: stdoutOf(run), durationMs: Date.now() - started };
       })(),
@@ -168,6 +194,32 @@ async function runInAgentBox(
         console.warn("[boxLab] agent box cleanup failed:", cleanErr?.message || cleanErr);
       }
     }
+    if (lock === "acquired") await releaseLock(AGENT_LOCK_KEY, lockToken);
+    agentBusy = false;
+  }
+}
+
+/**
+ * Hygiene for the agent box (the QStash hygiene job): removes every leftover run folder and mock server, but only
+ * while holding the box lock, so it never interrupts a learner's run. Returns what happened.
+ */
+export async function cleanAgentBox(): Promise<"cleaned" | "busy" | "not_configured" | "failed"> {
+  if (!isAgentBoxConfigured()) return "not_configured";
+  if (agentBusy) return "busy";
+  agentBusy = true;
+  const token = randomUUID();
+  const lock = await acquireLock(AGENT_LOCK_KEY, token, 30_000);
+  try {
+    if (lock === "busy") return "busy";
+    const box = await withTimeout(getAgentBox(), 20_000, () => new Error("agent box unreachable"));
+    await withTimeout(box.exec.command(`rm -rf ${AGENT_ROOT}/*; pkill -f moto_server; true`), 15_000, () => new Error("cleanup timed out"));
+    return "cleaned";
+  } catch (err: any) {
+    console.warn("[boxLab] agent box hygiene failed:", err?.message || err);
+    agentBoxPromise = null;
+    return "failed";
+  } finally {
+    if (lock === "acquired") await releaseLock(AGENT_LOCK_KEY, token);
     agentBusy = false;
   }
 }
@@ -182,17 +234,17 @@ async function runLab(
     throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
   }
   if (opts.runner === "agent") {
-    const result = await runInAgentBox(files, command);
+    const result = await runInAgentBox(files, command, opts);
     if (result) return { ...result, ranIn: "agent" };
   }
-  return { ...(await runInLabBox(files, command)), ranIn: "throwaway" };
+  return { ...(await runInLabBox(files, command, opts)), ranIn: "throwaway" };
 }
 
 /**
  * Restores the lab snapshot into a fresh deny-all Box, writes `files`, runs the fixed `command`,
  * and always deletes the box. User input only ever reaches the box as file contents.
  */
-async function runInLabBox(files: { path: string; content: string }[], command: string): Promise<{ stdout: string; durationMs: number }> {
+async function runInLabBox(files: { path: string; content: string }[], command: string, opts: LabRunOptions = {}): Promise<{ stdout: string; durationMs: number }> {
   if (!isBoxLabConfigured()) {
     throw new LabError("not_configured", "The sandbox lab is not configured on this server.", 503);
   }
@@ -213,7 +265,9 @@ async function runInLabBox(files: { path: string; content: string }[], command: 
           labels: [LAB_LABEL],
           networkPolicy: { mode: "deny-all" },
         });
+        report(opts, "box_ready", "A fresh sandbox is ready");
         for (const f of files) await box.files.write(f);
+        report(opts, "running", "Running your work in the sandbox");
         const run = await box.exec.command(command);
         return { stdout: stdoutOf(run), durationMs: Date.now() - started };
       })(),

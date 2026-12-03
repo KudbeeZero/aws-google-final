@@ -34,7 +34,7 @@ const TabSkeleton = () => (
   </div>
 );
 import { calculateComprehensiveReadiness, ExamConfidenceReport, FORECAST_MIN_EVIDENCE } from "./services/readinessService";
-import { clearLocalProgress } from "./services/progressReset";
+import { clearLocalProgress, clearServerMissionProgress } from "./services/progressReset";
 import {
   CUSTOM_FLASHCARDS_UPDATED_EVENT,
   FSRS_UPDATED_EVENT,
@@ -1113,6 +1113,8 @@ export default function App() {
           vaultState: {},
         });
         await clearUserFirestoreProgress(uid);
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        if (token) await clearServerMissionProgress(token);
       }
     } catch (err) {
       console.warn("Cloud reset incomplete (local data is still cleared):", err);

@@ -11,6 +11,8 @@ export const EVENT_NAMES = [
   "sign_in_completed",
   "tab_viewed",
   "lab_run",
+  "mission_submit",
+  "mission_result",
   "paywall_viewed",
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
@@ -26,6 +28,8 @@ export const EVENT_PROPS: Record<EventName, readonly string[]> = {
   sign_in_completed: ["method"],
   tab_viewed: ["tab"],
   lab_run: ["kind"],
+  mission_submit: ["mission"],
+  mission_result: ["mission", "passed"],
   paywall_viewed: ["source"],
 };
 

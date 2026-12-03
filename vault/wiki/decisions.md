@@ -1,0 +1,28 @@
+# Decisions
+
+The owner's decisions, newest first. An agent never makes these on the owner's behalf. See [[memory]] and [[NEXT]].
+
+## 2026-12-02
+
+- **The repo may stay public.** The earlier rule "do not push the Missions work until the repo is private" is lifted. Pushing branches and opening **draft** PRs is allowed; merging and deploying still need an explicit yes.
+- **One live run approved** in the learner agent box: 4 mission submits (1 wrong, 3 correct). Done; see `sessions/2026-12-02-mission-loop.md`. Any further live run needs a new yes.
+- **Live Box** ("make the box come alive in the app") approved and built.
+- **Obsidian is the memory layer.** Every session is recorded in `vault/sessions/`, and a new agent must be able to start fully up to date from [[NEXT]] and the newest session note.
+- **Ten ideas** were written down ([[ideas]]); only Live Box is built. Each further idea needs its own go-ahead.
+- **Inception and xAI** run through a server gateway only. Keys never enter a box. The grading box stays deny-all and never calls a model.
+- **Postman** for API tests (collection in `postman/`, run with Newman).
+- **Dev box:** `aws_testing` is the development box (Claude Code installed, network allowed). Code reaches it as a git bundle, never through GitHub; push is disabled in its clone; no `.env` or keys are copied there. SSH to it works with a key the owner provided (rotation recommended because it was pasted in chat).
+- **Missions design** (plan "Professor Mission Loop") approved: fixed missions, code grading, XP shown up front and paid once, QStash flow control or a Redis lock.
+- **Merge permission (one time):** #9 to #15 were merged with the owner's permission. #16 and #17 were held.
+- **Agent box:** Professor Cloud runs labs in one kept Upstash Box. Never delete it in tests; never use it for development.
+
+## Earlier
+
+- **Merging:** the agent never merges, deploys, deploys rules or runs production migrations without an explicit yes. Stacked PRs: small drafts, at most 5 deep, merged bottom-up.
+- **Custom flashcards:** a signed-in learner's cards sync to their account and are wiped on sign-out. Guest cards stay on the device.
+- **Starting XP is 0** (no seeded progress).
+- **CSP** rolls out report-only first. A real Google sign-in must pass before enforcing it.
+- **System Status** uses only cheap or cached probes. The public view shows ok/degraded/down only.
+- **Fact checks** are reports only. Every item needs human review.
+- **Drizzle migration 0001:** approved. There is no production database yet.
+- **Obsidian** installed (1.15.1).

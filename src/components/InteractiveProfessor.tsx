@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Markdown from "react-markdown";
 const ProfessorSandbox = React.lazy(() => import("./ProfessorSandbox"));
+const ProfessorMissions = React.lazy(() => import("./ProfessorMissions"));
 import {
   checkProfessorBackendHealth,
   CloudFetchResult,
@@ -350,6 +351,7 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
   // The sandbox button appears only when this server can run labs.
   const [sandboxAvailable, setSandboxAvailable] = useState(false);
   const [showSandbox, setShowSandbox] = useState(false);
+  const [showMissions, setShowMissions] = useState(false);
   useEffect(() => {
     let cancelled = false;
     fetch("/api/labs/status")
@@ -1283,8 +1285,8 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
       )}
 
       {/* PROFESSOR CLOUD SANDBOX: the tutor runs a real lab for the learner (server-side, isolated) */}
-      {sandboxAvailable && !showSandbox && (
-        <div className="border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-1.5 shrink-0">
+      {sandboxAvailable && !showSandbox && !showMissions && (
+        <div className="border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-1.5 shrink-0 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setShowSandbox(true)}
@@ -1292,12 +1294,33 @@ export const InteractiveProfessor: React.FC<InteractiveProfessorProps> = ({
           >
             Try it in the sandbox
           </button>
+          <button
+            type="button"
+            onClick={() => setShowMissions(true)}
+            className="min-h-[36px] px-3 rounded-full bg-[#FF9900] text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 cursor-pointer"
+          >
+            Mission for you
+          </button>
         </div>
       )}
       {showSandbox && (
         <React.Suspense fallback={<div className="px-5 py-3 text-xs text-slate-500">Opening the sandbox...</div>}>
           <ProfessorSandbox onClose={() => setShowSandbox(false)} />
         </React.Suspense>
+      )}
+      {showMissions && (
+        <div className="border-b border-slate-200 dark:border-slate-800 px-3.5 sm:px-5 py-3 shrink-0 max-h-[70vh] overflow-y-auto touch-scroll">
+          <React.Suspense fallback={<div className="py-3 text-xs text-slate-500">Opening missions...</div>}>
+            <ProfessorMissions
+              compact
+              onClose={() => setShowMissions(false)}
+              onAskTutor={(prompt) => {
+                setShowMissions(false);
+                handleSendMessage(prompt);
+              }}
+            />
+          </React.Suspense>
+        </div>
       )}
 
       {/* CROSS-AWARE AGENT WORKFORCE CONTEXT: shared memory the tutor is using right now */}

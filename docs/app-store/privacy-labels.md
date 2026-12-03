@@ -26,7 +26,8 @@ Guests who never sign in keep study data on the device only.
 ## Third parties that receive user text
 - Google (Firebase Auth, Firestore, Gemini API): sign-in, sync, AI tutor prompts.
 - ElevenLabs: text sent to generate speech.
-- Upstash: rate-limit counters (IP / uid), cached audio, sandbox containers for lab submissions (deleted after each run).
+- Upstash: rate-limit counters (IP / uid), cached audio, sandbox containers for lab submissions (deleted after each run), mission grading queue (attempt ID only). Live Box progress for a mission (the learner's commands and short output) is kept up to 10 minutes, readable only by that learner.
+- Inception and xAI: only when Gemini is unavailable, the text of a mission and which checks passed. Never the learner's own answer.
 
 ## Other App Store Connect fields
 - **Privacy Policy URL:** `https://<your-domain>/privacy`

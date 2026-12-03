@@ -31,11 +31,14 @@
     "cards:test": "tsx scripts/custom-cards-test.ts",
     "test": "vitest run",
     "test:rules": "node scripts/test-rules.mjs",
+    "api:test": "newman run postman/cloudmaster-missions.postman_collection.json -e postman/local.postman_environment.json --folder Contract",
     "test:browser": "node tests/smoke/signout.mjs && node tests/smoke/systemStatus.mjs && node tests/smoke/studyDays.mjs && node tests/smoke/firstWin.mjs",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs",
-    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run test && npm run content:audit && npm run build"
+    "check": "npm run lint && npm run ai:guard-test && npm run boss:test && npm run daily:test && npm run cards:test && npm run test && npm run content:audit && npm run build",
+    "session:brief": "node scripts/session-brief.mjs",
+    "session:note": "node scripts/session-note.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",
@@ -83,6 +86,7 @@
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "eslint": "^10.16.0",
+    "newman": "6.2.3",
     "playwright": "^1.65.2",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",

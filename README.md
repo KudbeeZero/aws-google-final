@@ -6,7 +6,7 @@ Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents wo
 
 ## Project status (2026-12-02)
 
-Runs fully on a developer laptop; **not yet deployed and not yet submitted to the App Store**. Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
+Runs fully on a developer laptop; **not yet deployed and not yet submitted to the App Store**. Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Professor Cloud Missions with a Live Box view of the sandbox, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
 
 ## Documentation map
 
@@ -14,6 +14,10 @@ Runs fully on a developer laptop; **not yet deployed and not yet submitted to th
 | :--- | :--- |
 | [ROADMAP.md](ROADMAP.md) | Single source of truth for status, next steps and every phase (A to H) |
 | [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents |
+| [CLAUDE.md](CLAUDE.md) | Start-and-stop routine for agent sessions |
+| [vault/](vault/Home.md) | Obsidian vault: project memory, [NEXT](vault/NEXT.md) steps, owner decisions, the ten product ideas and one note per working session |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Open PR stack, merge order and the owner's waiting decisions |
+| [postman/](postman/) | API contract tests (Postman collection, run with Newman) |
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
 | [docs/content-review.md](docs/content-review.md) | Generated list of study items that need a human AWS fact-check |
 | [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md) | Runbook for deploying the backend to Cloud Run and Cloud SQL |
@@ -59,6 +63,8 @@ CloudMaster is aiming for a premium, game-quality feel (the "App of the Week" ba
 | `UPSTASH_BOX_API_KEY`, `BOX_LAB_SNAPSHOT_ID` | Upstash Box sandbox labs (S3 Lab, IAM Linter, Template Doctor); build the snapshot with `npm run box:snapshot` |
 | `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN` | Dense Upstash Vector index (built-in `text-embedding-3-small`): knowledge base that grounds the tutor; seed with `npm run kb:seed` |
 | `UPSTASH_BLOB_TOKEN` | Private Blob bucket `cloudmaster-assets`: shared TTS/podcast audio cache (`audio-cache/`), local disk is the first tier |
+| `MISSION_JOB_BASE_URL`, `QSTASH_TOKEN`, `QSTASH_*_SIGNING_KEY` | Optional. Queue mission grading through QStash; needs a public HTTPS backend. Without them, grading is inline |
+| `INCEPTION_API_KEY`, `XAI_API_KEY` | Optional backup explainers for mission results |
 | `AGENT_BOX_ID` | Optional. Professor Cloud's long-lived lab box (`npm run box:agent`); without it, Professor runs use throwaway boxes |
 | `QUOTA_LABS_USER_DAILY`, `BOX_LAB_MAX_CONCURRENT` | Optional lab quota per signed-in user (default 15/day) and concurrent sandboxes per server (default 3) |
 | `QUOTA_GEMINI_GUEST_DAILY`, `QUOTA_GEMINI_USER_DAILY`, `QUOTA_AUDIO_GUEST_DAILY`, `QUOTA_AUDIO_USER_DAILY` | Optional daily per-caller quotas for billable endpoints (defaults 40/300 and 20/100) |
@@ -89,6 +95,9 @@ Without a database the app falls back to `localStorage`; without Firebase it fal
 | `npm run firebase:login` | Log the Firebase CLI in (opens a browser; one time per machine) |
 | `npm run firebase:auth` | Deploy the `auth` block in `firebase.json` (turns on Email/Password and Anonymous sign-in) |
 | `npm run firebase:rules` | Deploy `firestore.rules` |
+| `npm run session:brief` | Prints `vault/NEXT.md`, the newest session note and git state (also run by the Claude Code SessionStart hook) |
+| `npm run session:note -- <slug>` | Creates today's session note in `vault/sessions/`, pre-filled from git |
+| `npm run api:test` | Postman collection (`postman/`) with newman, Contract folder only; needs the app on port 3011 with `npm run dev:emulator` |
 | `npm run box:agent` | Create Professor Cloud's long-lived lab box once and print `AGENT_BOX_ID` (`-- --status` lists boxes, `-- --delete --yes` removes it) |
 | `npm run box:snapshot` | Build the Upstash Box lab snapshot (cfn-lint, parliament, moto, AWS CLI) and print its id |
 | `npm run kb:seed` | Embed the app's verified study content into the Upstash Vector `kb` namespace (idempotent) |
