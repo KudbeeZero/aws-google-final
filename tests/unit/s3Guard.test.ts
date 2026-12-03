@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { FLAG_REFUSAL, PATH_REFUSAL, s3LineRefusal, splitCommand } from "../../src/lib/s3Guard";
-import { S3_LAB_RUNNER_PY } from "../../src/services/labScripts";
+import { FLAG_REFUSAL, NOT_S3_REFUSAL, PARSE_REFUSAL, PATH_REFUSAL, planS3Line, s3LineRefusal, splitCommand } from "../../src/lib/s3Guard";
+import { CFN_REHEARSAL_RUNNER_PY, CFN_REVIEW_RUNNER_PY, IAM_LINT_RUNNER_PY, S3_LAB_RUNNER_PY } from "../../src/services/labScripts";
 import { checkMissionInput } from "../../src/services/missions";
 import { MISSIONS } from "../../src/data/missions";
 import { toLabPlan } from "../../src/services/professorLab";
@@ -22,6 +22,19 @@ const OUTSIDE = [
   "aws s3 cp s3://b/k '..'/x",
   "aws s3 cp s3://b/k \\.\\./x",
   "aws s3 cp s3://b/k ~/x",
+  // The CLI expands variables in file arguments after any check; the lab's own empty variable made these absolute.
+  "aws s3api put-object --bucket b --key k --body '$AWS_PAGER/etc/hostname'",
+  "aws s3api put-object --bucket b --key k --body '${AWS_PAGER}/etc/hostname'",
+  "aws s3api put-object --bucket b --key k --body='$HOME/probe'",
+  "aws s3api put-object --bucket b --key k --body '.$AWS_PAGER./probe'",
+  "aws s3api upload-part --bucket b --key k --part-number 1 --upload-id i --body '$PWD/x'",
+  "aws s3 cp '$PWD/report.txt' s3://b/k",
+  "aws s3 cp s3://b/k \"$TMPDIR/x\"",
+  // Values the CLI would fetch from a web address.
+  "aws s3api put-object --bucket b --key k --body http://127.0.0.1:5000/",
+  "aws s3api put-bucket-policy --bucket b --policy=HTTPS://example.com/p.json",
+  "aws s3api put-bucket-tagging --bucket b --tagging 'TagSet=[{Key=a,Value@=http://example.com}]'",
+  "aws s3 ls 'a\u0000b'".replace("\u0000", "\u0001"),
 ];
 
 const FLAGS = [
@@ -31,6 +44,7 @@ const FLAGS = [
   "aws s3api list-buckets --prof other",
   "aws s3api put-object --cli-input-json file://report.txt",
   "aws s3api put-object --cli-input-j '{}'",
+  "aws s3 ls -- s3://b",
 ];
 
 const FINE = [
@@ -76,21 +90,34 @@ describe("sandbox path guard", () => {
   });
 });
 
-// The guard inside the box is Python. It runs here wherever Python exists, and must in CI.
+describe("what the box receives", () => {
+  it("is an argument list the server already checked", () => {
+    expect(planS3Line("aws s3 cp 'a b.txt' s3://b/k")).toEqual({ line: "aws s3 cp 'a b.txt' s3://b/k", argv: ["aws", "s3", "cp", "a b.txt", "s3://b/k"] });
+  });
+
+  it("carries no argument list for a line that must not run", () => {
+    expect(planS3Line(OUTSIDE[1])).toMatchObject({ argv: null, error: PATH_REFUSAL });
+    expect(planS3Line(FLAGS[0])).toMatchObject({ argv: null, error: FLAG_REFUSAL });
+    expect(planS3Line("rm everything now")).toMatchObject({ argv: null, error: NOT_S3_REFUSAL });
+    expect(planS3Line("aws s3 ls 'open")).toMatchObject({ argv: null, error: PARSE_REFUSAL });
+  });
+
+  it("is never split again inside the box, so there is no second copy of the rules", () => {
+    expect(S3_LAB_RUNNER_PY).not.toMatch(/shlex|BLOCKED_FLAGS/);
+  });
+});
+
+// The scripts that run inside the box are Python. They are compiled wherever Python exists, and must be in CI.
 const python = ["python3", "python"].find((cmd) => spawnSync(cmd, ["-c", "print(1)"], { encoding: "utf8" }).stdout?.trim() === "1");
 
-describe("the same guard inside the box", () => {
-  it("has a Python interpreter in CI", () => {
+describe("scripts that run inside the box", () => {
+  it("have a Python interpreter in CI", () => {
     if (process.env.CI) expect(python).toBeTruthy();
   });
 
-  it.skipIf(!python)("agrees with the server on every case", () => {
-    const guard = S3_LAB_RUNNER_PY.split("# --- path guard")[1].split("# --- end of path guard")[0].replace(/^[^\n]*\n/, "");
-    const program = `import json, re, shlex, sys\n${guard}\nout = []\nfor line in json.load(sys.stdin):\n    argv = shlex.split(line)\n    out.append("flag" if any(blocked_flag(a) for a in argv) else "path" if any(outside_lab_folder(a) for a in argv[2:]) else "ok")\nprint(json.dumps(out))`;
-    const lines = [...OUTSIDE, ...FLAGS, ...FINE, ...SUGGESTED];
-    const run = spawnSync(python!, ["-I", "-c", program], { input: JSON.stringify(lines), encoding: "utf8" });
+  it.skipIf(!python)("compile", () => {
+    const scripts = [S3_LAB_RUNNER_PY, CFN_REVIEW_RUNNER_PY, CFN_REHEARSAL_RUNNER_PY, IAM_LINT_RUNNER_PY];
+    const run = spawnSync(python!, ["-I", "-c", "import json, sys\nfor s in json.load(sys.stdin): compile(s, 'runner', 'exec')"], { input: JSON.stringify(scripts), encoding: "utf8" });
     expect(run.status, run.stderr).toBe(0);
-    const expected = lines.map((l) => ({ [PATH_REFUSAL]: "path", [FLAG_REFUSAL]: "flag" })[s3LineRefusal(l) ?? ""] ?? "ok");
-    expect(JSON.parse(run.stdout)).toEqual(expected);
   });
 });

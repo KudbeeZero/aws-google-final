@@ -1,14 +1,17 @@
-// What a learner's `aws s3` line may touch inside a sandbox: only files in its own run folder. The server refuses
-// a bad line here before anything reaches a box, and the runner inside the box (S3_LAB_RUNNER_PY in
-// services/labScripts.ts) applies the same rules again. Keep the two in step: tests/unit/s3Guard.test.ts runs the
-// same cases through both.
+// What a learner's `aws s3` line may ask for. This file is the only place those rules live: the server parses and
+// checks each line, and the runner inside the box receives argument lists and never splits a line itself.
+//
+// These rules are the first layer, not the boundary. The AWS CLI rewrites some values after any check (it expands
+// variables and ~ in file arguments), so the boundary is the restricted identity in services/boxIsolation.ts.
 
 // Flags the lab controls, or that load arguments from somewhere the path rules cannot see. The AWS CLI accepts
 // abbreviated flags, so any shortening of these is refused too.
 const BLOCKED_FLAGS = ["--endpoint-url", "--profile", "--debug", "--cli-input-json", "--cli-input-yaml"];
 
 export const FLAG_REFUSAL = "That flag is managed by the lab.";
-export const PATH_REFUSAL = "Use file names in the lab folder only (no absolute paths, ~, $ or ..).";
+export const PATH_REFUSAL = "Use file names in the lab folder only (no absolute paths, web addresses, ~, $ or ..).";
+export const PARSE_REFUSAL = "Could not parse this line: check for an open quote or a trailing backslash.";
+export const NOT_S3_REFUSAL = "Only 'aws s3 ...' and 'aws s3api ...' commands run in this lab.";
 
 /** Splits a line the way Python's shlex.split does. Null when a quote or escape is left open. */
 export function splitCommand(line: string): string[] | null {
@@ -44,6 +47,7 @@ export function splitCommand(line: string): string[] | null {
 }
 
 const blockedFlag = (arg: string): boolean => {
+  if (arg === "--") return true; // would turn the endpoint the lab appends into a plain argument
   if (!arg.startsWith("--")) return false;
   const name = arg.split("=")[0];
   return name.length > 2 && BLOCKED_FLAGS.some((f) => f.startsWith(name));
@@ -53,13 +57,17 @@ const escapes = (path: string): boolean => /^[/~\\]/.test(path) || path.split(/[
 
 const outsideLabFolder = (arg: string): boolean => {
   const value = arg.startsWith("--") && arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : arg;
+  // The CLI expands $VARIABLES in file arguments after this check, so no argument may carry one.
+  if (/[$\x00-\x1f]/.test(arg)) return true;
+  // The CLI can fetch a value from a web address.
+  if (/^https?:\/\//i.test(value) || /@=https?:\/\//i.test(value)) return true;
   // No prefix is exempt: "s3://.." is an ordinary relative path wherever the CLI expects a local file.
   if (escapes(value)) return true;
-  // file:// can sit inside shorthand syntax, and the CLI expands ~ and $VARIABLES in it.
+  // file:// can sit inside shorthand syntax, and the CLI expands ~ in it.
   return value
     .split(/fileb?:\/\//)
     .slice(1)
-    .some((rest) => rest.includes("$") || escapes(rest.split(/[,\]}\s]/)[0]));
+    .some((rest) => escapes(rest.split(/[,\]}\s]/)[0]));
 };
 
 /** Why this command line must not run, or null. Lines that are not aws s3 commands are left to the runner. */
@@ -69,4 +77,19 @@ export function s3LineRefusal(line: string): string | null {
   if (argv.some(blockedFlag)) return FLAG_REFUSAL;
   if (argv.slice(2).some(outsideLabFolder)) return PATH_REFUSAL;
   return null;
+}
+
+/** One line as the runner receives it: an argument list to execute, or the reason it will not run. */
+export interface S3Step {
+  line: string;
+  argv: string[] | null;
+  error?: string;
+}
+
+export function planS3Line(line: string): S3Step {
+  const argv = splitCommand(line);
+  if (!argv) return { line, argv: null, error: PARSE_REFUSAL };
+  if (argv.length < 3 || argv[0] !== "aws" || (argv[1] !== "s3" && argv[1] !== "s3api")) return { line, argv: null, error: NOT_S3_REFUSAL };
+  const refusal = s3LineRefusal(line);
+  return refusal ? { line, argv: null, error: refusal } : { line, argv };
 }
