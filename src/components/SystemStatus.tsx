@@ -17,6 +17,7 @@ const LABELS: Record<string, string> = {
   cloudSync: "Cloud sync",
   aiTutor: "AI tutor",
   voice: "Voice narration",
+  sandbox: "Lab sandbox",
   rateLimits: "Usage limits",
   analytics: "Analytics",
 };
