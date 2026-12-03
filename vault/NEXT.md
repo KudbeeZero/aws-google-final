@@ -4,7 +4,7 @@ Updated 2026-12-02 (after #16 and #18 merged). The newest session note in `sessi
 
 ## Waiting on the owner (do not start without a yes)
 
-1. **Review and merge** the `test/live-integrations` draft PR (see [[prs]]). Low risk.
+1. **Review and merge** draft PR #19 (`test/live-integrations`, see [[prs]]). Low risk.
 2. **Real Google sign-in** on localhost and **one real phone** check (checklist in `docs/live-tests.md`). The sign-in result unblocks enforcing the CSP.
 3. **Read the privacy text** for Missions and Live Box (`src/services/legalPages.ts`).
 4. **Rotate** the SSH key that was pasted in chat (dev box `aws_testing`), and the older exposed keys.

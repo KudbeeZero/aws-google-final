@@ -1,6 +1,6 @@
 # 2026-12-02: merge and live tests
 
-Branch `test/live-integrations`. See [[NEXT]], [[decisions]].
+Branch `test/live-integrations`, draft PR #19. See [[NEXT]], [[decisions]].
 
 ## Asked
 
@@ -45,7 +45,7 @@ Branch `test/live-integrations`. See [[NEXT]], [[decisions]].
 
 ## Open
 
-- See [[NEXT]]: merge the live-tests PR, Google sign-in and phone checks by the owner, then deploy.
+- See [[NEXT]]: merge the live-tests PR (#19), Google sign-in and phone checks by the owner, then deploy.
 
 ## Git at the time of writing
 

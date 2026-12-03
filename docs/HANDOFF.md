@@ -21,11 +21,11 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 
 | PR | Branch | What | Risk |
 | :--- | :--- | :--- | :--- |
-| (new) | `test/live-integrations` | Live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, the explainer prompt moved into `missions.ts` with a unit test | low (tests and docs; one small refactor) |
+| #19 | `test/live-integrations` | Live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, the explainer prompt moved into `missions.ts` with a unit test | low (tests and docs; one small refactor) |
 
 ## Owner decisions waiting
 
-1. Review and merge the live-tests PR.
+1. Review and merge the live-tests PR (#19).
 2. **Real Google sign-in** and **a real phone check**: the checklist is in [live-tests.md](live-tests.md). The Google sign-in result unblocks enforcing the CSP.
 3. Read the Missions and Live Box privacy text in `src/services/legalPages.ts`.
 4. Rotate the SSH key pasted in chat (dev box) and the older exposed keys.

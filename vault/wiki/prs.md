@@ -16,4 +16,4 @@ Live list: `docs/HANDOFF.md` in the repo, or `gh pr list`. See [[memory]] and [[
 
 ## Open drafts
 
-- `test/live-integrations` → main: the live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, `missionExplainPrompt` with a unit test. Low risk.
+- **#19** `test/live-integrations` → main: the live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, `missionExplainPrompt` with a unit test. Low risk.
