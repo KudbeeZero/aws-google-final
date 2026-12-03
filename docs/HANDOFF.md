@@ -1,17 +1,18 @@
-# Handoff (2026-12-02)
+# Handoff (2026-12-03)
 
 Where the work stands, for the owner and the next agent. [ROADMAP.md](../ROADMAP.md) is authoritative for item status; [AGENTS.md](../AGENTS.md) holds the rules; [vault/NEXT.md](../vault/NEXT.md) is the ordered to-do list and [vault/sessions/](../vault/sessions/) has one note per working session.
 
 ## On `main`
 
-PRs #1 to #16 and #18 are merged. That covers:
+PRs #1 to #16 and #18 to #23 are merged. That covers:
 
 - The product tranche, sign-out reset, the starting XP fix and the fact-check agent.
 - The tutor quota fix and the store research.
-- The fact-check report, security headers with a report-only CSP, and System Status.
+- The fact-check report, security headers and an enforced CSP (#20), and System Status.
 - Firestore rules tests, study days by local date, and the first question only for new learners.
 - **#16**: Professor Cloud runs labs in the kept agent box.
 - **#18**: Professor Cloud Missions, Live Box, the Redis box lock, the Postman tests, the Inception/xAI explainers, and the vault with its session routine.
+- **#19 to #23**: live tests, the Labs tab and break-and-fix incidents, Template Doctor Pro, and Template Doctor AI help (off unless `DOCTOR_AI=on`).
 
 PR #17 was closed (superseded by #18).
 
@@ -19,19 +20,11 @@ PR #17 was closed (superseded by #18).
 
 No production database or backend deploy exists yet. Firestore rules in the repo are **not deployed**. Migration `drizzle/0002_professor_missions.sql` must run at deploy (`node dist/migrate.cjs`).
 
-## Open draft PRs
-
-| PR | Branch | What | Risk |
-| :--- | :--- | :--- | :--- |
-| #19 | `test/live-integrations` | Live tests (Redis, QStash dev server, Inception/xAI, Postman Live), `docs/live-tests.md`, the explainer prompt moved into `missions.ts` with a unit test | low (tests and docs; one small refactor) |
-| #21 | `feat/incident-labs` (stacked on #20) | Labs tab, Today card, three break-and-fix incidents, `vault/wiki/master-feature.md` | medium (new sandbox setup commands, new navigation) |
-| #20 | `sec/csp-enforce` (stacked on #19) | Enforce the CSP, add `fonts.gstatic.com` to `connect-src`, `tests/smoke/csp.mjs` | **HIGH RISK**: can block sign-in or assets; merging publishes it to the public front end |
-
 ## Owner decisions waiting
 
-1. Review and merge the live-tests PR (#19).
-2. Done 2026-12-02: the owner reports mobile and Google sign-in work. Before merging #20: one Google sign-in with enforcement on ([live-tests.md](live-tests.md)).
-3. Read the Missions and Live Box privacy text in `src/services/legalPages.ts`.
+1. One Google sign-in with the enforced CSP ([live-tests.md](live-tests.md)); #20 merged without a recorded one.
+2. Template Doctor AI help: one more live fix to confirm the "no deletion rules" prompt, then decide whether to switch it on.
+3. Read the privacy text in `src/services/legalPages.ts`.
 4. Rotate the older exposed keys. The pasted dev-box SSH key is deferred to production (owner decision).
 5. Pick the next idea from [vault/wiki/ideas.md](../vault/wiki/ideas.md). Recommended: Break-and-Fix Incidents or Miss → Prove.
 6. Deploy (roadmap step 4):
