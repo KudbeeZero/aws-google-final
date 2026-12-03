@@ -1770,11 +1770,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               },
               {
                 id: "agents",
-                title: "AI Agent Swarm Hub",
-                desc: "Autonomous architect council (Archie, Guardian, PennyWise, Alex)",
+                title: "War Room",
+                desc: "Six pillar agents over your own answers and labs, with the next step",
                 icon: Cpu,
                 color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800",
-                badge: "Autonomous",
+                badge: "Your evidence",
               },
               {
                 id: "algorand",

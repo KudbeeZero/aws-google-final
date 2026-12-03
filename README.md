@@ -1,6 +1,6 @@
 # CloudMaster: AWS CLF-C02 Study Companion
 
-An interactive study app for the AWS Certified Cloud Practitioner (CLF-C02) exam, with an AI tutor (Professor Cloud), a swarm of specialist AI agents, spaced repetition, a pass-confidence forecast, audio lessons and gamified practice. It runs as a web app (React + Express) and has a Capacitor iOS shell for the App Store.
+An interactive study app for the AWS Certified Cloud Practitioner (CLF-C02) exam, with an AI tutor (Professor Cloud), a War Room of six pillar agents, spaced repetition, a pass-confidence forecast, audio lessons and gamified practice. It runs as a web app (React + Express) and has a Capacitor iOS shell for the App Store.
 
 Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents working in this repo live in [AGENTS.md](AGENTS.md).
 

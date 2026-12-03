@@ -10,6 +10,7 @@ import {
   AWS_SIX_PILLARS,
   WORKFORCE_AGENTS,
 } from "../types/workforce";
+import { SEEDED_HANDOFF_ID } from "../lib/warRoom";
 import {
   auth,
   getWorkforceMemoryFromFirestore,
@@ -40,19 +41,7 @@ const createDefaultMemory = (): SharedAgentMemoryState => ({
   pillarScores: createInitialPillarScores(),
   weakConcepts: [],
   recentEvents: [],
-  handoffs: [
-    {
-      id: "init-handoff-1",
-      fromAgent: "archie",
-      toAgent: "guardian",
-      pillar: "security",
-      certTrack: "CLF-C02",
-      summary: "All 7 specialist agents are synchronized across the 6 AWS Well-Architected Pillars. Answer a question or explore a card to trigger live coaching.",
-      recommendedTab: "question-bank",
-      resolved: false,
-      createdAt: new Date().toISOString(),
-    },
-  ],
+  handoffs: [],
   bubblePreferences: {
     muted: false,
     snoozeUntil: null,
@@ -149,6 +138,7 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
           ...createDefaultMemory(),
           ...parsed,
           pillarScores: { ...createInitialPillarScores(), ...(parsed.pillarScores || {}) },
+          handoffs: (Array.isArray(parsed.handoffs) ? parsed.handoffs : []).filter((h: AgentHandoff) => h?.id !== SEEDED_HANDOFF_ID),
           bubblePreferences: { ...createDefaultMemory().bubblePreferences, ...(parsed.bubblePreferences || {}) },
         };
       }
@@ -259,7 +249,8 @@ export const AgentWorkforceProvider: React.FC<{ children: React.ReactNode }> = (
           // Merge handoffs across local, SQL, and Firestore; resolution wins
           const handoffMap = new Map<string, AgentHandoff>();
           const insertHandoff = (h: AgentHandoff) => {
-            if (!h?.summary) return;
+            // Older versions stored a placeholder handoff for every new learner; it is dropped on merge.
+            if (!h?.summary || h.id === SEEDED_HANDOFF_ID) return;
             const key = h.summary.trim().toLowerCase();
             const existing = handoffMap.get(key);
             if (!existing) {

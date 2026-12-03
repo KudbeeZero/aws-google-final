@@ -69,6 +69,11 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 - **Screens, 32/32** (`npx tsx tests/smoke/labs.mjs`, simulated sandbox replies; desktop and dark phone profile). Postman Contract 29/29.
 - **Not tested:** the new runners inside an Upstash box.
 
+## Results, 2026-12-03 (War Room)
+
+- **Screens, 57/57** (`tests/smoke/warroom.mjs`, AI replies simulated; desktop, 768 px tablet and dark phone profile). Labs screens still 44/44.
+- **Not tested:** a real Gemini answer through "Ask the agent why"; a signed-in learner with cloud-synced memory; real phones.
+
 ## Owner results
 
 - 2026-12-02 (agent check): on `aws-google-final.pages.dev` the Google pop-up closes with `auth/unauthorized-domain`. Sign-in works only on domains listed in Firebase.

@@ -414,7 +414,9 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {AWS_SIX_PILLARS.map((pillar) => {
-                      const stat = memory.pillarScores[pillar.id as AwsPillarId] || { score: 55, attempts: 0, correct: 0 };
+                      // Real results only, as in the War Room: no answers means no percentage.
+                      const stat = memory.pillarScores[pillar.id as AwsPillarId];
+                      const share = stat?.attempts ? Math.round((Math.min(stat.correct, stat.attempts) / stat.attempts) * 100) : null;
                       const lead = WORKFORCE_AGENTS[pillar.leadAgent];
                       return (
                         <button
@@ -432,15 +434,15 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                               {pillar.name}
                             </span>
                             <span className="text-xs font-mono font-bold tabular-nums text-slate-700 dark:text-slate-200 shrink-0">
-                              {stat.score}%
+                              {share === null ? "No answers" : `${share}%`}
                             </span>
                           </div>
                           <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
-                                stat.score >= 80 ? "bg-emerald-500" : stat.score >= 65 ? "bg-[#FF9900]" : "bg-rose-500"
+                                share !== null && share >= 80 ? "bg-emerald-500" : share !== null && share >= 70 ? "bg-[#FF9900]" : "bg-rose-500"
                               }`}
-                              style={{ width: `${stat.score}%` }}
+                              style={{ width: `${share || 0}%` }}
                             />
                           </div>
                           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
@@ -465,6 +467,7 @@ export const MobileAgentBubbles: React.FC<MobileAgentBubblesProps> = ({
                     </span>
                   </div>
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    {memory.handoffs.length === 0 && <p className="p-3 text-xs text-slate-500 dark:text-slate-400">None yet. A missed question creates one.</p>}
                     {memory.handoffs.slice(0, 6).map((h) => {
                       const from = WORKFORCE_AGENTS[h.fromAgent] || WORKFORCE_AGENTS.archie;
                       const to = WORKFORCE_AGENTS[h.toAgent] || WORKFORCE_AGENTS.guardian;

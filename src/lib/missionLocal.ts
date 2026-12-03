@@ -1,6 +1,7 @@
 // Browser copy of what this learner has cleared in the labs, and which attempts already paid XP here (so a re-poll
 // never pays twice). The server is the source of truth; the key is in progressReset's list.
 import { useEffect, useState } from "react";
+import { auth } from "./firebase";
 
 export const MISSION_LOCAL_KEY = "cm_missions_v1";
 const CHANGED = "cm-missions-changed";
@@ -32,6 +33,18 @@ export const writeLocalMissions = (v: LocalMissions) => {
   } catch {
     /* storage unavailable */
   }
+};
+
+/** The server's record of cleared labs (it wins over this browser's copy); null for a guest or a failed request. */
+export const fetchServerCleared = async (): Promise<string[] | null> => {
+  const token = await auth.currentUser?.getIdToken().catch(() => null);
+  if (!token) return null;
+  const res = await fetch("/api/labs/missions/progress", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  const data = res && res.ok ? await res.json().catch(() => null) : null;
+  if (!Array.isArray(data?.progress)) return null;
+  const cleared: string[] = data.progress.filter((p: any) => p.cleared).map((p: any) => String(p.missionId));
+  writeLocalMissions({ ...readLocalMissions(), cleared });
+  return cleared;
 };
 
 /** Cleared lab ids, kept current while a run finishes elsewhere on the page. */

@@ -11,7 +11,7 @@ Updated 2026-12-03 (after #19 to #23 merged). The newest session note in `sessio
 3. **Template Doctor AI help** ([[cloud-labs]]): merged, off by default. One more live fix to confirm the "no deletion rules" prompt (needs a yes), then decide whether to switch it on (`DOCTOR_AI=on`).
 4. **Read the privacy text** for Missions, Live Box and Template Doctor AI (`src/services/legalPages.ts`).
 5. **Rotate** the older exposed keys. (The pasted dev-box SSH key is deferred to production by the owner's decision; it is in the deploy step.)
-6. **Approve the War Room phase** of [[master-feature]] (or change it).
+6. **Approve the next master-feature phase** (regression pages) in [[master-feature]], or change it.
 7. **Deploy** (roadmap step 4: Cloud Run + Cloud SQL).
    - Before going to production: rotate the pasted dev-box SSH key.
    - At deploy: set `QSTASH_TOKEN`, `MISSION_JOB_BASE_URL` and the signing keys, and run migration 0002.
@@ -19,7 +19,7 @@ Updated 2026-12-03 (after #19 to #23 merged). The newest session note in `sessio
 
 ## Asked for by the owner, not built yet (in this order)
 
-1. **Agent Workforce upgrade**, smarter and visual ("make it the best app feature"): phase 2 of [[master-feature]].
+1. **War Room** (the Agent Workforce upgrade): built, draft PR on `feat/war-room`, see [[prs]]. Waiting for the owner to try it and decide the merge. One live "Ask the agent why" call needs a yes.
 2. **Service Glossary upgrade** (see [[master-feature]], "Also queued").
 3. Master feature phases 3 to 5.
 

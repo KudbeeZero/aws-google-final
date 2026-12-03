@@ -38,4 +38,5 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 - **Obsidian** installed (1.15.1).
 - **2026-12-02, Template Doctor:** the owner reported phase 1 working and asked for the next build steps. Phase 2 was built with simulated model calls; live calls still need a yes.
 - **2026-12-02, Template Doctor:** the owner approved one live test (DeepSeek and xAI, AI spend capped at $0.25, throwaway boxes), then agreed that AI fixes should avoid deleting data and warn when they do.
+- **2026-12-03, War Room:** the owner chose to replace the old Swarm Council screen (deleting the panels with made-up results; keeping ask-an-agent notes and reward chests), and agents that decide with fixed code plus an optional AI explanation. Plan approved.
 - **2026-12-03, merge:** the owner said "yes merge" for #19 to #23, including both HIGH RISK ones, before a real-account sign-in under the enforced CSP was recorded.
