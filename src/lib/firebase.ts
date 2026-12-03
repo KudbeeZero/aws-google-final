@@ -1,6 +1,7 @@
 import type { Flashcard } from "../types";
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { track } from "./analytics";
+import { clearProgressDocs } from "./firestoreCleanup";
 import { 
   getAuth,
   connectAuthEmulator,
@@ -1586,25 +1587,7 @@ export const getConfidenceConfigFromFirestore = async (
  */
 export const clearUserFirestoreProgress = async (userId: string, opts: { everything?: boolean } = {}): Promise<void> => {
   if (!auth.currentUser || auth.currentUser.uid !== userId) return;
-  const safeUid = sanitizeSafeFirestoreId(userId);
-  // `everything` is used by account deletion: it also removes profile, sessions and podcast data.
-  const subcollections = [
-    "flashcards", "distractorProgress", "architectureProgress", "confidenceSnapshots", "agentHandoffs",
-    ...(opts.everything ? ["profile", "interviewSessions", "socraticSessions", "podcastEpisodes"] : []),
-  ];
-  for (const name of subcollections) {
-    const snap = await withTimeout(getDocs(query(collection(db, "users", safeUid, name), limit(500))), 4000, null as any);
-    if (!snap || !snap.docs) continue;
-    await Promise.all(snap.docs.map((d: any) => withTimeout(deleteDoc(d.ref), 3000, null as any)));
-  }
-  const singles: Array<[string, string]> = [
-    ["workforceMemory", "state"],
-    ["honePathway", "state"],
-    ["blueprintProgress", "state"],
-    ["learningPath", "state"],
-    ["confidenceConfig", "state"],
-  ];
-  await Promise.all(singles.map(([c, d]) => withTimeout(deleteDoc(doc(db, "users", safeUid, c, d)), 3000, null as any)));
+  await clearProgressDocs(db, sanitizeSafeFirestoreId(userId), withTimeout, opts);
 };
 
 /**
