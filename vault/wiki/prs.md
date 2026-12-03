@@ -33,11 +33,18 @@ Owner's yes: "you can merge what is needed", after live proof (three throwaway b
 - #26: Command Coach, tap-to-build, check lessons.
 - #27: run replay and guest tour.
 
+## Merged into main (2026-12-03, third batch)
+
+Owner's yes: "I want you to merge and get the main current". Bottom-up with retarget; `main` matched each merged head. Before merging, the top of the stack passed `npm run check` (195 tests) and the rules tests (68).
+
+- #28: Blueprint page on phones.
+- #29: miss to proof.
+- #30: menus on phones.
+- #31: Professor Cloud layout and menus; exam simulator panel follows the theme.
+- #32: Service Glossary.
+
 ## Open drafts
 
-- #28 `fix/blueprint-phone-header` → main: Blueprint page header and menus on phones. Front end only.
-- `feat/miss-to-proof` → #28 (stacked): a wrong answer opens the lab that proves it; Daily Run double-tap fix. Front end only.
-- `fix/practice-phone-menu` → `feat/miss-to-proof` (stacked): section menus and filter rows show every choice on phones. Front end only.
-- `feat/professor-layout` → #30 (stacked): Professor Cloud reply layout and phone menus; exam simulator analysis panel follows the theme. Front end only.
-- `feat/service-glossary` → #31 (stacked): Service Glossary upgrade. Front end only. The stack #28, #29, #30, #31, this one is now at the 5-deep limit: merge before stacking more.
-
+- #33 `docs/merge-record-28-32` → main: records of #28 to #32, `docs/ARCHITECTURE.md`, `docs/BOX_PLATFORM.md` and stale-document fixes. Documentation only. Merging republishes the front end.
+- #34 `sec/sandbox-hardening` → main: restricted run identity, one command validator, verified kept-box cleanup. **HIGH RISK. Merged 2026-12-03** with the owner's yes, after 24/24 checks in disposable boxes and real Redis.
+- #35 `fix/privacy-sandbox-wording` → main: privacy page says which sandbox is deleted. Draft, waiting for the owner's read.

@@ -6,7 +6,7 @@ Written 2026-12-02 at the owner's request ("we build and ship things that no one
 | :-- | :-- | :-- | :-- |
 | 1 | **Live Box** | Watch your own commands run in a real sandbox; each check lights up as it is decided | **Built** (A57) |
 | 2 | **Break-and-Fix Incidents** | The box starts broken; fix it in the fewest steps | **Built** (A61): 3 S3 incidents |
-| 3 | **Miss → Prove** | A wrong exam answer unlocks a 60-second mission that proves the concept by hand | Idea |
+| 3 | **Miss → Prove** | A wrong exam answer offers the lab that proves the concept | **Built** (#29): 7 questions, 5 labs |
 | 4 | **Blast Radius Replay** | Run your IAM policy against a fixed set of attacker actions and see what would have gotten through | Idea |
 | 5 | **Bill Shock Simulator** | Your CloudFormation template is priced against a fixed, dated price table (cost pillar) | Idea |
 | 6 | **Architecture Builder that deploys** (G4) | A drag-and-drop diagram becomes a template that runs in moto and is graded | Idea |

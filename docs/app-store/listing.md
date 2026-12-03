@@ -88,7 +88,8 @@ The AI tutor uses Google's Gemini API; text typed to the tutor is sent to Google
 text-to-speech. Neither is shown to other users.
 
 There are no in-app purchases in this version and the app contains no gambling mechanics. Sandbox Labs run user-supplied text in a
-temporary isolated server-side container that is deleted after each run.
+isolated server-side container. Lab containers are deleted after each run; missions and Professor Cloud's lab runs use one
+kept container, where each run's folder is removed afterwards.
 ```
 
 ## Screenshots

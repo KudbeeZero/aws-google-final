@@ -81,7 +81,9 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 - 2026-12-02 (agent check): on `aws-google-final.pages.dev` the Google pop-up closes with `auth/unauthorized-domain`. Sign-in works only on domains listed in Firebase.
 - 2026-12-02: the owner reports the app was tested on mobile and Google sign-in works. Device, browser, address used and CSP console output were not recorded.
 
-## Before merging the CSP enforcement PR (owner, about 2 minutes)
+## CSP sign-in check (written before #20 merged; the real sign-in is still unrecorded)
+
+`main` already enforces the policy, so the branch step below is no longer needed: run a server from `main` and start at step 2.
 
 1. On branch `sec/csp-enforce`, stop any running dev server, then in PowerShell: `$env:CSP_MODE='enforce'; npm run dev`.
 2. Open `http://localhost:3000`, sign in with Google, change something, reload, sign out.
@@ -146,3 +148,24 @@ Worst case reserved per fix call is about 1 cent on `deepseek-flash` and 2 to 3 
 | Boxes afterwards | Only the two kept boxes |
 
 Both providers added a lifecycle rule that **deletes objects** (365 and 90 days). After the run the prompt was changed to ask for storage-class transitions, and the screen now warns about any added deletion. **That change has not been run against a model.** Provider cost was not read from their dashboards. Upstash compute for the whole month so far: about $0.01.
+
+## Results, 2026-12-03 (sandbox boundary, PR #34)
+
+Run with the owner's request, against new disposable boxes restored from the lab snapshot and the real Upstash Redis. The kept agent box was never addressed: its id was overridden with a disposable box's id. All boxes created were deleted afterwards.
+
+| Check | Result |
+| :--- | :--- |
+| S3, incident, IAM, template checkup and practice deploy labs as the restricted identity | passed |
+| Old identity with a variable in a file argument | read a synthetic private canary file (the reported escape) |
+| Same with the new server rules | refused |
+| Same under the restricted identity with the rules bypassed | permission denied; public system files stay readable |
+| Restricted identity | no `sudo`, no inherited environment, cannot read another run's folder |
+| Leftovers of a simulated crash; a still-running runner | swept before the next run; ended |
+| Lab port taken by an unknown server | no grade; box kept out of use, run moved to a throwaway box; recovered after |
+| Redis lock | second holder refused, owner-only release, expiry takeover, throwaway box while held |
+
+24 of 24 passed. Not covered: the kept agent box, a box that arrives after a timeout, the reaper, QStash delivery. Cost was not read from the provider dashboard.
+
+### Box secrets (same day)
+
+A separate short-lived box with outbound access to one host: `mercury-3` answered a request that carried no key in the box; the attached header was not found inside the box by a root search of processes, environments and files; another host was blocked; an unprivileged process could still use the attached header. See [BOX_PLATFORM.md](BOX_PLATFORM.md), Secrets. One earlier reply had no text with a 200-token cap; a 600-token cap answered.

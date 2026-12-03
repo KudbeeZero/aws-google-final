@@ -4,19 +4,21 @@ An interactive study app for the AWS Certified Cloud Practitioner (CLF-C02) exam
 
 Status and plans live in [ROADMAP.md](ROADMAP.md). Rules for AI coding agents working in this repo live in [AGENTS.md](AGENTS.md).
 
-## Project status (2026-12-02)
+## Project status (2026-12-03)
 
-Runs fully on a developer laptop; **not yet deployed and not yet submitted to the App Store**. Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Professor Cloud Missions with a Live Box view of the sandbox, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
+Runs fully on a developer laptop; **the backend is not deployed and nothing is submitted to the App Store** (Cloudflare Pages publishes the front end only, so AI and labs do not work there). Built and verified locally: the study app, AI tutor with grounded answers, sandbox labs, Professor Cloud Missions with a Live Box view of the sandbox, Daily Run and sound/haptics, honest readiness forecast, in-app account deletion, legal pages, anonymous analytics, a Pro subscription scaffold (off by default) and a content quality gate. Blocked on owner actions (Apple Developer enrolment, a GCP project, legal and content review, key rotation); see "Owner actions" at the end of [ROADMAP.md](ROADMAP.md).
 
 ## Documentation map
 
 | File | What it is |
 | :--- | :--- |
 | [ROADMAP.md](ROADMAP.md) | Single source of truth for status, next steps and every phase (A to H) |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the app is built today (the one authority) |
+| [docs/BOX_PLATFORM.md](docs/BOX_PLATFORM.md) | The sandbox platform plan, simulator limits, provider facts and cost rules |
 | [AGENTS.md](AGENTS.md) | Welcome, standing rules and operating notes for AI coding agents |
 | [CLAUDE.md](CLAUDE.md) | Start-and-stop routine for agent sessions |
 | [vault/](vault/Home.md) | Obsidian vault: project memory, [NEXT](vault/NEXT.md) steps, owner decisions, the ten product ideas and one note per working session |
-| [docs/HANDOFF.md](docs/HANDOFF.md) | Open PR stack, merge order and the owner's waiting decisions |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | What is on `main`, open work and the owner's waiting decisions |
 | [docs/live-tests.md](docs/live-tests.md) | Tests against real Redis, QStash, the agent box and the explainer models; results; the owner's phone and Google sign-in checklist |
 | [postman/](postman/) | API contract tests (Postman collection, run with Newman) |
 | [docs/app-store/privacy-labels.md](docs/app-store/privacy-labels.md) | App Store privacy answers and manifest notes |
@@ -61,6 +63,7 @@ CloudMaster is aiming for a premium, game-quality feel (the "App of the Week" ba
 | `ELEVENLABS_API_KEY` (or `ELEVEN_LABS_API_KEY`) | ElevenLabs narration |
 | `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` | PostgreSQL connection used by the app |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Used only by drizzle-kit (`npm run db:push`) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Shared rate limits and quotas, the agent box lock and Live Box events. Needed to run more than one server |
 | `UPSTASH_BOX_API_KEY`, `BOX_LAB_SNAPSHOT_ID` | Upstash Box sandbox labs (S3 Lab, IAM Linter, Template Doctor); build the snapshot with `npm run box:snapshot` |
 | `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN` | Dense Upstash Vector index (built-in `text-embedding-3-small`): knowledge base that grounds the tutor; seed with `npm run kb:seed` |
 | `UPSTASH_BLOB_TOKEN` | Private Blob bucket `cloudmaster-assets`: shared TTS/podcast audio cache (`audio-cache/`), local disk is the first tier |

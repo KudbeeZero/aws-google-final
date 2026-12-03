@@ -4,7 +4,7 @@ Where the work stands, for the owner and the next agent. [ROADMAP.md](../ROADMAP
 
 ## On `main`
 
-PRs #1 to #16 and #18 to #23 are merged. That covers:
+PRs #1 to #16 and #18 to #32 are merged. That covers:
 
 - The product tranche, sign-out reset, the starting XP fix and the fact-check agent.
 - The tutor quota fix and the store research.
@@ -13,8 +13,15 @@ PRs #1 to #16 and #18 to #23 are merged. That covers:
 - **#16**: Professor Cloud runs labs in the kept agent box.
 - **#18**: Professor Cloud Missions, Live Box, the Redis box lock, the Postman tests, the Inception/xAI explainers, and the vault with its session routine.
 - **#19 to #23**: live tests, the Labs tab and break-and-fix incidents, Template Doctor Pro, and Template Doctor AI help (off unless `DOCTOR_AI=on`).
+- **#24 to #27**: War Room and the lab teaching layer (command help, run replay, guest tour).
+- **#28 to #32**: phone layout across the app, miss to proof, Professor Cloud replies and menus, the 38-entry Service Glossary.
 
 PR #17 was closed (superseded by #18).
+
+## Open drafts
+
+- **#33**: documentation, including [ARCHITECTURE.md](ARCHITECTURE.md) and [BOX_PLATFORM.md](BOX_PLATFORM.md).
+- **#34 merged** (sandbox boundary), verified in disposable boxes and real Redis. **#35** (draft): privacy wording, waiting for the owner's read. Next: queue and grading reliability.
 
 **Every merge to `main` publishes the web front end** to Cloudflare Pages (`aws-google-final.pages.dev`). There is no backend behind it, so `/api` features do not work there.
 
@@ -26,7 +33,7 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 2. Template Doctor AI help: one more live fix to confirm the "no deletion rules" prompt, then decide whether to switch it on.
 3. Read the privacy text in `src/services/legalPages.ts`.
 4. Rotate the older exposed keys. The pasted dev-box SSH key is deferred to production (owner decision).
-5. Pick the next idea from [vault/wiki/ideas.md](../vault/wiki/ideas.md). Recommended: Break-and-Fix Incidents or Miss → Prove.
+5. Pick the next idea from [vault/wiki/ideas.md](../vault/wiki/ideas.md). Break-and-fix incidents and miss to proof are built.
 6. Deploy (roadmap step 4):
    - Cloud Run and Cloud SQL, migration 0002, the QStash variables (`MISSION_JOB_BASE_URL` = the Cloud Run URL), and the box-hygiene schedule.
    - Each of these is a cloud action and needs a yes.
