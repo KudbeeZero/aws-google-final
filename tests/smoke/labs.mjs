@@ -56,7 +56,8 @@ for (const [label, options, navLabel] of [
       return json(route, { status: "final", events: [{ seq: 0, type: "step", text: "$ aws s3api delete-bucket-policy", ok: true }, { seq: 1, type: "done", ok: true, text: "Mission cleared" }] });
     }
     if (/attempts\/[0-9a-f-]+$/.test(url.pathname)) {
-      return json(route, { attemptId: "00000000-0000-4000-8000-000000000001", missionId: "i-open-bucket", status: "done", passed: true, checks, xpAwarded: 140, explanation: "Mission complete.", error: null });
+      const fixed = submitted.includes("delete-bucket-policy --bucket");
+      return json(route, { attemptId: "00000000-0000-4000-8000-000000000001", missionId: "i-open-bucket", status: "done", passed: fixed, checks: checks.map((c) => ({ ...c, passed: fixed || c.id === "data" })), xpAwarded: fixed ? 140 : 0, explanation: fixed ? "Mission complete." : "Two checks failed.", error: null });
     }
     realCalls++;
     return route.abort();
@@ -84,6 +85,12 @@ for (const [label, options, navLabel] of [
   t(`${label}: progress starts at zero`, (await page.getByText("0 of 3").count()) === 2);
   await page.getByRole("radio", { name: /Customer files are public/ }).click();
   const box = page.getByRole("textbox", { name: /AWS CLI commands/ });
+  await page.getByRole("button", { name: "Run my fix" }).click();
+  const only = page.getByText("Your commands only looked around");
+  await only.waitFor({ timeout: 30000 });
+  await page.waitForTimeout(600);
+  t(`${label}: a look-only run says nothing changed, in view`, await only.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }));
+  await page.screenshot({ path: `${SHOTS}/labs-lookonly-${label}.png` });
   await box.fill("aws s3api get-bucket-policy --bucket cm-incident-files\naws s3api delete-bucket-policy --bucket cm-incident-files\naws s3api put-public-access-block --bucket cm-incident-files");
   t(`${label}: look-around commands are not counted`, await page.getByText("changes: 2 of 2").isVisible());
   const noSideways = () => page.evaluate(() => { const m = document.querySelector("main") || document.documentElement; return m.scrollWidth <= m.clientWidth + 1; });

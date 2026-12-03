@@ -143,7 +143,7 @@ Resources:
       "Two things are wrong: the policy itself, and the setting that should have blocked it.",
       "Look at delete-bucket-policy and put-public-access-block.",
     ],
-    starter: "aws s3api get-bucket-policy --bucket cm-incident-files\naws s3api get-public-access-block --bucket cm-incident-files\n",
+    starter: "aws s3api get-bucket-policy --bucket cm-incident-files\naws s3api get-public-access-block --bucket cm-incident-files\n# These only look around. Add your fix below, then press Run my fix.\n",
     s3ChallengeId: "incident-open-bucket",
     checks: [
       { id: "bpa", label: "All four Block Public Access settings are on" },
@@ -169,7 +169,7 @@ Resources:
       "Turn protection on before you upload.",
       "put-bucket-versioning takes --versioning-configuration Status=Enabled; aws s3 cp uploads a file.",
     ],
-    starter: "aws s3 ls s3://cm-incident-orders --recursive\naws s3api get-bucket-versioning --bucket cm-incident-orders\n",
+    starter: "aws s3 ls s3://cm-incident-orders --recursive\naws s3api get-bucket-versioning --bucket cm-incident-orders\n# These only look around. Add your fix below, then press Run my fix.\n",
     s3ChallengeId: "incident-no-undo",
     checks: [
       { id: "versioning", label: "Versioning is enabled" },
@@ -195,7 +195,7 @@ Resources:
       "One command sets the lifecycle rule, another sets the tags.",
       "A rule needs ID, Status Enabled, an empty Filter and Expiration Days 30.",
     ],
-    starter: "aws s3 ls s3://cm-incident-logs --recursive\naws s3api get-bucket-lifecycle-configuration --bucket cm-incident-logs\n",
+    starter: "aws s3 ls s3://cm-incident-logs --recursive\naws s3api get-bucket-lifecycle-configuration --bucket cm-incident-logs\n# These only look around. Add your fix below, then press Run my fix.\n",
     s3ChallengeId: "incident-storage-bill",
     checks: [
       { id: "lifecycle", label: "Objects expire after 30 days" },

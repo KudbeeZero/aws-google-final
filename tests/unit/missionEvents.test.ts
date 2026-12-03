@@ -97,6 +97,10 @@ describe("event list", () => {
 });
 
 describe("stepEventsFor", () => {
+  it("says a silent command produced no output, so a finished command never looks stalled", () => {
+    const events = stepEventsFor("s3", { steps: [{ command: "aws s3api get-bucket-versioning --bucket b", ok: true, output: "" }] });
+    expect(events.map((e) => e.text)).toEqual(["$ aws s3api get-bucket-versioning --bucket b", "(no output)"]);
+  });
   it("shows S3 commands with capped output", () => {
     const events = stepEventsFor("s3", { steps: [{ command: "aws s3api create-bucket --bucket b", ok: true, output: "a\nb" }] });
     expect(events[0]).toEqual({ type: "step", text: "$ aws s3api create-bucket --bucket b", ok: true });

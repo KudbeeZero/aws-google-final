@@ -58,6 +58,13 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
   const [liveEvents, setLiveEvents] = useState<LiveBoxEvent[]>([]);
   const [watching, setWatching] = useState(false);
   const cancelled = useRef(false);
+  // True when the graded run changed nothing (only look-around commands), so the result can say so.
+  const [lookedOnly, setLookedOnly] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  // The result sits below the terminal: bring it into view so a finished run never looks like it just stopped.
+  useEffect(() => {
+    if (attempt?.status === "done") resultRef.current?.scrollIntoView({ block: "nearest" });
+  }, [attempt]);
   // A run is a full-attention moment: keep ambient pop-ups quiet while the sandbox works.
   useEffect(() => (busy ? enterFocusMode() : undefined), [busy]);
 
@@ -202,6 +209,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
     setError("");
     setAttempt(null);
     setLiveEvents([]);
+    setLookedOnly(mission.lab === "s3" && countFixSteps(input) === 0);
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
       if (!token) throw new Error("Sign in to play missions.");
@@ -378,6 +386,7 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
 
       {attempt?.status === "done" && (
         <div
+          ref={resultRef}
           role="status"
           className={`rounded-2xl border p-4 space-y-2 ${
             attempt.passed ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-500/10" : "border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10"
@@ -385,8 +394,11 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
         >
           <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             {attempt.passed ? <Trophy className="w-4 h-4 text-emerald-600" /> : <XCircle className="w-4 h-4 text-amber-600" />}
-            {attempt.passed ? (attempt.xpAwarded > 0 ? `Mission cleared: +${attempt.xpAwarded} XP` : "Mission cleared again (XP is paid on the first clear only)") : "Not yet: see the checks above"}
+            {attempt.passed ? (attempt.xpAwarded > 0 ? `Mission cleared: +${attempt.xpAwarded} XP` : "Mission cleared again (XP is paid on the first clear only)") : "Not yet: the run finished, some checks did not pass"}
           </p>
+          {!attempt.passed && lookedOnly && (
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">Your commands only looked around, so nothing changed. Add the commands that fix it and run again.</p>
+          )}
           {attempt.explanation && <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{attempt.explanation}</p>}
           {onAskTutor && (
             <button type="button" onClick={askTutor} className="min-h-[40px] px-3 rounded-full bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">

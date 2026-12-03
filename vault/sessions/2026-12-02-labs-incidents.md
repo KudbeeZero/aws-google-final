@@ -61,3 +61,9 @@ Uncommitted:
 ```
 (clean)
 ```
+
+## Follow-up: "the sandbox stops"
+
+- The owner signed in with Google and ran only the starter look-around commands. Re-ran that input and input plus fix in the agent box (2 runs): look-only fails 2 of 3 checks, with the fix all 3 pass. The sandbox works; the screen was unclear.
+- Fixed on #21: silent commands print `(no output)`, checks say PASS or FAIL in words, the result scrolls into view, a look-only run says nothing changed, and incident starters say to add the fix.
+- Verified: `npm run check` (113 tests), `tests/smoke/labs.mjs` 24/24.
