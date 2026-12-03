@@ -62,6 +62,7 @@ import {
   saveLearningPathProfile,
 } from "./services/learningPathService";
 import { addXP } from "./services/gamificationService";
+import { currentStreak, minutesOn, withMinutes } from "./lib/studyDays";
 import { FsrsRating, ProfessorDrillIntent } from "./types/studyLoop";
 import { GlobalAudioPlayer } from "./components/GlobalAudioPlayer";
 import { useAudioLesson } from "./contexts/AudioLessonContext";
@@ -386,7 +387,6 @@ export default function App() {
           const localHistory = getLocalState("studyHistory", {} as { [key: string]: "known" | "review" | null });
           const localQuiz = getLocalState("quizHistory", {} as { [key: string]: boolean });
           const localGoal = getLocalState("dailyStudyGoal", 30);
-          const localToday = getLocalState("todayStudyMinutes", 0);
           const localTotal = getLocalState("totalStudyMinutes", 0);
           const localMinutesLog = getLocalState("dailyMinutesLog", {} as { [dateKey: string]: number });
           const localHoneState = getLocalState("honePathwayState", {} as any);
@@ -409,13 +409,14 @@ export default function App() {
           });
 
           const mergedGoal = data?.dailyStudyGoal !== undefined ? data.dailyStudyGoal : localGoal;
-          const mergedToday = data?.todayStudyMinutes !== undefined ? Math.max(data.todayStudyMinutes, localToday) : localToday;
           const mergedTotal = data?.totalStudyMinutes !== undefined ? Math.max(data.totalStudyMinutes, localTotal) : localTotal;
 
           const mergedMinutesLog = { ...(data?.dailyMinutesLog || {}) } as { [dateKey: string]: number };
           Object.keys(localMinutesLog).forEach((key) => {
             mergedMinutesLog[key] = Math.max(mergedMinutesLog[key] || 0, localMinutesLog[key] || 0);
           });
+
+          const mergedToday = minutesOn(mergedMinutesLog);
 
           const mergedHoneState = { ...(data?.honePathwayState || {}), ...localHoneState };
           const mergedTrickState = { ...(data?.trickSimulatorState || {}), ...localTrickState };
@@ -425,7 +426,6 @@ export default function App() {
           setStudyHistory(mergedHistory);
           setQuizHistory(mergedQuiz);
           setDailyStudyGoal(mergedGoal);
-          setTodayStudyMinutes(mergedToday);
           setTotalStudyMinutes(mergedTotal);
           setDailyMinutesLog(mergedMinutesLog);
           setHoneState(mergedHoneState);
@@ -635,9 +635,10 @@ export default function App() {
   const [studyHistory, setStudyHistory] = useState<{ [key: string]: "known" | "review" | null }>(() => getLocalState("studyHistory", {}));
   const [quizHistory, setQuizHistory] = useState<{ [key: string]: boolean }>(() => getLocalState("quizHistory", {}));
   const [dailyStudyGoal, setDailyStudyGoal] = useState<number>(() => getLocalState("dailyStudyGoal", 30));
-  const [todayStudyMinutes, setTodayStudyMinutes] = useState<number>(() => getLocalState("todayStudyMinutes", 0));
   const [totalStudyMinutes, setTotalStudyMinutes] = useState<number>(() => getLocalState("totalStudyMinutes", 0));
   const [dailyMinutesLog, setDailyMinutesLog] = useState<{ [dateKey: string]: number }>(() => getLocalState("dailyMinutesLog", {}));
+  // Derived, so a new day starts at zero. It must never be stored on its own and copied into a later day.
+  const todayStudyMinutes = minutesOn(dailyMinutesLog);
   const [honeState, setHoneState] = useState<any>(() => getLocalState("honePathwayState", {}));
   const [trickSimulatorState, setTrickSimulatorState] = useState<any>(() => getLocalState("trickSimulatorState", {}));
   const [vaultState, setVaultState] = useState<any>(() => getLocalState("vaultState", {}));
@@ -683,63 +684,8 @@ export default function App() {
   useEffect(() => {
     if (!dailyMinutesLog) return;
     
-    const calculateStreak = (log: { [dateKey: string]: number }): number => {
-      if (!log || Object.keys(log).length === 0) return 0;
-
-      let currentStreak = 0;
-      const today = new Date();
-      
-      const formatDateString = (d: Date) => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const r = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${r}`;
-      };
-
-      const todayStr = formatDateString(today);
-      const yesterday = new Date(today);
-      yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = formatDateString(yesterday);
-
-      const hasActivityToday = (log[todayStr] || 0) > 0;
-      const hasActivityYesterday = (log[yesterdayStr] || 0) > 0;
-
-      if (!hasActivityToday && !hasActivityYesterday) {
-        return 0;
-      }
-
-      let currentCheckDate = new Date(today);
-      if (!hasActivityToday && hasActivityYesterday) {
-        currentCheckDate = yesterday;
-      }
-
-      while (true) {
-        const dateStr = formatDateString(currentCheckDate);
-        if ((log[dateStr] || 0) > 0) {
-          currentStreak++;
-          currentCheckDate.setDate(currentCheckDate.getDate() - 1);
-        } else {
-          break;
-        }
-      }
-
-      return currentStreak;
-    };
-
-    setStreak(calculateStreak(dailyMinutesLog));
+    setStreak(currentStreak(dailyMinutesLog));
   }, [dailyMinutesLog]);
-
-  // Sync today's study minutes with the daily log
-  useEffect(() => {
-    if (!hasLoadedCloudData) return;
-    const todayKey = new Date().toISOString().split('T')[0];
-    if (dailyMinutesLog[todayKey] !== todayStudyMinutes) {
-      setDailyMinutesLog((prev) => ({
-        ...prev,
-        [todayKey]: todayStudyMinutes,
-      }));
-    }
-  }, [todayStudyMinutes, hasLoadedCloudData]);
 
   // Action to download standalone offline companion
   const handleDownloadOfflineCompanion = () => {
@@ -943,12 +889,12 @@ export default function App() {
   };
 
   const handleAddStudyMinutes = (mins: number) => {
-    setTodayStudyMinutes((prev) => prev + mins);
+    setDailyMinutesLog((prev) => withMinutes(prev, mins));
     setTotalStudyMinutes((prev) => prev + mins);
   };
 
   const handleResetStudyMinutes = () => {
-    setTodayStudyMinutes(0);
+    setDailyMinutesLog((prev) => withMinutes(prev, 0, { set: true }));
   };
 
   const handleMarkDailyStepComplete = (stepId: string) => {
