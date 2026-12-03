@@ -56,6 +56,7 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 
 ## Owner results
 
+- 2026-12-02 (agent check): on `aws-google-final.pages.dev` the Google pop-up closes with `auth/unauthorized-domain`. Sign-in works only on domains listed in Firebase.
 - 2026-12-02: the owner reports the app was tested on mobile and Google sign-in works. Device, browser, address used and CSP console output were not recorded.
 
 ## Before merging the CSP enforcement PR (owner, about 2 minutes)

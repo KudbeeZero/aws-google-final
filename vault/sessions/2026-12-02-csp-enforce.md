@@ -18,6 +18,9 @@ Branch `sec/csp-enforce`. See [[NEXT]], [[decisions]].
 - After: `npm run check` exit 0; `tests/smoke/csp.mjs` 12/12 with `CSP_MODE` unset in production; no `[csp]` lines in the server log; phone screenshot read.
 - Dev server with `CSP_MODE=enforce`: app loads, Google pop-up reaches the account chooser, 0 violations.
 
+- PR #20 checks (checks, image, Cloudflare Pages) passed. `tests/smoke/csp.mjs` against the #20 Pages preview: 11/12; the one failure is the Google pop-up, which closes with `auth/unauthorized-domain`.
+- The public site `aws-google-final.pages.dev` (current `main`) fails Google sign-in the same way, so it is not caused by the policy.
+
 ## Not tested
 
 - Completing a real Google sign-in with enforcement on, signed-in screens, audio and wallet flows under the policy.

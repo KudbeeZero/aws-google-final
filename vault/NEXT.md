@@ -8,10 +8,11 @@ Updated 2026-12-02 (after #16 and #18 merged). The newest session note in `sessi
 
 1. **Review and merge** draft PR #19 (`test/live-integrations`, see [[prs]]). Low risk.
 2. **CSP enforcement, draft PR #20** (HIGH RISK, stacked on #19): do the 2-minute sign-in check in `docs/live-tests.md`, then say whether to merge. Merging publishes it to the public front end.
-3. **Read the privacy text** for Missions and Live Box (`src/services/legalPages.ts`).
-4. **Rotate** the older exposed keys. (The pasted dev-box SSH key is deferred to production by the owner's decision; it is in the deploy step.)
-5. **Pick the next idea** from [[ideas]]. Recommended: #2 Break-and-Fix Incidents or #3 Miss → Prove (they reuse missions and Live Box).
-6. **Deploy** (roadmap step 4: Cloud Run + Cloud SQL).
+3. **Google sign-in fails on the public site** (`aws-google-final.pages.dev`: `auth/unauthorized-domain`, checked 2026-12-02). If it should work there, add that domain in Firebase Console, Authentication, Settings, Authorized domains.
+4. **Read the privacy text** for Missions and Live Box (`src/services/legalPages.ts`).
+5. **Rotate** the older exposed keys. (The pasted dev-box SSH key is deferred to production by the owner's decision; it is in the deploy step.)
+6. **Pick the next idea** from [[ideas]]. Recommended: #2 Break-and-Fix Incidents or #3 Miss → Prove (they reuse missions and Live Box).
+7. **Deploy** (roadmap step 4: Cloud Run + Cloud SQL).
    - Before going to production: rotate the pasted dev-box SSH key.
    - At deploy: set `QSTASH_TOKEN`, `MISSION_JOB_BASE_URL` and the signing keys, and run migration 0002.
    - Then create the box-hygiene schedule (a cloud action; needs a yes) and rerun `tests/smoke/queue-live.mjs` against real QStash.
