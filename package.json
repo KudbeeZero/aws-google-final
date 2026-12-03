@@ -30,7 +30,7 @@
     "cards:test": "tsx scripts/custom-cards-test.ts",
     "test": "vitest run",
     "test:rules": "node scripts/test-rules.mjs",
-    "test:browser": "node tests/smoke/signout.mjs && node tests/smoke/systemStatus.mjs && node tests/smoke/studyDays.mjs",
+    "test:browser": "node tests/smoke/signout.mjs && node tests/smoke/systemStatus.mjs && node tests/smoke/studyDays.mjs && node tests/smoke/firstWin.mjs",
     "cap:sync": "vite build && cap sync ios",
     "cap:assets": "capacitor-assets generate --ios",
     "elevenlabs": "elevenlabs",

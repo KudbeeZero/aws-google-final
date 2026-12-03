@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -33,6 +33,7 @@ import { PlacementOnboardingCard } from "./PlacementOnboardingCard";
 import { GuestSavePrompt } from "./GuestSavePrompt";
 import { DailyRun } from "./DailyRun";
 import { FirstWinCard, readFirstWinSeen } from "./FirstWinCard";
+import { shouldOfferFirstWin } from "../lib/firstWin";
 import { DailyRunBanner } from "./DailyRunBanner";
 const BossFight = React.lazy(() => import("./BossFight").then((m) => ({ default: m.BossFight })));
 import { trickQuestions } from "../data";
@@ -103,15 +104,22 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
   const [showBoss, setShowBoss] = useState(false);
   // First 60 seconds: a brand-new learner answers one real question before anything asks for sign-up.
   const [firstWinActive, setFirstWinActive] = useState(false);
-  const brandNew =
-    !progressLoading &&
-    readinessReport.evidencePoints === 0 &&
-    !profile.placementCompleted &&
-    !profile.dismissedOnboarding &&
-    !readFirstWinSeen();
+  // Set once the learner answers it, so the explanation stays on screen until they move on.
+  const firstWinAnsweredRef = useRef(false);
+  const offerFirstWin = shouldOfferFirstWin({
+    loading: progressLoading,
+    seenOnThisDevice: readFirstWinSeen(),
+    evidencePoints: readinessReport.evidencePoints,
+    quizHistory,
+    studyHistory,
+    placementCompleted: profile.placementCompleted,
+    dismissedOnboarding: profile.dismissedOnboarding,
+  });
   useEffect(() => {
-    if (brandNew) setFirstWinActive(true);
-  }, [brandNew]);
+    // Also turns the card off when an established account finishes loading (for example signing in from a guest screen).
+    if (offerFirstWin) setFirstWinActive(true);
+    else if (!firstWinAnsweredRef.current) setFirstWinActive(false);
+  }, [offerFirstWin]);
   const { memory: workforceMemory } = useAgentWorkforce();
   const { playQueue } = useAudioLesson();
 
@@ -175,9 +183,15 @@ export const TodayPathView: React.FC<TodayPathViewProps> = ({
       {firstWinActive && (
         <FirstWinCard
           questions={trickQuestions}
-          onAnswer={onRecordQuizResult}
+          onAnswer={(id, correct) => {
+            firstWinAnsweredRef.current = true;
+            onRecordQuizResult(id, correct);
+          }}
           onStartRun={() => setShowDailyRun(true)}
-          onFinish={() => setFirstWinActive(false)}
+          onFinish={() => {
+            firstWinAnsweredRef.current = false;
+            setFirstWinActive(false);
+          }}
         />
       )}
 
