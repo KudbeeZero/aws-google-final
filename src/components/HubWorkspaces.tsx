@@ -120,7 +120,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-x-auto shadow-2xs">
+      <nav aria-label="Learn sections" className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:overflow-x-auto shadow-2xs">
         {items.map((item) => {
           const Icon = item.icon;
           const active = subTab === item.id;
@@ -131,7 +131,8 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
                 triggerHaptic("light");
                 onChangeSubTab(item.id);
               }}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              aria-current={active ? "page" : undefined}
+              className={`min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 text-left leading-tight sm:whitespace-nowrap sm:shrink-0 transition-colors cursor-pointer ${
                 active
                   ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
                   : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -142,7 +143,7 @@ export const LearnHubWorkspace: React.FC<LearnHubWorkspaceProps> = ({
             </button>
           );
         })}
-      </div>
+      </nav>
 
       {subTab === "blueprint" && (
         <BlueprintLessonView
