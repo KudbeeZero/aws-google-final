@@ -53,6 +53,10 @@ Run vitest from a working directory with an **uppercase** drive letter (`C:\...`
 - **Real QStash.** The account token works (`GET /v2/schedules`: 200, 0 schedules). Delivery to a deployed URL is still untested (it needs the Cloud Run deploy).
 - **Afterwards.** Agent box: 0 run folders, no mock server, 0 throwaway boxes.
 
+## Owner results
+
+- 2026-12-02: the owner reports the app was tested on mobile and Google sign-in works. Device, browser, address used and CSP console output were not recorded.
+
 ## Only the owner can do these
 
 ### Real Google sign-in (also unblocks the CSP switch)

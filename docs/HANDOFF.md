@@ -15,6 +15,8 @@ PRs #1 to #16 and #18 are merged. That covers:
 
 PR #17 was closed (superseded by #18).
 
+**Every merge to `main` publishes the web front end** to Cloudflare Pages (`aws-google-final.pages.dev`). There is no backend behind it, so `/api` features do not work there.
+
 No production database or backend deploy exists yet. Firestore rules in the repo are **not deployed**. Migration `drizzle/0002_professor_missions.sql` must run at deploy (`node dist/migrate.cjs`).
 
 ## Open draft PRs
@@ -26,9 +28,9 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 ## Owner decisions waiting
 
 1. Review and merge the live-tests PR (#19).
-2. **Real Google sign-in** and **a real phone check**: the checklist is in [live-tests.md](live-tests.md). The Google sign-in result unblocks enforcing the CSP.
+2. Done 2026-12-02: the owner reports mobile and Google sign-in work. Next for the CSP: one Google sign-in with enforcement on.
 3. Read the Missions and Live Box privacy text in `src/services/legalPages.ts`.
-4. Rotate the SSH key pasted in chat (dev box) and the older exposed keys.
+4. Rotate the older exposed keys. The pasted dev-box SSH key is deferred to production (owner decision).
 5. Pick the next idea from [vault/wiki/ideas.md](../vault/wiki/ideas.md). Recommended: Break-and-Fix Incidents or Miss → Prove.
 6. Deploy (roadmap step 4):
    - Cloud Run and Cloud SQL, migration 0002, the QStash variables (`MISSION_JOB_BASE_URL` = the Cloud Run URL), and the box-hygiene schedule.
@@ -41,7 +43,7 @@ No production database or backend deploy exists yet. Firestore rules in the repo
 - QStash delivery to a deployed URL and the box model gateway (off) are untested. The queue was tested with the official local QStash dev server.
 - Account-deletion cleanup failures are still silent. The live Firebase project's rules are unknown.
 - Daily path steps and Reward Chest cooldowns roll over at UTC midnight.
-- No real-device tests. The iOS app is unbuilt. Legal text and content are not reviewed by a human.
+- The iOS app is unbuilt. Legal text and content are not reviewed by a human.
 
 ## Verification habits
 

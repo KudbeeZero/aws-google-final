@@ -5,11 +5,12 @@ Updated 2026-12-02 (after #16 and #18 merged). The newest session note in `sessi
 ## Waiting on the owner (do not start without a yes)
 
 1. **Review and merge** draft PR #19 (`test/live-integrations`, see [[prs]]). Low risk.
-2. **Real Google sign-in** on localhost and **one real phone** check (checklist in `docs/live-tests.md`). The sign-in result unblocks enforcing the CSP.
+2. **Heads-up: merging to `main` publishes the web front end** to the public Cloudflare Pages site (no backend there). Treat a merge as a front-end release.
 3. **Read the privacy text** for Missions and Live Box (`src/services/legalPages.ts`).
-4. **Rotate** the SSH key that was pasted in chat (dev box `aws_testing`), and the older exposed keys.
+4. **Rotate** the older exposed keys. (The pasted dev-box SSH key is deferred to production by the owner's decision; it is in the deploy step.)
 5. **Pick the next idea** from [[ideas]]. Recommended: #2 Break-and-Fix Incidents or #3 Miss → Prove (they reuse missions and Live Box).
 6. **Deploy** (roadmap step 4: Cloud Run + Cloud SQL).
+   - Before going to production: rotate the pasted dev-box SSH key.
    - At deploy: set `QSTASH_TOKEN`, `MISSION_JOB_BASE_URL` and the signing keys, and run migration 0002.
    - Then create the box-hygiene schedule (a cloud action; needs a yes) and rerun `tests/smoke/queue-live.mjs` against real QStash.
 
@@ -24,6 +25,6 @@ Updated 2026-12-02 (after #16 and #18 merged). The newest session note in `sessi
 
 - QStash delivery to a deployed URL (the queue was tested with the official local QStash dev server; the real token works).
 - The box model gateway (off; no token issuer).
-- Real devices, real Google sign-in, live Firebase.
+- The native iOS app, live Firebase rules. (The owner reports that mobile and Google sign-in work; no device or browser details recorded, and CSP console reports were not checked.)
 
 Tested live on 2026-12-02 (see `docs/live-tests.md`): the Redis lock and event list across 6 processes, Inception and xAI explanations, the QStash queue with flow control, and the Postman Live folder.
