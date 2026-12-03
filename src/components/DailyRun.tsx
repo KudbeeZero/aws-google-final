@@ -1,3 +1,5 @@
+import { ProofOffer } from "./ProofOffer";
+import { proofFor } from "../data/missToProof";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -72,6 +74,8 @@ export const DailyRun: React.FC<DailyRunProps> = ({
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
+  // Missed trap questions, so the end screen can offer a lab. Offering mid-run would end the run.
+  const [missed, setMissed] = useState<TrickQuestion[]>([]);
   const [xpEarned, setXpEarned] = useState(0);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -96,6 +100,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     setCombo(0);
     setMaxCombo(0);
     setCorrectCount(0);
+    setMissed([]);
     setXpEarned(0);
     setThemeBonus(false);
     setPickedKey(null);
@@ -136,6 +141,7 @@ export const DailyRun: React.FC<DailyRunProps> = ({
     if (!item || item.kind !== "trap" || pickedKey) return;
     const correct = key === item.question.correctAnswer;
     setPickedKey(key);
+    if (!correct) setMissed((m) => [...m, item.question]);
     onRecordQuizResult(item.question.id, correct);
     finishAnswer(correct);
   };
@@ -152,7 +158,8 @@ export const DailyRun: React.FC<DailyRunProps> = ({
       setPhase("done");
       return;
     }
-    setIdx((i) => i + 1);
+    // Set, not add: a second tap on the button while it animates out must not skip a question.
+    setIdx(idx + 1);
     setPickedKey(null);
     setRevealed(false);
     setCardGraded(null);
@@ -491,6 +498,20 @@ export const DailyRun: React.FC<DailyRunProps> = ({
                 <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md">
                   Answers were saved to your readiness evidence. Missed trap questions become flashcards that come back sooner.
                 </p>
+                {missed
+                  .filter((q) => proofFor(q.id))
+                  .slice(0, 1)
+                  .map((q) => (
+                    <div key={q.id} className="w-full max-w-md">
+                      <ProofOffer
+                        questionKey={q.id}
+                        scenario={q.scenario}
+                        answer={q.options.find((o) => o.key === q.correctAnswer)?.text || ""}
+                        from="simulator"
+                        onOpen={onClose}
+                      />
+                    </div>
+                  ))}
                 <div className="flex flex-wrap justify-center gap-3">
                   <button
                     onClick={() => {

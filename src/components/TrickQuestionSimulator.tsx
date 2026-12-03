@@ -1,3 +1,5 @@
+import { ProofOffer } from "./ProofOffer";
+import { peekQuestionRequest, clearQuestionRequest } from "../lib/openRequests";
 import React, { useState, useEffect, useRef } from "react";
 import { 
   AlertCircle, 
@@ -78,7 +80,16 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
   onSaveState,
   onLaunchProfessorDrill,
 }) => {
-  const [currentIdx, setCurrentIdx] = useState(savedState?.currentIdx || 0);
+  // Coming back from a lab opens the missed question again. Used once.
+  const [currentIdx, setCurrentIdx] = useState(() => {
+    const asked = questions.findIndex((q) => q.id === peekQuestionRequest());
+    return asked >= 0 ? asked : savedState?.currentIdx || 0;
+  });
+  useEffect(() => {
+    if (!peekQuestionRequest()) return;
+    const timer = setTimeout(clearQuestionRequest, 400);
+    return () => clearTimeout(timer);
+  }, []);
   const [selectedKey, setSelectedKey] = useState<"A" | "B" | "C" | "D" | null>(null);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [particles, setParticles] = useState<{ id: string; x: number; y: number }[]>([]);
@@ -671,6 +682,15 @@ export const TrickQuestionSimulator: React.FC<TrickQuestionSimulatorProps> = ({
                     {activeQuestion.correctExplanation}
                   </p>
                 </div>
+
+                {selectedKey !== activeQuestion.correctAnswer && (
+                  <ProofOffer
+                    questionKey={activeQuestion.id}
+                    scenario={activeQuestion.scenario}
+                    answer={activeQuestion.options.find((o) => o.key === activeQuestion.correctAnswer)?.text || ""}
+                    from="simulator"
+                  />
+                )}
 
                 {/* Distractors Exposed */}
                 <div className="space-y-2 pt-2 border-t border-slate-800">

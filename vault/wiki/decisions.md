@@ -42,3 +42,4 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 - **2026-12-03, War Room:** the owner chose to replace the old Swarm Council screen (deleting the panels with made-up results; keeping ask-an-agent notes and reward chests), and agents that decide with fixed code plus an optional AI explanation. Plan approved.
 - **2026-12-03, merge:** the owner said "yes merge" for #19 to #23, including both HIGH RISK ones, before a real-account sign-in under the enforced CSP was recorded.
 - **2026-12-03, live proof and merge:** the owner said "yes live testing i need you to prove this works you can merge what is needed" for the lab work and the open stack (#24 to #27, including HIGH RISK #25). Done after the live runs passed.
+- **2026-12-03, miss to proof:** offered as an alternative to the backend deploy; the owner answered "miss to proof". #28 is not yet approved for merge.

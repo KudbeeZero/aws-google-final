@@ -8,7 +8,9 @@ import { useAgentWorkforce } from "../contexts/AgentWorkforceContext";
 import { countFixSteps, pickMission, weakestPillarOf } from "../services/missions";
 import { MISSIONS, missionKind, type Mission, type MissionKind } from "../data/missions";
 import { readLocalMissions, writeLocalMissions, fetchServerCleared } from "../lib/missionLocal";
-import { peekLabRequest, clearLabRequest } from "../lib/openRequests";
+import { peekLabRequest, clearLabRequest, peekProof, clearProof } from "../lib/openRequests";
+import { ProofBanner } from "./ProofBanner";
+import { scrollInMain } from "../lib/scrollInMain";
 import { Skeleton } from "./Skeleton";
 import { CheckList } from "./CheckLesson";
 import { CommandCoach } from "./CommandCoach";
@@ -89,14 +91,20 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
     return asked && list.some((m) => m.id === asked) ? asked : recommended.id;
   });
   const rootRef = useRef<HTMLElement>(null);
+  // Set when this lab was opened from a missed question.
+  const [missed] = useState(() => {
+    const p = peekProof();
+    return p && list.some((m) => m.id === p.missionId) ? p : null;
+  });
   useEffect(() => {
     const asked = peekLabRequest();
     if (!asked || !list.some((m) => m.id === asked)) return;
     // Wait so the page's own scroll-to-top on a tab change has run first. The request is dropped only once it has
     // been shown (development mode runs this effect twice).
     const timer = setTimeout(() => {
-      rootRef.current?.scrollIntoView({ block: "start" });
+      scrollInMain(rootRef.current);
       clearLabRequest();
+      clearProof();
     }, 400);
     return () => clearTimeout(timer);
   }, []);
@@ -316,6 +324,8 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
           </button>
         )}
       </div>
+
+      {missed && missed.missionId === mission.id && <ProofBanner missed={missed} passed={attempt?.status === "done" && attempt.passed === true} />}
 
       <div className={`grid grid-cols-1 ${compact ? "" : "sm:grid-cols-3"} gap-2`} role="radiogroup" aria-label={words.one}>
         {list.map((m) => {
