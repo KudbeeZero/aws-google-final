@@ -110,6 +110,29 @@ for (const [label, options, navLabel] of [
   await page.waitForTimeout(600);
   t(`${label}: a look-only run says nothing changed, in view`, await only.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }));
   await page.screenshot({ path: `${SHOTS}/labs-lookonly-${label}.png` });
+  // Help on the same screen: lessons, line-by-line explanations and tap-to-build. None of it calls a server.
+  await page.getByRole("button", { name: "Learn: No bucket policy grants access to everyone" }).click();
+  t(`${label}: a check opens into a lesson with a trap and an example`, (await page.getByText("Common trap:").isVisible()) && (await page.getByText("aws s3api delete-bucket-policy --bucket example-photos").isVisible()));
+  await page.getByText("Common trap:").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-lesson-${label}.png` });
+  const coach = page.getByRole("region", { name: "What your commands do" });
+  t(`${label}: the coach explains the starter lines as looking only`, (await coach.getByText("Looks", { exact: true }).count()) === 2 && (await coach.getByText("Changes", { exact: true }).count()) === 0);
+  await page.getByRole("button", { name: "Tap to build a command" }).click();
+  const blocks = page.getByRole("group", { name: "Command blocks" });
+  await blocks.getByRole("button", { name: "Remove the bucket policy" }).click();
+  await blocks.getByRole("button", { name: "Set Block Public Access" }).click();
+  const add = blocks.getByRole("button", { name: "Add this line" });
+  t(`${label}: a block with blanks waits for them`, await add.isDisabled());
+  for (const name of ["BlockPublicAcls and IgnorePublicAcls", "BlockPublicPolicy and RestrictPublicBuckets"]) await blocks.getByRole("radiogroup", { name }).getByRole("radio", { name: "true" }).click();
+  await blocks.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-blocks-${label}.png` });
+  await add.click();
+  const built = await box.inputValue();
+  t(`${label}: tapped blocks write the commands for this bucket`, built.includes("aws s3api delete-bucket-policy --bucket cm-incident-files" + String.fromCharCode(10)) && built.includes("RestrictPublicBuckets=true") && (await page.getByText("changes: 2 of 2").isVisible()));
+  t(`${label}: the coach labels the new lines`, (await coach.getByText("Removes", { exact: true }).count()) === 1 && (await coach.getByText("Changes", { exact: true }).count()) === 1);
+  await coach.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/labs-coach-${label}.png` });
+  t(`${label}: no agent pop-up covers the help`, (await page.getByText(/spotted a .* gap/).count()) === 0);
   await box.fill("aws s3api get-bucket-policy --bucket cm-incident-files\naws s3api delete-bucket-policy --bucket cm-incident-files\naws s3api put-public-access-block --bucket cm-incident-files");
   t(`${label}: look-around commands are not counted`, await page.getByText("changes: 2 of 2").isVisible());
   const noSideways = () => page.evaluate(() => { const m = document.querySelector("main") || document.documentElement; return m.scrollWidth <= m.clientWidth + 1; });
@@ -157,7 +180,14 @@ for (const [label, options, navLabel] of [
   t(`${label}: the practice deploy lists what the mock created`, await page.getByText("Found in the mock account").isVisible());
   await page.screenshot({ path: `${SHOTS}/labs-doctor-deploy-${label}.png` });
 
-  for (const tab of ["Missions", "S3 Lab", "IAM Linter", "Incidents"]) await page.getByRole("tab", { name: tab }).click();
+  await page.getByRole("tab", { name: "S3 Lab" }).click();
+  await page.getByRole("button", { name: "Learn: Versioning is enabled" }).click();
+  t(`${label}: the S3 lab teaches its checks before a run`, await page.getByText("Common trap:").isVisible());
+  t(`${label}: the S3 lab has no sideways scroll with help open`, await noSideways());
+  await page.getByRole("tab", { name: "IAM Linter" }).click();
+  await page.getByText("New to IAM policies?").click();
+  t(`${label}: the IAM linter has a starter lesson`, await page.getByText("An explicit Deny always wins").isVisible());
+  for (const tab of ["Missions", "Incidents"]) await page.getByRole("tab", { name: tab }).click();
   t(`${label}: the other labs still open`, await page.getByText("Incident report").first().isVisible());
   await nav.filter({ hasText: "Learn" }).click();
   await page.getByText("Service Glossary").first().waitFor({ timeout: 30000 });

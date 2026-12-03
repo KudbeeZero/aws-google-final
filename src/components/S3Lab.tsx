@@ -4,6 +4,9 @@ import { AlertTriangle, CheckCircle2, Circle, Database, Lightbulb, Loader2, Lock
 import { auth } from "../lib/firebase";
 import { triggerHaptic } from "../utils/haptics";
 import { S3_LAB_CHALLENGES, S3_LAB_SEED_FILE } from "../data/s3Labs";
+import { CheckList } from "./CheckLesson";
+import { CommandCoach } from "./CommandCoach";
+import { labBucket, s3Lesson } from "../data/labLessons";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
 interface S3LabResult {
@@ -179,6 +182,11 @@ export const S3Lab: React.FC<S3LabProps> = ({ user, onLaunchProfessorDrill }) =>
           )}
         </div>
 
+        <div className="space-y-1">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">What gets checked</h3>
+          <CheckList key={challengeId} checks={challenge.checks.map((c) => ({ id: c.id, label: c.label, lesson: s3Lesson(challengeId, c.id) }))} />
+        </div>
+
         {!signedIn ? (
           <div className="flex items-start gap-3 rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
             <Lock className="w-5 h-5 shrink-0 mt-0.5" />
@@ -207,6 +215,7 @@ export const S3Lab: React.FC<S3LabProps> = ({ user, onLaunchProfessorDrill }) =>
             placeholder={"aws s3 mb s3://...\naws s3api ..."}
             className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-950 text-emerald-200 font-mono leading-relaxed p-4 whitespace-pre overflow-x-auto focus:outline-none focus:ring-2 focus:ring-[#FF9900] resize-y"
           />
+          <CommandCoach key={challengeId} script={commands} bucket={labBucket(challengeId)} onChange={setCommands} />
           <button
             type="button"
             onClick={run}

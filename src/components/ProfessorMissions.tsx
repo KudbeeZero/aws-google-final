@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, Lightbulb, Loader2, MessageCircle, Play, ShieldAlert, Stethoscope, Target, Trophy, X, XCircle } from "lucide-react";
+import { CheckCircle2, Lightbulb, Loader2, MessageCircle, Play, ShieldAlert, Stethoscope, Target, Trophy, X, XCircle } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { track } from "../lib/analytics";
 import { triggerHaptic } from "../utils/haptics";
@@ -10,6 +10,9 @@ import { MISSIONS, missionKind, type Mission, type MissionKind } from "../data/m
 import { readLocalMissions, writeLocalMissions, fetchServerCleared } from "../lib/missionLocal";
 import { peekLabRequest, clearLabRequest } from "../lib/openRequests";
 import { Skeleton } from "./Skeleton";
+import { CheckList } from "./CheckLesson";
+import { CommandCoach } from "./CommandCoach";
+import { labBucket, lessonFor } from "../data/labLessons";
 import { enterFocusMode } from "../lib/focusMode";
 import type { LiveBoxEvent } from "./LiveBox";
 
@@ -356,17 +359,14 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
       <div className="space-y-2">
         <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">{mission.scenario}</p>
         <p className="text-xs text-slate-500 dark:text-slate-400">{mission.examTie}</p>
-        <ul className="space-y-1" aria-label="Checks">
-          {mission.checks.map((c) => {
-            const r = attempt?.status === "done" ? attempt.checks.find((x) => x.id === c.id) : undefined;
-            return (
-              <li key={c.id} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
-                {r ? (r.passed ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" /> : <XCircle className="w-4 h-4 text-rose-500 shrink-0" />) : <Circle className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />}
-                <span>{c.label}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <CheckList
+          key={mission.id}
+          checks={mission.checks.map((c) => ({
+            ...c,
+            passed: attempt?.status === "done" ? attempt.checks.find((x) => x.id === c.id)?.passed : undefined,
+            lesson: lessonFor(mission, c.id),
+          }))}
+        />
       </div>
 
       <label className="block">
@@ -380,6 +380,8 @@ export const ProfessorMissions: React.FC<ProfessorMissionsProps> = ({ kind = "mi
           className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-[13px] leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#FF9900]/60"
         />
       </label>
+
+      {mission.lab === "s3" && <CommandCoach key={mission.id} script={input} bucket={labBucket(mission.s3ChallengeId)} onChange={setInput} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <button

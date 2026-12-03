@@ -1,5 +1,6 @@
 // Professor Cloud Missions: pure logic (no network, no box). Picks a mission from the learner's weak spot and
 // grades a finished lab run with fixed checks. A model never chooses the mission or the result.
+import { isLookCommand } from "../lib/commandCoach.js";
 import { MISSIONS, MISSION_BUCKET, findMission, missionKind, type Mission, type MissionKind } from "../data/missions.js";
 import type { AwsPillarId } from "../types/workforce.js";
 import { rulePassed, type TemplateReview } from "../lib/templateReview.js";
@@ -134,14 +135,12 @@ export function gradeMission(missionId: string, labResult: unknown, submission: 
   return { missionId: mission.id, passed: checks.every((c) => c.passed), checks };
 }
 
-const READ_ONLY_COMMAND = /^aws\s+(s3\s+ls\b|s3api\s+(get|list|head)-)/;
-
 /** Commands that change something: every non-blank, non-comment line that is not a plain look-around. */
 export const countFixSteps = (submission: string): number =>
   submission
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#") && !READ_ONLY_COMMAND.test(l)).length;
+    .filter((l) => l && !l.startsWith("#") && !isLookCommand(l)).length;
 
 /** What a first clear pays: the mission's XP, plus the incident bonus when the fix stayed within par. */
 export const xpForClear = (mission: Mission, submission: string): number =>

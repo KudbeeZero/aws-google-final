@@ -26,5 +26,6 @@ Owner's yes: "yes merge". Checked first on the top of the stack (check with 156 
 
 ## Open drafts
 
+- **Lab help** `feat/labs-coach` → `feat/war-room`: Command Coach, tap-to-build, check lessons. Front end only.
 - **War Room** `feat/war-room` → `docs/merged-19-23`: replaces the Swarm Council screen. Medium risk (removes screens).
 - **#24** `docs/merged-19-23` → main: records of the #19 to #23 merge.

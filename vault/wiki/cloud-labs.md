@@ -17,6 +17,10 @@ Approved by the owner 2026-12-02. **The proprietary rule: AI proposes, the sandb
 | 9 | Living Architecture Map | A diagram of the sandbox's resources | None | Idea |
 | 10 | Proof Replay | Step through your run; share a server-signed card | None | Idea |
 
+## Teaching layer (approved 2026-12-03)
+
+Command Coach, tap-to-build and check lessons are built. Next: run replay (the sandbox records check states after each command) and a guest tour from a recorded run. Later, each with its own yes: miss to proof, mistakes come back, attack replay, proof card.
+
 ## Phases
 
 1. **Template Doctor Pro, code-graded** (built): pillar score from fixed rules (`src/lib/templateReview.ts`), what-changed since the last checkup, practice deploy in moto, three template challenges (260 XP).

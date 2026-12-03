@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { FlaskConical, ShieldAlert, Stethoscope, Target, Zap } from "lucide-react";
 import { SandboxLabs } from "./SandboxLabs";
 import { useClearedLabs } from "../lib/missionLocal";
 import { labProgress } from "../services/missions";
+import { enterFocusMode } from "../lib/focusMode";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
 interface LabsHubProps {
@@ -13,6 +14,8 @@ interface LabsHubProps {
 /** The Labs tab: real sandbox work, with progress counted only from labs the server graded as cleared. */
 export const LabsHub: React.FC<LabsHubProps> = ({ user, onLaunchProfessorDrill }) => {
   const p = labProgress(useClearedLabs());
+  // Reading a lesson or typing a fix needs the whole screen: ambient agent pop-ups stay quiet in Labs.
+  useEffect(() => enterFocusMode(), []);
   const stats = [
     { icon: ShieldAlert, label: "Incidents resolved", value: `${p.incidents.cleared} of ${p.incidents.total}` },
     { icon: Stethoscope, label: "Templates healed", value: `${p.doctor.cleared} of ${p.doctor.total}` },
