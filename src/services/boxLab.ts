@@ -25,7 +25,7 @@ const RUN_TIMEOUT_MS = 60_000;
 const MAX_CONCURRENT = Number(process.env.BOX_LAB_MAX_CONCURRENT) || 3;
 let activeRuns = 0;
 
-export type LabErrorCode = "not_configured" | "busy" | "invalid_input" | "timeout" | "sandbox_failed";
+export type LabErrorCode = "not_configured" | "busy" | "invalid_input" | "timeout" | "sandbox_failed" | "ai_off" | "ai_limit" | "ai_failed";
 
 export class LabError extends Error {
   constructor(public code: LabErrorCode, message: string, public status: number) {

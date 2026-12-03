@@ -40,6 +40,7 @@ import { MISSIONS, missionKind, findMission } from "./src/data/missions.js";
 import { checkMissionInput, gradeMission, fixedExplanation, missionExplainPrompt, xpForClear, MISSION_EXPLAIN_SYSTEM, type MissionGrade } from "./src/services/missions.js";
 import { emitMissionEvent, isFinalEvent, stepEventsFor, waitForMissionEvents } from "./src/services/missionEvents.js";
 import { queueConfig, publishGradeJob, verifyQStashSignature, signingKeys, GRADE_JOB_PATH, HYGIENE_JOB_PATH } from "./src/services/missionQueue.js";
+import { doctorAiStatus, pairDoctorHint, proposeVerifiedFix } from "./src/services/doctorModels.js";
 import { generateWithExtraModels, gatewaySecret, verifyGatewayToken, GATEWAY_CALLS_PER_ATTEMPT, GATEWAY_PROMPT_CHARS } from "./src/services/extraModels.js";
 import { incrementCounter } from "./src/services/rateStore.js";
 import { sanitizeEvent, ANON_ID_PATTERN } from "./src/services/analyticsEvents.js";
@@ -1014,7 +1015,8 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
 
   // API: Sandbox labs (Upstash Box). Signed-in users only: each run is a throwaway, network-isolated container.
   app.get("/api/labs/status", (_req, res) => {
-    res.json({ ...labAvailability(), professor: labAvailability().s3Lab, agentBox: isAgentBoxConfigured() });
+    const labs = labAvailability();
+    res.json({ ...labs, professor: labs.s3Lab, agentBox: isAgentBoxConfigured(), doctorAi: labs.templateDoctor ? doctorAiStatus() : { enabled: false, providers: [] } });
   });
 
   const labRoute = (run: (body: any) => Promise<unknown>) => async (req: express.Request, res: express.Response) => {
@@ -1031,6 +1033,13 @@ Give a clear, actionable 2-3 paragraph insight or bulleted blueprint answering t
 
   app.post("/api/labs/template-doctor", requireAuth, aiRateLimiter, labRoute((b) => checkupTemplate(b.template)));
   app.post("/api/labs/template-rehearsal", requireAuth, aiRateLimiter, labRoute((b) => rehearseTemplate(b.template)));
+  // Template Doctor's AI help (off unless DOCTOR_AI=on). The model proposes; a fresh sandbox checkup decides.
+  const doctorRoute = (run: (body: any, uid: string, pro: boolean) => Promise<unknown>) => async (req: any, res: express.Response) => {
+    const pro = !proGatingEnabled() || (await getEntitlement(req.user.uid).then((e) => e.plan === "pro", () => false));
+    return labRoute((b) => run(b, req.user.uid, pro))(req, res);
+  };
+  app.post("/api/labs/template-fix", requireAuth, aiRateLimiter, doctorRoute((b, uid, pro) => proposeVerifiedFix(b.template, uid, pro, { checkup: checkupTemplate })));
+  app.post("/api/labs/template-hint", requireAuth, aiRateLimiter, doctorRoute((b, uid, pro) => pairDoctorHint(b.template, b.tier, uid, pro, { checkup: checkupTemplate })));
   app.post("/api/labs/iam-policy", requireAuth, aiRateLimiter, labRoute((b) => lintIamPolicy(b.policy)));
   app.post("/api/labs/s3", requireAuth, aiRateLimiter, labRoute((b) => runS3Lab(b.challengeId, b.commands)));
 

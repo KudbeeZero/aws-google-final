@@ -29,6 +29,12 @@ export interface TemplateReview {
   results: RuleResult[];
   pillars: PillarScore[];
   resourceTypes: string[];
+  /** Every resource in the template, so a proposed fix cannot pass by deleting or switching off a resource. */
+  resources: { id: string; type: string; condition: string }[];
+  /** Any cfn-lint settings written inside the template (they can silence findings). */
+  lintSettings: string;
+  /** Settings that make AWS delete stored data on a schedule, in plain words. */
+  deletions: string[];
 }
 
 export const PILLAR_IDS: AwsPillarId[] = ["security", "reliability", "operational_excellence", "cost_optimization", "performance_efficiency", "sustainability"];
@@ -301,14 +307,48 @@ export const TEMPLATE_RULES: Rule[] = [
   },
 ];
 
+/** Every Metadata entry that configures cfn-lint, top level and per resource, as one comparable string. */
+function lintSettingsOf(template: unknown): string {
+  if (!isObject(template)) return "";
+  const found: string[] = [];
+  const look = (where: string, holder: unknown) => {
+    if (!isObject(holder) || !isObject(holder.Metadata)) return;
+    for (const [key, value] of Object.entries(holder.Metadata)) if (/cfn.?lint/i.test(key)) found.push(`${where}:${key}:${JSON.stringify(value)}`);
+  };
+  look("", template);
+  if (isObject(template.Resources)) for (const [name, resource] of Object.entries(template.Resources)) look(name, resource);
+  return found.sort().join("\n").slice(0, 4000);
+}
+
+/** What a resource's settings will delete over time. */
+function deletionsOf(name: string, type: string, props: Props): string[] {
+  const days = (v: unknown) => (isDynamic(v) ? "a number of days set at deploy time" : `${String(v).slice(0, 20)} days`);
+  if (type === "AWS::Logs::LogGroup" && props.RetentionInDays !== undefined) return [`${name}: log entries are deleted after ${days(props.RetentionInDays)}`];
+  if (type === "AWS::DynamoDB::Table" && isObject(props.TimeToLiveSpecification) && bool(props.TimeToLiveSpecification.Enabled) !== false) return [`${name}: items are deleted when their time to live passes`];
+  if (type !== "AWS::S3::Bucket" || !isObject(props.LifecycleConfiguration)) return [];
+  const out: string[] = [];
+  for (const rule of asList(props.LifecycleConfiguration.Rules)) {
+    if (!isObject(rule) || rule.Status === "Disabled") continue;
+    if (rule.ExpirationInDays !== undefined) out.push(`${name}: objects are deleted after ${days(rule.ExpirationInDays)}`);
+    if (rule.ExpirationDate !== undefined) out.push(`${name}: objects are deleted on a set date`);
+    const old = isObject(rule.NoncurrentVersionExpiration) ? rule.NoncurrentVersionExpiration.NoncurrentDays : rule.NoncurrentVersionExpirationInDays;
+    if (old !== undefined) out.push(`${name}: old object versions are deleted after ${days(old)}`);
+  }
+  return out;
+}
+
 export function reviewTemplate(template: unknown): TemplateReview {
   const resources = isObject(template) && isObject(template.Resources) ? template.Resources : {};
   const results: RuleResult[] = [];
   const types: string[] = [];
+  const listed: TemplateReview["resources"] = [];
+  const deletions: string[] = [];
   for (const [name, resource] of Object.entries(resources).slice(0, 200)) {
     if (!isObject(resource) || typeof resource.Type !== "string") continue;
     types.push(resource.Type);
+    listed.push({ id: name.slice(0, 80), type: resource.Type.slice(0, 120), condition: typeof resource.Condition === "string" ? resource.Condition.slice(0, 80) : "" });
     const props = isObject(resource.Properties) ? resource.Properties : {};
+    deletions.push(...deletionsOf(name.slice(0, 80), resource.Type, props));
     for (const rule of TEMPLATE_RULES) {
       if (!rule.types.includes(resource.Type)) continue;
       const { id, pillar, title, why, fix, docUrl } = rule;
@@ -321,7 +361,7 @@ export function reviewTemplate(template: unknown): TemplateReview {
     const failed = mine.filter((r) => r.status === "fail").length;
     return { pillar, passed, failed, score: passed + failed ? Math.round((passed / (passed + failed)) * 100) : null };
   });
-  return { results, pillars, resourceTypes: types };
+  return { results, pillars, resourceTypes: types, resources: listed, lintSettings: lintSettingsOf(template), deletions: deletions.slice(0, 20) };
 }
 
 /** True when the template has at least one resource the rule applies to and every such resource passes. */

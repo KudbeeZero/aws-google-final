@@ -9,6 +9,7 @@ import { Skeleton } from "./Skeleton";
 import type { ProfessorDrillIntent } from "../types/studyLoop";
 
 const ProfessorMissions = React.lazy(() => import("./ProfessorMissions"));
+const DoctorAi = React.lazy(() => import("./DoctorAi"));
 
 interface Finding {
   level: "Error" | "Warning" | "Informational";
@@ -108,7 +109,7 @@ const RuleRow: React.FC<{ r: RuleResult }> = ({ r }) => (
 /** Template Doctor: a checkup of the learner's own CloudFormation, a practice deploy, and fixed challenges. */
 export const TemplateDoctorPro: React.FC<Props> = ({ user, onLaunchProfessorDrill }) => {
   const [input, setInput] = useState("");
-  const [available, setAvailable] = useState<{ checkup: boolean; rehearsal: boolean } | null>(null);
+  const [available, setAvailable] = useState<{ checkup: boolean; rehearsal: boolean; ai: string[] } | null>(null);
   const [running, setRunning] = useState<"checkup" | "rehearsal" | null>(null);
   const [checkup, setCheckup] = useState<Checkup | null>(null);
   const [previous, setPrevious] = useState<Checkup | null>(null);
@@ -120,7 +121,7 @@ export const TemplateDoctorPro: React.FC<Props> = ({ user, onLaunchProfessorDril
     let cancelled = false;
     fetch("/api/labs/status")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && !cancelled && setAvailable({ checkup: Boolean(d.templateDoctor), rehearsal: Boolean(d.s3Lab) }))
+      .then((d) => d && !cancelled && setAvailable({ checkup: Boolean(d.templateDoctor), rehearsal: Boolean(d.s3Lab), ai: d.doctorAi?.enabled ? d.doctorAi.providers : [] }))
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -333,6 +334,21 @@ export const TemplateDoctorPro: React.FC<Props> = ({ user, onLaunchProfessorDril
             </button>
           )}
         </section>
+      )}
+
+      {checkup && signedIn && available && available.ai.length > 0 && (failed.some((r) => r.status === "fail") || checkup.counts.errors > 0) && (
+        <Suspense fallback={<Skeleton className="h-40 w-full rounded-3xl" />}>
+          <DoctorAi
+            template={input}
+            providers={available.ai}
+            onUse={(text) => {
+              setInput(text);
+              setRehearsal(null);
+              setError("");
+              document.getElementById("lint-lab-input-cloudformation")?.scrollIntoView({ block: "center" });
+            }}
+          />
+        </Suspense>
       )}
 
       {rehearsal && (

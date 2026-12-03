@@ -36,3 +36,5 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 - **Fact checks** are reports only. Every item needs human review.
 - **Drizzle migration 0001:** approved. There is no production database yet.
 - **Obsidian** installed (1.15.1).
+- **2026-12-02, Template Doctor:** the owner reported phase 1 working and asked for the next build steps. Phase 2 was built with simulated model calls; live calls still need a yes.
+- **2026-12-02, Template Doctor:** the owner approved one live test (DeepSeek and xAI, AI spend capped at $0.25, throwaway boxes), then agreed that AI fixes should avoid deleting data and warn when they do.
