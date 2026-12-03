@@ -4,6 +4,8 @@ The owner's decisions, newest first. An agent never makes these on the owner's b
 
 ## 2026-12-02
 
+- **Merge #16 and #18, then move forward** ("you can merge the pr's and move forward"). Done bottom-up after a scratch integration with main passed (check, 68 rules tests, production bundle start); #17 closed as superseded.
+- **Work through the "not tested" list.** Taken as the OK for a few agent-box runs (2 queue, 1 Postman Live) and 2 small paid explainer calls; done (see `docs/live-tests.md`). Real phones and real Google sign-in need the owner.
 - **The repo may stay public.** The earlier rule "do not push the Missions work until the repo is private" is lifted. Pushing branches and opening **draft** PRs is allowed; merging and deploying still need an explicit yes.
 - **One live run approved** in the learner agent box: 4 mission submits (1 wrong, 3 correct). Done; see `sessions/2026-12-02-mission-loop.md`. Any further live run needs a new yes.
 - **Live Box** ("make the box come alive in the app") approved and built.

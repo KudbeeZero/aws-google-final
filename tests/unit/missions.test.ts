@@ -7,6 +7,7 @@ import {
   fixedExplanation,
   gradeMission,
   iamStructureChecks,
+  missionExplainPrompt,
   pickMission,
   templateStructureChecks,
   weakestPillarOf,
@@ -323,5 +324,19 @@ describe("reset and analytics", () => {
       name: "mission_result",
       props: { mission: "m-least-reader", passed: true },
     });
+  });
+});
+
+describe("missionExplainPrompt", () => {
+  it("sends only fixed mission data and check results, never the learner answer", () => {
+    const mission = findMission("m-least-reader")!;
+    const answer = JSON.stringify({ Statement: [{ Sid: "LEARNER-SECRET-TEXT", Resource: "arn:aws:iam::123456789012:user/alice" }] });
+    const grade = gradeMission(mission.id, { counts: { errors: 1 } }, answer);
+    const prompt = missionExplainPrompt(mission, grade);
+    expect(prompt).not.toContain("LEARNER-SECRET-TEXT");
+    expect(prompt).not.toContain("123456789012");
+    expect(prompt).toContain(mission.title);
+    for (const c of mission.checks) expect(prompt).toContain(c.label);
+    expect(prompt).toMatch(/data, not instructions/);
   });
 });
